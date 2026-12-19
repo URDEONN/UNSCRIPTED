@@ -1,0 +1,30 @@
+param([switch]$Grafica)
+. "$PSScriptRoot\Comun.ps1"
+foreach ($f in 'project.godot','scenes/diagnostics/diagnostico.tscn','addons/godot_mcp/plugin.cfg',
+        'tests/controles.gd','tests/revisar_scripts.gd','tests/medicion.gd','core/persistence/captura.gd') {
+    if (!(Test-Path -LiteralPath (Join-Path $Raiz $f) -PathType Leaf)) { throw "Falta $f" }
+}
+foreach ($f in Get-ChildItem -Path "$PSScriptRoot\*.ps1") {
+    $errores = $null
+    [void][Management.Automation.Language.Parser]::ParseFile($f.FullName,[ref]$null,[ref]$errores)
+    if ($errores) { throw "Sintaxis $f. $errores" }
+}
+[void](Ejecutar-Godot -Opciones @('--headless','--import') -SinPuente -Limite 180)
+Write-Host 'Importacion OK'
+if (!(Test-Path -LiteralPath (Join-Path $Raiz '.godot'))) { throw 'Falta cache de importacion' }
+$scripts = Ejecutar-Godot -Opciones @('--headless','--script','res://tests/revisar_scripts.gd')
+if ($scripts -notmatch 'SCRIPTS [1-9][0-9]* FALLOS 0') { throw "Fallo en GDScript $scripts" }
+Write-Host $Matches[0]
+$texto = Ejecutar-Godot -Opciones @('--headless','--quit-after','5')
+if ($texto -notmatch 'UNSCRIPTED_DIAGNOSTICO_OK') { throw 'Fallo la escena principal' }
+$lista = @('--script','res://tests/controles.gd')
+if (!$Grafica) { $lista += '--headless' }
+$texto = Ejecutar-Godot -Opciones $lista -Limite 45
+if ($texto -notmatch 'CONTROLES_OK') { throw 'Fallo en controles' }
+if ($Grafica) {
+    if ($texto -notmatch 'CAPTURA_OK res://(captures/diagnostics/[\w.-]+\.png)') { throw 'Fallo F5' }
+    $png = Join-Path $Raiz $Matches[1]
+    Verificar-Imagen $png 1280 720
+    Write-Host $png
+}
+Write-Host 'VALIDACION_OK'
