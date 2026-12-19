@@ -1,4 +1,8 @@
-# Estado al 19-12-2026 · Fase 0
+# Sprint 01 · seguimiento
+
+01-A. Rama creada desde origin/master 4f56f85. Diagnóstico independiente, controles y F5 aprobados. MCP 0.19.0 descubierto y verificado en copia aislada tras corregir el inicio durante el escaneo. Exclusiones del MP4 y derivados confirmadas.
+
+## Archivo de Fase 0 al 19-12-2026
 
 **Infraestructura funcional.** El último estado comprobado es el diagnóstico 3D independiente de Windows con Godot 4.8 estable. El proyecto arranca sin red, MCP ni biblioteca externa. La Fase 0 termina aquí. No se ha iniciado el Sprint 01.
 

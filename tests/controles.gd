@@ -40,7 +40,7 @@ func _rueda(boton: MouseButton) -> void:
 
 
 func _probar() -> void:
-	var recurso: PackedScene = load(ProjectSettings.get_setting("application/run/main_scene"))
+	var recurso: PackedScene = preload("res://scenes/diagnostics/diagnostico.tscn")
 	escena = recurso.instantiate()
 	root.add_child(escena)
 	current_scene = escena

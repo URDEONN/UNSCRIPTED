@@ -15,8 +15,9 @@ if (!(Test-Path -LiteralPath (Join-Path $Raiz '.godot'))) { throw 'Falta cache d
 $scripts = Ejecutar-Godot -Opciones @('--headless','--script','res://tests/revisar_scripts.gd')
 if ($scripts -notmatch 'SCRIPTS [1-9][0-9]* FALLOS 0') { throw "Fallo en GDScript $scripts" }
 Write-Host $Matches[0]
-$texto = Ejecutar-Godot -Opciones @('--headless','--quit-after','5')
-if ($texto -notmatch 'UNSCRIPTED_DIAGNOSTICO_OK') { throw 'Fallo la escena principal' }
+$texto = Ejecutar-Godot -Opciones @('--headless','--quit-after','5','res://scenes/diagnostics/diagnostico.tscn')
+if ($texto -notmatch 'UNSCRIPTED_DIAGNOSTICO_OK') { throw 'Fallo el diagnostico' }
+[void](Ejecutar-Godot -Opciones @('--headless','--quit-after','5'))
 $lista = @('--script','res://tests/controles.gd')
 if (!$Grafica) { $lista += '--headless' }
 $texto = Ejecutar-Godot -Opciones $lista -Limite 45

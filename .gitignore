@@ -13,6 +13,18 @@ dist/
 *.cache
 *~
 # Mediciones y datos locales
+/captures/sprint_01/
+/references/analysis/
+/references/**/*
+!/references/**/
+!/references/**/.gitkeep
+!/references/.gdignore
+*.mp4
+*.mov
+*.webm
+*.avi
+*.mkv
+godot-mcp.exe
 captures/**/*.png
 captures/**/*.json
 captures/**/*.csv
