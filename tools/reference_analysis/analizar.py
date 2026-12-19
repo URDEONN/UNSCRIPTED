@@ -47,7 +47,7 @@ def motion(frames, bg, road, fps):
             if distance > 24:
                 index = len(tracks)
                 tracks.append([])
-            tracks[index].append([n, round(x, 1), round(y, 1), int(w), int(h)])
+            tracks[index].append([n, round(float(x), 1), round(float(y), 1), int(w), int(h)])
     valid = [row for row in tracks if len(row) >= 12]
     (OUT / 'trayectorias.json').write_text(json.dumps(valid))
     for row in valid:
