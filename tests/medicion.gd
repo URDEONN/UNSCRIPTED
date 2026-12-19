@@ -34,6 +34,7 @@ func _ejecutar() -> void:
 		return
 	var instancia := escena.instantiate()
 	root.add_child(instancia)
+	instancia.set_process_unhandled_input(false)
 	current_scene = instancia
 	await process_frame
 	await process_frame
@@ -51,6 +52,8 @@ func _ejecutar() -> void:
 
 
 func _configurar() -> bool:
+	if current_scene.has_method("configurar_medicion"):
+		return current_scene.call("configurar_medicion", opciones)
 	var camara := root.get_camera_3d()
 	if opciones.has("pos") or opciones.has("giro") or opciones.has("angulo") or opciones.has("zoom"):
 		if camara == null:
@@ -108,7 +111,13 @@ func _medir(destino: String) -> void:
 	var orden := tiempos.duplicate()
 	orden.sort()
 	var media := total / tiempos.size()
+	var lentos := ceili(orden.size() * 0.01)
+	var suma := 0.0
+	for i in lentos:
+		suma += orden[-1 - i]
 	var datos := {
+		"fps_1_low": 1000.0 * lentos / suma,
+		"configuracion": current_scene.call("metricas") if current_scene.has_method("metricas") else {},
 		"fecha": Time.get_datetime_string_from_system(),
 		"motor": Engine.get_version_info()["string"],
 		"escena": opciones["escena"],

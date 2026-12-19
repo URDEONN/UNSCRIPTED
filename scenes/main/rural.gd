@@ -1,0 +1,395 @@
+extends Node
+
+const Comarca = preload("res://world/generation/comarca.gd")
+const Terreno = preload("res://world/terrain/superficie.gd")
+const Aerea = preload("res://rendering/camera/aerea.gd")
+const Mandos = preload("res://core/mandos.gd")
+const Transito = preload("res://simulation/vehicles/transito.gd")
+const Lab = preload("res://ui/environment_lab.gd")
+const Captura = preload("res://core/persistence/captura.gd")
+@export var abrir_lab := false
+var lab := Lab.new()
+var panel := Label.new()
+var menu := PanelContainer.new()
+var guias := preload("res://rendering/indicadores.gd").new()
+var estelas := preload("res://vfx/estelas.gd").new()
+var intervalo := 0.0
+var saturacion := 1.0
+var contraste := 1.0
+var faros := true
+var paso_fijo := false
+var anterior_pausa := false
+var trafico: Transito
+var flota := preload("res://rendering/circulacion.gd").new()
+var cantidad := 28
+var kmh := 64.0
+const RES := [Vector2i(480,270),Vector2i(640,360),Vector2i(960,540),Vector2i(1920,1080),Vector2i(720,720)]
+const HORAS := [
+	[-36,-45,1.05,0.52,"ffdda8"],[-56,-34,0.89,0.49,"fff1df"],
+	[-27,65,1.22,0.43,"ffcb8e"],[-55,-28,0.42,0.82,"e3e6e7"]
+]
+const SEMILLA := 37127
+var mundo := SubViewport.new()
+var lienzo := TextureRect.new()
+var interfaz := CanvasLayer.new()
+var camara := Aerea.new()
+var sol := DirectionalLight3D.new()
+var ambiente := Environment.new()
+var terreno := Terreno.new()
+var bosque := preload("res://world/vegetation/bosque.gd").new()
+var mapa: Comarca
+var preset := 2
+var anterior := 2
+var hora := 1
+var calidad := 1
+var sombras := true
+var pausado := false
+var tiempo := 0.0
+var controlado := false
+var semilla := SEMILLA
+var densidad := Vector3.ONE
+var viento := 0.52
+var direccion := Vector2(.93,.36)
+var rapidez := 1.3
+
+
+func _ready() -> void:
+	Mandos.instalar()
+	mundo.own_world_3d = true
+	mundo.size = RES[preset]
+	mundo.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	add_child(mundo)
+	var fondo := ColorRect.new()
+	fondo.color = Color("15191a")
+	fondo.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	fondo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(fondo)
+	lienzo.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	lienzo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	lienzo.texture = mundo.get_texture()
+	lienzo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	lienzo.material = ShaderMaterial.new()
+	lienzo.material.shader = preload("res://rendering/shaders/componer.gdshader")
+	add_child(lienzo)
+	get_viewport().size_changed.connect(encuadrar)
+	encuadrar()
+	mundo.add_child(camara)
+	camara.restaurar()
+	var cielo := WorldEnvironment.new()
+	cielo.environment = ambiente
+	ambiente.background_mode = Environment.BG_COLOR
+	ambiente.background_color = Color("949786")
+	ambiente.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	ambiente.ambient_light_color = Color("cbd2dd")
+	mundo.add_child(cielo)
+	mundo.add_child(sol)
+	sol.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	sol.shadow_bias = 0.045
+	sol.shadow_normal_bias = 0.65
+	iluminar()
+	add_child(interfaz)
+	mundo.add_child(flota)
+	mundo.add_child(guias)
+	mundo.add_child(estelas)
+	generar()
+	_herramientas()
+	print("UNSCRIPTED_RURAL_OK ",metricas())
+
+
+func generar() -> void:
+	if terreno.is_inside_tree():
+		terreno.free()
+		terreno = Terreno.new()
+	mapa = Comarca.new(semilla)
+	mundo.add_child(terreno)
+	terreno.construir(mapa)
+	if not bosque.is_inside_tree():
+		mundo.add_child(bosque)
+	plantar()
+	reiniciar()
+	capa(guias.modo)
+
+
+func reiniciar() -> void:
+	trafico = Transito.new(mapa,cantidad,kmh)
+	flota.montar(trafico)
+	camara.seguimiento = -1
+	tiempo = 0.0
+
+
+func plantar() -> void:
+	bosque.densidad = densidad
+	bosque.calidad = calidad
+	if "vivero=1" in OS.get_cmdline_user_args():
+		bosque.limpiar()
+		bosque.muestra(mapa)
+	else:
+		bosque.poblar(mapa)
+
+
+func iluminar() -> void:
+	var h: Array = HORAS[hora]
+	sol.rotation_degrees = Vector3(h[0],h[1],0)
+	sol.light_energy = h[2]
+	sol.light_color = Color(h[4])
+	sol.shadow_enabled = sombras
+	sol.shadow_opacity = 0.92 if hora!=3 else 0.48
+	sol.directional_shadow_max_distance = [212,240,300][calidad]
+	ambiente.ambient_light_energy = h[3]
+	ambiente.ssao_enabled = calidad == 2 and RenderingServer.get_current_rendering_method()=="forward_plus"
+
+
+func encuadrar() -> void:
+	mundo.size = RES[preset]
+	var ventana := get_viewport().get_visible_rect().size
+	var factor := (ventana/Vector2(mundo.size))
+	lienzo.size = Vector2(mundo.size)*minf(factor.x,factor.y)
+	lienzo.position = (ventana-lienzo.size)*0.5
+
+
+func _process(dt: float) -> void:
+	if controlado:
+		return
+	if not pausado:
+		simular(1./60. if paso_fijo else dt)
+	intervalo += dt
+	if intervalo>.25:
+		intervalo = 0.
+		if panel.is_visible_in_tree():
+			estadisticas()
+		if guias.modo==6:
+			capa(6)
+	if paso_fijo or menu.visible or get_viewport().gui_get_focus_owner() is LineEdit:
+		return
+	if camara.seguimiento>=0:
+		camara.foco = flota.coches[camara.seguimiento].position
+	camara.mover(dt)
+
+
+func simular(dt: float) -> void:
+	tiempo += dt
+	trafico.avanzar(dt)
+	flota.actualizar(trafico)
+	estelas.visible = calidad>0
+	if estelas.visible:
+		estelas.actualizar(trafico,flota.coches,camara.foco,tiempo,direccion*viento)
+	bosque.soplar(tiempo,viento,direccion,rapidez)
+
+
+func _unhandled_input(e: InputEvent) -> void:
+	if menu.visible and not e.is_action_pressed("salir"):
+		return
+	if e.is_action_released("arrastre"):
+		camara.arrastrando = false
+	if lab.visible and e is InputEventMouse and lab.get_global_rect().has_point(e.position):
+		return
+	if e.is_action_pressed("arrastre"):
+		camara.arrastrando = true
+	elif e is InputEventMouseMotion and camara.arrastrando:
+		camara.arrastrar(e.relative,lienzo.size.y)
+	elif e.is_action_pressed("acercar"):
+		camara.acercar(1)
+	elif e.is_action_pressed("alejar"):
+		camara.acercar(-1)
+	elif e.is_action_pressed("restaurar"):
+		camara.restaurar()
+	elif e.is_action_pressed("pausa"):
+		pausado = not pausado
+	elif e.is_action_pressed("seguir") and cantidad>0:
+		camara.seguimiento = (camara.seguimiento+2)%(flota.coches.size()+1)-1
+		if camara.seguimiento>=0:
+			camara.nivel = 2
+			camara.velocidad = Vector2.ZERO
+			camara.objetivo = 26.
+	elif e.is_action_pressed("ocultar"):
+		visibilidad(not interfaz.visible)
+	elif e.is_action_pressed("datos"):
+		panel.visible = not panel.visible
+		estadisticas()
+	elif e.is_action_pressed("foto"):
+		guardar()
+	elif e.is_action_pressed("rutas"):
+		capa(0 if guias.modo==4 else 4)
+	elif e.is_action_pressed("laboratorio"):
+		alternar_lab()
+	elif e.is_action_pressed("salir"):
+		if lab.visible:
+			alternar_lab()
+		else:
+			alternar_menu()
+	elif e.is_action_pressed("regenerar"):
+		semilla += 1
+		generar()
+	elif e.is_action_pressed("pixel") or e.is_action_pressed("cuadrado"):
+		var nuevo := 3 if e.is_action_pressed("pixel") else 4
+		if preset < 3:
+			anterior = preset
+		preset = anterior if preset == nuevo else nuevo
+		encuadrar()
+	elif e.is_action_pressed("hora"):
+		hora = (hora+1)%4
+		iluminar()
+
+
+func configurar_medicion(o: Dictionary) -> bool:
+	var previa := calidad
+	preset = int(o.get("preset",preset))
+	hora = int(o.get("hora",hora))
+	calidad = int(o.get("calidad",calidad))
+	cantidad = int(o.get("cantidad",cantidad))
+	if o.has("estres"):
+		densidad = Vector3(1.5,1.6,1.6)
+	if previa!=calidad or o.has("estres"):
+		plantar()
+	encuadrar()
+	iluminar()
+	if o.has("luz"):
+		sol.light_energy = float(o.luz)
+	if o.has("pos"):
+		var p: PackedFloat64Array = o.pos.split_floats(",")
+		camara.foco = Vector3(p[0],p[1],p[2])
+	camara.size = float(o.get("zoom",camara.size))
+	camara.objetivo = camara.size
+	camara.giro = float(o.get("giro",camara.giro))
+	camara.angulo = float(o.get("angulo",camara.angulo))
+	camara.actualizar()
+	interfaz.visible = not o.has("sin_ui")
+	controlado = o.get("modo","foto")=="foto"
+	paso_fijo = not controlado
+	reiniciar()
+	simular(float(o.get("instante",0)))
+	return true
+
+
+func metricas() -> Dictionary:
+	return {"semilla":semilla,"instancias":bosque.total,"altura":camara.size,"angulo":camara.angulo,"giro":camara.giro,
+		"hora":hora,"interna":str(mundo.size),"calidad":calidad,"ruta_m":mapa.longitud,"vehiculos":flota.coches.size()}
+
+
+func _herramientas() -> void:
+	interfaz.add_child(panel)
+	panel.position = Vector2(24,24)
+	panel.add_theme_stylebox_override("normal",Lab.estilo())
+	panel.add_theme_font_size_override("font_size",17)
+	panel.hide()
+	interfaz.add_child(lab)
+	lab.aplicar.connect(aplicar)
+	lab.capa.connect(capa)
+	lab.restaurar.connect(predeterminado)
+	lab.hide()
+	interfaz.add_child(menu)
+	menu.add_theme_stylebox_override("panel",Lab.estilo())
+	var lista := VBoxContainer.new()
+	menu.add_child(lista)
+	var titulo := Label.new()
+	titulo.text = "UNSCRIPTED    /    PAUSA"
+	lista.add_child(titulo)
+	for texto: String in ["Continuar","Cerrar juego"]:
+		var b := Button.new()
+		b.text = texto
+		b.pressed.connect(alternar_menu if texto=="Continuar" else _salir)
+		lista.add_child(b)
+	menu.set_anchors_and_offsets_preset(Control.PRESET_CENTER,Control.PRESET_MODE_MINSIZE)
+	menu.hide()
+	if abrir_lab:
+		alternar_lab()
+
+
+func _salir() -> void:
+	get_tree().quit()
+
+
+func alternar_menu() -> void:
+	menu.visible = not menu.visible
+	if menu.visible:
+		visibilidad(true)
+		anterior_pausa = pausado
+		pausado = true
+	else:
+		pausado = anterior_pausa
+
+
+func alternar_lab() -> void:
+	visibilidad(true)
+	lab.visible = not lab.visible
+	if lab.visible:
+		panel.hide()
+		lab.sincronizar(ajustes())
+
+
+func visibilidad(activa: bool) -> void:
+	interfaz.visible = activa
+	guias.visible = activa
+	terreno.material.set_shader_parameter("depurar",guias.modo if activa else 0)
+
+
+func guardar() -> void:
+	var dir := "res://captures/sprint_01/final"
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(dir))
+	var nombre := Time.get_datetime_string_from_system().replace(":","-")
+	var salida := dir+"/F5_"+nombre+"_"+str(Time.get_ticks_msec())+".png"
+	var vista := mundo if preset==4 else get_viewport()
+	if await Captura.guardar(vista,salida)!=OK:
+		push_error("No se pudo guardar la captura")
+
+
+func estadisticas() -> void:
+	var fps := Engine.get_frames_per_second()
+	var llamadas := Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)
+	panel.text = "UNSCRIPTED     /     %d FPS    ·    %.2f ms\n" % [fps,1000./maxi(1,fps)]
+	panel.text += "%s    ·    %s    ·    %d llamadas\n" % [mundo.size,["Baja","Media","Alta"][calidad],llamadas]
+	panel.text += "Semilla %d    ·    %d instancias\n" % [semilla,bosque.total]
+	panel.text += "%d vehículos    ·    %.1f s    ·    %s" % [flota.coches.size(),tiempo,"Pausa" if pausado else "En marcha"]
+	if camara.seguimiento>=0:
+		var v := trafico.flota[camara.seguimiento]
+		panel.text += "\n#%d    %.1f km/h    %.1f m    %s" % [v.id,v.velocidad*3.6,v.separacion,v.estado]
+
+
+func capa(i: int) -> void:
+	guias.mostrar(i,mapa,bosque.posiciones,trafico)
+	terreno.material.set_shader_parameter("depurar",i if interfaz.visible else 0)
+
+
+func ajustes() -> Dictionary:
+	return {"foco":camara.foco,"preset":preset,"hora":hora,"calidad":calidad,"capa":guias.modo,"semilla":semilla,
+		"zoom":camara.objetivo,"giro":wrapf(camara.giro,-180,180),"angulo":camara.angulo,
+		"sombras":int(sombras),"faros":int(faros),"contraste":contraste,"saturacion":saturacion,
+		"arboles":densidad.x,"pasto":densidad.y,"flores":densidad.z,"viento":viento,"cantidad":cantidad,"kmh":kmh}
+
+
+func aplicar(v: Dictionary) -> void:
+	camara.foco = v.get("foco",Vector3.ZERO)
+	camara.velocidad = Vector2.ZERO
+	var nuevo := Vector3(v.arboles,v.pasto,v.flores)
+	var repoblar: bool = nuevo!=densidad or calidad!=v.calidad
+	densidad = nuevo
+	calidad = v.calidad
+	cantidad = int(v.cantidad)
+	kmh = v.kmh
+	if semilla!=int(v.semilla):
+		semilla = int(v.semilla)
+		generar()
+	else:
+		if repoblar:
+			plantar()
+	sombras = bool(v.sombras)
+	faros = bool(v.faros)
+	flota.material.set_shader_parameter("faros",faros)
+	viento = v.viento
+	saturacion = v.saturacion
+	contraste = v.contraste
+	lienzo.material.set_shader_parameter("saturacion",saturacion)
+	lienzo.material.set_shader_parameter("contraste",contraste)
+	configurar_medicion({"modo":"lab","hora":v.hora,"preset":v.preset,"zoom":v.zoom,"angulo":v.angulo,"giro":v.giro})
+	paso_fijo = false
+	capa(v.capa)
+	lab.mensaje.text = "Comparación aplicada"
+
+
+func predeterminado() -> void:
+	camara.restaurar()
+	anterior = 2
+	aplicar({"preset":2,"hora":1,"calidad":1,"capa":0,"semilla":SEMILLA,"zoom":54,"giro":0,"angulo":50,
+		"sombras":1,"faros":1,"contraste":1.,"saturacion":1.,"arboles":1.,"pasto":1.,"flores":1.,
+		"viento":.52,"cantidad":28,"kmh":64.})
+	lab.sincronizar(ajustes())

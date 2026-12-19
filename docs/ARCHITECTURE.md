@@ -2,7 +2,11 @@
 
 ## Implementado
 
-La entrada provisional es `scenes/diagnostics/diagnostico.tscn`. El nodo raíz compone espacio, iluminación, objetos métricos, movimiento e interacción local. `rendering/camera/orbita.gd` mueve el pivote. `ui/debug/panel.gd` actualiza estadísticas cada 250 ms. `core/persistence/captura.gd` guarda PNG tras el renderizado. El shader de retícula está en rendering/shaders. La carpeta tests contiene ejecutores SceneTree independientes. PowerShell se ocupa de procesos y rutas. No hay autoload del juego. El puente MCP es una herramienta de editor. El juego arranca sin Codex.
+La entrada scenes/main/rural.tscn compone el SubViewport, la cámara, el terreno, la flota visual y las herramientas. scenes/laboratories/EnvironmentLab.tscn hereda esa escena con abrir_lab activo. scenes/diagnostics/diagnostico.tscn se ejecuta aparte con su propia cámara, interfaz, movimiento y retícula. No hay autoload del juego. El puente MCP es opcional.
+
+El generador en world/generation/comarca.gd conserva alturas y vía. world/terrain y world/vegetation producen mallas regionales. simulation/vehicles/transito.gd solo consume datos de Comarca. rendering/circulacion.gd, rendering/indicadores.gd y vfx/estelas.gd leen el estado. La cámara sigue por índice de la flota actual y se desacopla al reiniciar. ui/environment_lab.gd emite señales locales al aplicar parámetros y cambiar capas. El panel de diagnóstico y las distancias visibles se actualizan a 4 Hz como máximo.
+
+La simulación avanza por pasos de 1/30 s. Fuera de pruebas se acumula el delta del motor. Los videos avanzan un paso por cuadro y el banco de pruebas avanza medio paso. El modo de foto determina el tiempo explícitamente. La lectura se realiza al terminar el dibujo. La interfaz queda en la ventana principal. El escalado y la cuantización afectan al mundo.
 
 Las carpetas con .gitkeep reservan destinos para las fases siguientes. tools, references, captures y docs tienen .gdignore. Los scripts de tests sí se analizan en el editor. Excluir tests al definir el futuro preset de exportación.
 
@@ -26,7 +30,9 @@ Usar histéresis al cambiar de nivel. Al reactivar una región, reconciliar el t
 
 Para decenas de habitantes priorizar clases RefCounted tipadas y Dictionary de ID a registro. Medir a 50, 500 y 5000 agentes el coste por tick, asignaciones, memoria y consultas de vecinos. Si dominan los recorridos, probar índices densos con tabla ID a índice, PackedInt64Array para IDs y PackedFloat32Array para variables numéricas frecuentes. Separar memoria narrativa y relaciones dispersas en listas de adyacencia. Usar cuadrícula por región para búsquedas espaciales y cola por próxima actualización para agentes dormidos. Mantener un orden estable al intercambiar posiciones de arrays. Consultar [localidad de caché](https://docs.godotengine.org/en/stable/tutorials/performance/cpu_optimization.html) y [arrays de GDScript](https://docs.godotengine.org/en/stable/tutorials/scripting/gdscript/gdscript_advanced.html). No introducir ECS o GDExtension antes de comparar perfiles.
 
-## Generación y renderizado propuestos
+## Hipótesis originales de Fase 0
+
+Las decisiones vigentes se detallan en [generación](ENVIRONMENT_GENERATION.md), [vegetación](VEGETATION_SYSTEM.md) y [presentación](GRAPHICS_SETTINGS.md).
 
 - Probar chunks de 32 y 64 m dentro de regiones persistentes. Muestrear FastNoiseLite en coordenadas globales incluyendo un borde compartido para alturas y normales. Separar campo de humedad, máscaras de vía y densidad. Validar el mismo borde al generar en orden inverso. FastNoise2 queda condicionado a coste medido.
 - Repartir generación en lotes con presupuesto por cuadro. Entregar datos puros desde tareas y crear objetos del árbol en el hilo principal. Cancelar trabajos caducados cuando cambia la región. Reutilizar objetos costosos si se observa presión de asignaciones.

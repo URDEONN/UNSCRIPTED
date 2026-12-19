@@ -1,5 +1,20 @@
 # Validación y regresión
 
+## Sprint 01
+
+La prueba gráfica adicional tests/efectos.gd provocó un frenado ante un líder detenido. Con la pose y luz congeladas comparó el shader con y sin la orden de freno. Se inspeccionaron ambas capturas. En 960×540, 512 píxeles aumentaron en rojo y ninguno cambió de otra forma por encima del umbral. En el mismo experimento se verificó que solo al cambiar el reloj del viento también cambia el dibujo de la vegetación.
+
+Ejecutadas las dos variantes de Validar-Proyecto.ps1. Importación y 49 scripts sin fallos, tres entradas comprobadas, diagnóstico independiente, dos formatos de F5 verificados por reapertura. El diagnóstico se midió de nuevo con 120 muestras. Los lanzadores de la escena principal y EnvironmentLab se comprobaron con 60 cuadros.
+
+- **Generación.** Se repitieron mapas y lotes con 37127 y se contrastó altura con 37128. F3 generó otra comarca. Se comprobaron continuidad, exclusión, transformaciones finitas y altura de apoyo. El servidor sin pantalla falló al releer MultiMesh. Se añadió la inspección de todas las transformaciones antes de subirlas y se conservó la relectura completa en la prueba gráfica.
+- **Tráfico.** A 30 y 144 Hz la primera abscisa coincide tras seis segundos. En los siguientes 4.200 pasos se registraron 9.020 estados de frenado por vehículo y paso, 15,191 m de margen mínimo y 1.725,56 m acumulados para el más lento. El muestreo de cada carril cada quince pasos incluye el camión. Se probó con un líder detenido y 60 coches por sentido.
+- **Controles.** Inyección de acciones y eventos reales de Godot. Movimiento, zoom, giro, límites, restauración, pausa, Tab, cambio de hora y resolución, panel, interfaz, navegación, capas, laboratorio y menú. Guardado y lectura de ajustes en .local. Inspección de galerías y vistas cercanas. No se automatizó el teclado físico del editor.
+- **Resistencia.** Se descartó una serie que aceptaba entradas. Repetición aislada de cinco minutos satisfactoria. Ver [metodología y cifras](benchmarks/sprint_01/README.md).
+- **Imágenes.** Ejecutar los comandos de [presentación](GRAPHICS_SETTINGS.md). Se compararon 28 tomas controladas y se inspeccionó la hoja de 25 vistas finales. El cambio medio absoluto BGR de cinco intervalos de 1/30 s en la vista cuadrada fue de 0,480 a 0,549 niveles. La repetición de la misma toma dio diferencia 0. La prueba de avance visual confirma movimiento, pero no mide todas las oclusiones posibles ni descarta aliasing al girar.
+- **Demostración.** Se decodificaron 900 y 330 imágenes a 30 fps, con comprobación de tamaño, cuadros consecutivos distintos y fin de archivo. Se revisaron hojas temporales en video. Para repetir se necesitan unos 2 GB libres para el intermedio más espacio para las salidas.
+
+El nuevo Benchmark.ps1 usa por defecto la escena rural. Para la línea base utilizar `.\tools\Benchmark.ps1 -Escena scenes/diagnostics/diagnostico.tscn`. Capturar-Escena conserva por defecto el diagnóstico. Los parámetros Fase y el pivote Orbita solo corresponden a la escena técnica.
+
 Ejecutar desde la raíz con PowerShell 5.1. Para integración continua usar `powershell.exe -NoProfile -File .\tools\Validar-Proyecto.ps1` y comprobar el código de salida. Cero indica éxito y una excepción no controlada devuelve un código distinto de cero. Las herramientas de ventana requieren sesión de escritorio.
 
 ## Secuencia

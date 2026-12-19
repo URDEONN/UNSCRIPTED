@@ -1,5 +1,9 @@
 # Godot MCP · configuración local
 
+## Revalidación de Sprint 01
+
+La sesión de Codex descubrió las herramientas godot y comprobó get_version contra el motor 4.8. El editor de la raíz estaba desconectado. El cliente stdio enumeró 75 herramientas en 0.19.0+g040d0a537. En la prueba aislada el servidor conectó con el editor, comprobó la ruta, creó y guardó una escena, añadió y modificó nodos, inspeccionó el árbol, ejecutó el proyecto, leyó los errores y capturó el cubo. Se inspeccionó el PNG y se cerró solo la prueba. Cero errores de depuración. Se corrigió la carrera entre conexión y fin del escaneo. La copia usa el diagnóstico aunque cambie la entrada principal. Se conservaron los tres servidores y sus configuraciones.
+
 ## Elección del 19-12-2026
 
 |Candidato|Cobertura y requisitos|Riesgo y decisión|
@@ -36,7 +40,7 @@ El registro es de usuario. El binario permanece en .local, excluido de Git. No s
 - **Iniciado** mediante cliente stdio directo, initialize, notifications/initialized y tools/list. Versión 0.19.0+g040d0a537, 75 herramientas anunciadas. get_version devolvió 4.8.stable.official.6b1d9928d antes de abrir el editor.
 - **Conectado** al editor 4.8 estable, protocolo 2, complemento 0.19.0, en una copia temporal del proyecto con espacios en la ruta. El editor del proyecto real también activó y detuvo el plugin en 127.0.0.1 puerto 15658, calculado desde su ruta. El plugin puede escuchar además en el puerto local heredado 9333 si está libre. Requiere token. El servidor usa stdio, sin HTTP público. Son herramientas con capacidad de ejecutar código, no una barrera de aislamiento. Usar solo proyectos de confianza. La opción --feedback off deshabilita el canal de comentarios.
 - **Probado** con las llamadas prefijadas por godot_ para get_version, launch_editor, get_project_info, create_scene, get_open_scenes, create_resource, set_resource_properties, add_node, set_node_properties, save_scene, get_node_properties, get_scene_tree, run_project, game_tree, run_output, game_screenshot, stop_project y close_editor. El cubo MCP_TEST quedó en (0.35, 0.1, 0), escala (2, 1.5, 1), material turquesa. Se verificaron escena guardada y árbol en ejecución. La captura se revisó visualmente. Cero errores y avisos de depuración. La parada forzada por stop_project informó código 1, distinto de la salida normal 0 por Escape. Se cerró la copia de editor y se eliminó su directorio temporal. Los archivos del usuario quedaron fuera de la prueba.
-- **No comprobado** el descubrimiento automático de las nuevas herramientas en la sesión Codex ya abierta, la exportación, el resto de las 75 funciones y la compatibilidad de versiones posteriores. Las pruebas directas no dependen de reiniciar Codex.
+- **Pendiente** la exportación, el resto de las 75 funciones y la compatibilidad de versiones posteriores.
 
 ## Diagnóstico y recuperación
 

@@ -1,0 +1,158 @@
+extends Node3D
+
+signal lote_generado(lista: Array)
+
+const Vivero = preload("res://world/vegetation/vivero.gd")
+const Comarca = preload("res://world/generation/comarca.gd")
+var arboles: Array[ArrayMesh] = []
+var hojas := ShaderMaterial.new()
+var total := 0
+var lotes: Array[MultiMeshInstance3D] = []
+
+
+func _init() -> void:
+	var fabrica := Vivero.new()
+	hojas.shader = preload("res://rendering/shaders/vegetacion.gdshader")
+	hojas.set_shader_parameter("follaje",fabrica.textura())
+	for i in 15:
+		arboles.append(fabrica.arbol(i%5,i/5))
+
+
+func grupo(mesh: ArrayMesh, material: ShaderMaterial, lista: Array, sombra := true) -> void:
+	if lista.is_empty():
+		return
+	lote_generado.emit(lista)
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = true
+	mm.mesh = mesh
+	mm.instance_count = lista.size()
+	for i in lista.size():
+		mm.set_instance_transform(i,lista[i][0])
+		mm.set_instance_custom_data(i,lista[i][1])
+	var lote := MultiMeshInstance3D.new()
+	lote.multimesh = mm
+	lote.material_override = material
+	if not sombra:
+		lote.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(lote)
+	lotes.append(lote)
+	total += lista.size()
+
+
+func muestra(mapa: Comarca) -> void:
+	for i in 4:
+		var pos := mapa.lugar(-14+i*9,-6)
+		grupo(arboles[i],hojas,[[Transform3D(Basis.IDENTITY,pos),Color.WHITE]])
+
+
+var bajos: Array[ArrayMesh] = []
+var hierbas: Array[ShaderMaterial] = []
+var densidad := Vector3.ONE
+var calidad := 1
+var posiciones := PackedVector3Array()
+
+
+func limpiar() -> void:
+	for lote in lotes:
+		lote.free()
+	lotes.clear()
+	total = 0
+	posiciones.clear()
+
+
+func poblar(mapa: Comarca) -> void:
+	limpiar()
+	if bajos.is_empty():
+		var fabrica := Vivero.new()
+		for i in 6:
+			bajos.append(fabrica.sotobosque(i))
+			var mat := ShaderMaterial.new()
+			mat.shader = hojas.shader
+			mat.set_shader_parameter("respuesta",[2.1,2.6,1.75,1.4,0.,0.][i])
+			hierbas.append(mat)
+	for z in range(-256,256,32):
+		for x in range(-256,256,32):
+			_region(mapa,x,z)
+
+
+func _region(mapa: Comarca, x: int,z: int) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(Vector3i(x,z,mapa.semilla))
+	var listas: Array = []
+	for i in 21:
+		listas.append([])
+	# Separación mínima por competencia, conservando huecos y agrupaciones.
+	var raices := PackedVector3Array()
+	for i in 145:
+		var p := mapa.lugar(x+rng.randf()*32,z+rng.randf()*32)
+		var d := mapa.distancia(p.x,p.z)
+		if d < 5.25:
+			continue
+		var masa := mapa.bosque(p.x,p.z)
+		var pendiente := absf(mapa.altura(p.x+.8,p.z)-p.y)
+		var fertil := clampf(1.1-pendiente-absf(p.y)*.035,.4,1.)
+		var arbusto := i>=74
+		var prob := (.16+.38*masa if arbusto else masa*.92)*densidad.x*fertil
+		if rng.randf()>prob or (not arbusto and d<8.2):
+			continue
+		var libre := true
+		if not arbusto:
+			for otro in raices:
+				if p.distance_squared_to(otro)<8.0:
+					libre = false
+					break
+		if not libre:
+			continue
+		var especie := 4
+		if not arbusto:
+			raices.append(p)
+			posiciones.append(p)
+			var t := rng.randf()
+			especie = 0 if t<.46 else (1 if t<.69 else (2 if t<.91 else 3))
+		var tono := rng.randf_range(.76,1.06)
+		var color := Color(tono*rng.randf_range(.87,1.12),tono,tono*rng.randf_range(.87,1.22))
+		var tam := rng.randf_range(.52,1.11) if arbusto else rng.randf_range(.74,1.18)
+		var base := Basis(Vector3.UP,rng.randf()*TAU).scaled(Vector3(tam,tam*rng.randf_range(.86,1.23),tam))
+		listas[especie+5*rng.randi_range(0,2)].append([Transform3D(base,p),color])
+	for i in arboles.size():
+		grupo(arboles[i],hojas,listas[i],i%5!=4 or calidad>0)
+	rng.seed = hash(Vector3i(z,mapa.semilla,x))
+	var escala: float = [.57,1.,1.48][calidad]
+	for i in int(520*escala*maxf(densidad.y,densidad.z)):
+		var px := x+rng.randf()*32
+		var pz := z+rng.randf()*32
+		var d := mapa.distancia(px,pz)
+		if d<4.19:
+			continue
+		var verde := mapa.mancha.get_noise_2d(px,pz)
+		var agua := mapa.humedad.get_noise_2d(px,pz)
+		var flor := mapa.mancha.get_noise_2d(px+75,pz)>.23
+		var t := rng.randf()
+		var tipo := 0
+		if t<.043 and (verde<-.16 or d<6):
+			tipo = 4
+		elif t<.14 and mapa.bosque(px,pz)>.64:
+			tipo = 5 if t<.078 else 3
+		elif t<.45 and flor and d>4.6:
+			tipo = 2
+		elif t<.48 and agua<-.15:
+			tipo = 1
+		elif verde<-.16 and d>6:
+			continue
+		if i>=(densidad.z if tipo==2 else densidad.y)*520*escala:
+			continue
+		var tam := rng.randf_range(.53,1.33)*clampf(.93+verde*.48,.62,1.28)
+		var base := Basis(Vector3.UP,rng.randf()*TAU).scaled(Vector3.ONE*tam)
+		var tono := rng.randf_range(.65,1.04) if tipo!=2 else .97
+		listas[tipo+15].append([Transform3D(base,mapa.lugar(px,pz)),Color(tono,tono,tono)])
+	for i in 6:
+		grupo(bajos[i],hierbas[i],listas[15+i],i==4 or calidad==2)
+
+
+func soplar(t: float, fuerza: float, direccion: Vector2, rapidez: float) -> void:
+	for mat: ShaderMaterial in [hojas]+hierbas:
+		mat.set_shader_parameter("reloj",t)
+		mat.set_shader_parameter("intensidad",fuerza)
+		mat.set_shader_parameter("viento",direccion)
+		mat.set_shader_parameter("velocidad",rapidez)

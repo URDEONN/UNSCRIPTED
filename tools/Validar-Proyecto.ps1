@@ -15,8 +15,14 @@ if (!(Test-Path -LiteralPath (Join-Path $Raiz '.godot'))) { throw 'Falta cache d
 $scripts = Ejecutar-Godot -Opciones @('--headless','--script','res://tests/revisar_scripts.gd')
 if ($scripts -notmatch 'SCRIPTS [1-9][0-9]* FALLOS 0') { throw "Fallo en GDScript $scripts" }
 Write-Host $Matches[0]
-$texto = Ejecutar-Godot -Opciones @('--headless','--quit-after','5')
-if ($texto -notmatch 'UNSCRIPTED_DIAGNOSTICO_OK') { throw 'Fallo la escena principal' }
+$texto = Ejecutar-Godot -Opciones @('--headless','--quit-after','5','res://scenes/diagnostics/diagnostico.tscn')
+if ($texto -notmatch 'UNSCRIPTED_DIAGNOSTICO_OK') { throw 'Fallo el diagnostico' }
+foreach($escena in '', 'res://scenes/laboratories/EnvironmentLab.tscn') {
+    $inicio=@('--headless','--quit-after','5')
+    if($escena){$inicio += $escena}
+    $texto=Ejecutar-Godot -Opciones $inicio
+    if($texto -notmatch 'UNSCRIPTED_RURAL_OK'){throw "Entrada rural incorrecta $escena"}
+}
 $lista = @('--script','res://tests/controles.gd')
 if (!$Grafica) { $lista += '--headless' }
 $texto = Ejecutar-Godot -Opciones $lista -Limite 45
@@ -27,4 +33,16 @@ if ($Grafica) {
     Verificar-Imagen $png 1280 720
     Write-Host $png
 }
+$lista=@('--script','res://tests/rural.gd')
+if(!$Grafica){$lista+='--headless'}
+$texto=Ejecutar-Godot -Opciones $lista -Limite 150
+if($texto -notmatch 'RURAL_TEST_OK'){throw "Prueba rural incompleta $texto"}
+if($Grafica){
+    if($texto -notmatch 'CAPTURA_OK res://(captures/sprint_01/final/[\w.-]+\.png)'){throw 'Fallo F5 rural'}
+    Verificar-Imagen (Join-Path $Raiz $Matches[1]) 720 720
+    $efectos=Ejecutar-Godot -Opciones @('--script','res://tests/efectos.gd')
+    if($efectos -notmatch 'VIENTO true'){throw "Fallo al aislar efectos $efectos"}
+    Write-Host ($efectos -split '\r?\n' | Where-Object { $_ -match '^FRENO|^VIENTO' })
+}
+Write-Host 'RURAL_TEST_OK'
 Write-Host 'VALIDACION_OK'

@@ -37,7 +37,14 @@ def probar(client, folder):
         scene = "res://test_mcp.tscn"
         mesh = "res://cubo.tres"
         mat = "res://azul.tres"
-        call("create_scene", scene_path=scene, root_type="Node3D", root_name="Prueba")
+        for intento in range(16):
+            try:
+                call("create_scene", scene_path=scene, root_type="Node3D", root_name="Prueba")
+                break
+            except RuntimeError as error:
+                if "editor is still starting" not in str(error) or intento == 15:
+                    raise
+                time.sleep(1)
         call("get_open_scenes")
         for path, kind in [(mesh, "BoxMesh"), (mat, "StandardMaterial3D")]:
             call("create_resource", resource_path=path, class_name=kind)
@@ -87,7 +94,10 @@ if __name__ == "__main__":
         for directory in ("addons/godot_mcp", "core/persistence", "rendering/camera",
                           "rendering/shaders", "scenes/diagnostics", "ui/debug"):
             shutil.copytree(ROOT / directory, target / directory)
-        shutil.copy2(ROOT / "project.godot", target)
+        config = (ROOT / "project.godot").read_text(encoding="utf8")
+        (target / "project.godot").write_text(config.replace(
+            "res://scenes/main/rural.tscn", "res://scenes/diagnostics/diagnostico.tscn"
+        ), encoding="utf8")
         os.chdir(target)
         client = Client(target)
         try:

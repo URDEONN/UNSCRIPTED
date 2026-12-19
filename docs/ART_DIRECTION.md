@@ -4,12 +4,20 @@ El objetivo del Sprint 01 es una vista aérea ortográfica e inclinada de un ent
 
 ## Referencias y autoría
 
-El 19-12-2026 el repositorio estaba vacío. Se crearon `references/environment`, `vehicles`, `characters`, `vfx` y `ui` bajo references. Ninguna contiene imágenes. Queda pendiente el contraste visual con las referencias del usuario. Defilade solo orienta el contraste entre entorno estilizado y VFX de mayor fidelidad. Producir material original, sin reproducir mapas, personajes, interfaces ni modelos ajenos.
+La [referencia local](REFERENCE_ANALYSIS.md) orientó la escala del encuadre, el contraste del sotobosque, el moteado de la hoja y la economía de luz en los vehículos. La geometría, curva, materiales y flota son originales. Mantener las referencias y sus derivados fuera de la importación y del historial.
 
-## Guía para la primera prueba
+## Decisiones comprobadas en 01
+
+El claro se abre hacia el interior de una curva que sale por el sector superior derecho. La pradera deja descansar la vista entre masas de follaje. Reservar los tonos cálidos intensos para carrocerías, flor y hojas iluminadas. Mantener una cuña de sombra entre troncos y un margen de tierra sin línea lateral blanca.
+
+La primera pasada formaba anillos de grietas, un suelo demasiado liso y una línea demasiado blanca. Se discretizó el campo de materiales, se fragmentó la máscara de grietas y se bajó la tinta. El primer vivero presentaba brillos amarillos finos. Se ajustaron verdes, huecos, corteza, tamaño de hoja y normales del pasto. Se adelantó el compacto para evitar una oclusión inicial y se redujo la energía de mediodía.
+
+Cuadrado final a 50° con tráfico, Y 76,59, desviación 29,57, saturación 37,85 %, bordes 21,49 %. La mediana del video privado da Y 74,54 y desviación 25,04. La mediana elimina coches y suaviza hojas, por lo que la diferencia incluye el método de muestreo. Los vehículos aún se ven más limpios, el claro es más amplio y la vegetación se mueve menos que en el video. La decisión artística queda en manos del usuario.
+
+## Criterios de trabajo
 
 - Una unidad equivale a un metro. Comparar ruedas, carriles y vegetación con siluetas humanas de escala conocida. Cuidar la lectura de vehículos pequeños a vista de pájaro.
-- Ensayar una base de verdes bosque #354D3D y salvia #778654, paja #B8AB72, tierra #8D7053, asfalto #555C60 y luz #E6DDBB. Paleta propuesta, pendiente de validar. Reservar saturación para focos de atención.
+- Partir de las mediciones del fondo. Verdes oliva #373c23 y #565e38, pastizal #788252, neutro #54534e y luces #8d9567. Evaluar el resultado con sol y ambiente.
 - Distribuir árboles en grupos según suelo, humedad, exposición y pendiente. Alternar edad, densidad, claros, matorral y bordes. Variar troncos y copas reconocibles, evitar conos definitivos y repetición uniforme.
 - Buscar relieve orgánico, cunetas, huellas del uso del terreno, hierba, flores y rocas a escala. Coordinar la carretera con el relieve.
 - Sol legible, sombras coherentes y ambiente más frío. Profundidad atmosférica suave con bloom limitado, sin contornos negros dominantes. Interfaz mínima, independiente y ocultable.
