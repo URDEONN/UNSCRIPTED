@@ -35,3 +35,8 @@
 3. Solo al autorizar Sprint 01, iniciar la prueba rural descrita en [ROADMAP](ROADMAP.md), conservando la escena técnica. La primera comparación prevista es cámara ortográfica nativa frente a 640×360 con escala 3×. Fijar semilla y encuadres antes de añadir densidad.
 
 Sin push, publicación, servicios de pago ni cambios en los repositorios externos.
+
+
+### Hito 01-F a H
+
+Vivero revisado a dos escalas, copas refinadas y pradera poblada por lotes de 32 m. Inspeccionadas las vistas bosque, panorama, hojas y prado. Se corrigió el sombreado del pasto. Cuatro ajustes solares pendientes de comparar con tráfico. Validación gráfica con 38 scripts sin fallos.

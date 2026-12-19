@@ -28,6 +28,10 @@ var pausado := false
 var tiempo := 0.0
 var controlado := false
 var semilla := SEMILLA
+var densidad := Vector3.ONE
+var viento := 0.52
+var direccion := Vector2(.93,.36)
+var rapidez := 1.3
 
 
 func _ready() -> void:
@@ -78,8 +82,18 @@ func generar() -> void:
 	terreno.construir(mapa)
 	if not bosque.is_inside_tree():
 		mundo.add_child(bosque)
-		bosque.muestra(mapa)
+	plantar()
 	tiempo = 0.0
+
+
+func plantar() -> void:
+	bosque.densidad = densidad
+	bosque.calidad = calidad
+	if "vivero=1" in OS.get_cmdline_user_args():
+		bosque.limpiar()
+		bosque.muestra(mapa)
+	else:
+		bosque.poblar(mapa)
 
 
 func iluminar() -> void:
@@ -107,6 +121,7 @@ func _process(dt: float) -> void:
 		return
 	if not pausado:
 		tiempo += dt
+		bosque.soplar(tiempo,viento,direccion,rapidez)
 	camara.mover(dt)
 
 
@@ -159,9 +174,11 @@ func configurar_medicion(o: Dictionary) -> bool:
 	camara.actualizar()
 	interfaz.visible = not o.has("sin_ui")
 	controlado = o.get("modo","foto")=="foto"
+	tiempo = 0.0
+	bosque.soplar(tiempo,viento,direccion,rapidez)
 	return true
 
 
 func metricas() -> Dictionary:
-	return {"semilla":semilla,"altura":camara.size,"angulo":camara.angulo,"giro":camara.giro,
+	return {"semilla":semilla,"instancias":bosque.total,"altura":camara.size,"angulo":camara.angulo,"giro":camara.giro,
 		"hora":hora,"interna":str(mundo.size),"calidad":calidad,"ruta_m":mapa.longitud}

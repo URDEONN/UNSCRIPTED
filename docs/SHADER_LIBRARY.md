@@ -3,7 +3,7 @@
 |Estado|Recurso|Parámetros y dependencia|Coste previsto|
 |---|---|---|---|
 |Implementado|rendering/shaders/reticula.gdshader|Spatial sobre BoxMesh del suelo. suelo y tinta son colores sRGB. paso_m vale 1 y admite 0,1 a 5. Usa coordenadas locales XZ y la normal superior.|Una evaluación por fragmento, derivadas fwidth, sin lecturas de textura. Reemplaza 26 cajas delgadas. Coste individual sin aislar.|
-|Propuesto S01|Vegetación|Dirección, intensidad, fase por instancia y máscara de raíz. MultiMesh.|Desplazamiento de vértices, revisar límites de culling y sombras.|
+|S01|rendering/shaders/vegetacion.gdshader|Dirección, intensidad, reloj, velocidad, respuesta, textura de follaje y tono por instancia. Bases ancladas.|Recorte binario y sombras en las copas. Pasto sin sombra salvo en Alta.|
 |S01|rendering/shaders/componer.gdshader|Textura nearest, saturación, contraste, mezcla del 39 % con 36 niveles por canal.|Pasada de lienzo independiente de la UI.|
 |S01|rendering/shaders/suelo.gdshader|UV lateral y fase de línea, COLOR bosque, agua, mancha y distancia. depurar 1–3.|Ruido por fragmento, rama más cara en carretera.|
 |Propuesto S02|Humo y llama|Atlas, edad, fase, color, profundidad y brillo.|Coste según área de transparencias y solapamiento.|

@@ -16,7 +16,7 @@ float ruido(vec2 p) {
 }
 void vertex(){metros=VERTEX.xz;}
 void fragment(){
-	vec2 p=floor(metros*6.)/6.;
+	vec2 p=floor(metros*4.6)/4.6;
 	float d=COLOR.a>.84 ? 10. : abs(UV.x);
 	float barro=ruido(p*1.37)+.47*ruido(p*4.8);
 	float grano=azar(floor(p*9.));
@@ -25,7 +25,7 @@ void fragment(){
 	float hierba=COLOR.b;
 	float matas=ruido(p*vec2(3.,1.8)+barro);
 	float parche=barro*.43+hierba*.81+.15*grano;
-	vec3 prado=mix(vec3(.54,.565,.327),vec3(.382,.459,.241),agua);
+	vec3 prado=mix(vec3(.51,.54,.335),vec3(.37,.433,.25),agua);
 	prado=mix(prado,vec3(.215,.247,.126),monte*.68);
 	prado+=.038*floor((parche-.72)*6.)+.046*(matas-.5);
 	float tierra=smoothstep(.62,.78,1.12-hierba-agua*.45+barro*.2-.22*matas);
@@ -37,12 +37,12 @@ void fragment(){
 		float huella=abs(abs(d-1.69)-.89);
 		float parches=ruido(p*vec2(.4,.69)+barro*.19);
 		float corte=abs(ruido(metros*vec2(.58,1.25)+barro*.24)-.5);
-		float fisura=(1.-smoothstep(.004,.037,corte))*step(.65,parches);
+		float fisura=(1.-smoothstep(.004,.037,corte))*step(.63,parches)*step(.62,barro);
 		float valor=.26+.036*barro+.028*(grano-.5)+.013*floor(ruido(p*.25)*4.)
 			-.037*(1.-smoothstep(.04,.42,huella))-.048*step(.68,parches)-.078*fisura;
 		vec3 asfalto=vec3(valor,valor*.988,valor*.98);
 		float raya=(1.-smoothstep(.064,.134,d))*step(.24,UV.y)*smoothstep(.14,.53,barro+grano*.23);
-		asfalto=mix(asfalto,vec3(.775,.754,.682),raya*(.51+grano*.36));
+		asfalto=mix(asfalto,vec3(.775,.754,.682),raya*(.43+grano*.35));
 		c=mix(asfalto,c,smoothstep(3.32,3.5,d+.19*(barro-.7)+.095*(grano-.5)));
 	}
 	if(depurar==1 && min(mod(p.x,32.),mod(p.y,32.))<.18) c=vec3(1.,.56,.2);
