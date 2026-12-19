@@ -1,5 +1,7 @@
 # Sprint 01 · seguimiento
 
+01-B a E. Video analizado en REFERENCE_ANALYSIS.md. Cámara aérea con ajuste de proyección, SubViewport, terreno de 512 m y ruta cerrada de 1062 m en scenes/main/rural.tscn. Primera vista en captures/sprint_01/iterations/base.png. Próximo control de calidad en vivero antes de poblar.
+
 01-A. Rama creada desde origin/master 4f56f85. Diagnóstico independiente, controles y F5 aprobados. MCP 0.19.0 descubierto y verificado en copia aislada tras corregir el inicio durante el escaneo. Exclusiones del MP4 y derivados confirmadas.
 
 ## Archivo de Fase 0 al 19-12-2026

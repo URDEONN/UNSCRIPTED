@@ -4,7 +4,8 @@
 |---|---|---|---|
 |Implementado|rendering/shaders/reticula.gdshader|Spatial sobre BoxMesh del suelo. suelo y tinta son colores sRGB. paso_m vale 1 y admite 0,1 a 5. Usa coordenadas locales XZ y la normal superior.|Una evaluación por fragmento, derivadas fwidth, sin lecturas de textura. Reemplaza 26 cajas delgadas. Coste individual sin aislar.|
 |Propuesto S01|Vegetación|Dirección, intensidad, fase por instancia y máscara de raíz. MultiMesh.|Desplazamiento de vértices, revisar límites de culling y sombras.|
-|Propuesto S01|Composición pixel art|Resolución interna, nearest y compensación del desplazamiento residual.|Lectura de color y una pasada de composición si se requiere.|
+|S01|rendering/shaders/componer.gdshader|Textura nearest, saturación, contraste, mezcla del 39 % con 36 niveles por canal.|Pasada de lienzo independiente de la UI.|
+|S01|rendering/shaders/suelo.gdshader|UV lateral y fase de línea, COLOR bosque, agua, mancha y distancia. depurar 1–3.|Ruido por fragmento, rama más cara en carretera.|
 |Propuesto S02|Humo y llama|Atlas, edad, fase, color, profundidad y brillo.|Coste según área de transparencias y solapamiento.|
 |Propuesto S02|Distorsión térmica|Ruido, pantalla, intensidad, máscara y tiempo.|Copia de pantalla y lecturas extra. Desactivable en calidad baja.|
 
