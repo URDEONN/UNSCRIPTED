@@ -1,4 +1,17 @@
-# Registro de decisiones · Fase 0
+# Registro de decisiones
+
+## Sprint 01
+
+|Decisión|Motivo|Revisión|
+|---|---|---|
+|08 · Entrada rural y diagnóstico separado|Evitar que las pruebas de Orbita dependan de la escena elegida.|Se ejecutan las dos y el laboratorio en Validar-Proyecto.|
+|09 · Una superficie y una Curve3D|Compartir altura y tangentes evita solapamiento de carretera y terreno.|El método de estación más próxima solo contempla un circuito sin cruces.|
+|10 · Generación propia con FastNoiseLite, ArrayMesh y MultiMesh|Mantener una sola dependencia de ejecución. El área cabe en memoria.|Perfilar la espera de regeneración antes de repartir trabajo en hilos o introducir Terrain3D.|
+|11 · Forward+, 50°, mediodía, 960×540|Siluetas legibles y margen según matriz. Mobile fue más rápido en un sondeo aislado.|Comparar paridad de sombra y oclusión antes de cambiar.|
+|12 · Reloj fijo y datos lógicos sin nodos|Misma respuesta a 30 y 144 Hz, mediciones controladas.|Reservar persistencia y navegación de red vial para futuros alcances.|
+|13 · Rama de sprint y PR en borrador|Autorización expresa solo para sprint/01-rural-environment en URDEONN/UNSCRIPTED.|Sin merge ni publicación del juego.|
+
+## Fase 0
 
 |Decisión|Motivo y alternativa evaluada|Consecuencia y revisión|
 |---|---|---|

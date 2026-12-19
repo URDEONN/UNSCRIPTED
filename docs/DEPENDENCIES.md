@@ -1,5 +1,13 @@
 # Biblioteca externa · evaluación del 19-12-2026
 
+## Revisión del Sprint 01
+
+Se comprobó la disponibilidad de los 13 clones. Consulta dirigida a Terrain3D, documentación de Terrain3DInstancer y separación de lotes por región, y godot-3d-pixel-art, isometric_camera.gd. Se eligió un pivote lógico propio con proyección ajustada y lotes de 32 m. Las evaluaciones de Material Maker, Sky3D, FastNoise2 y demos siguen como referencias. El suelo y la luz se generan con el motor. No se necesita cielo visible, extensión nativa ni reproductor de VFX.
+
+Patch se consultó antes de crear recursos. La búsqueda abarcó terreno, bosque, hierba, flores, rocas, asfalto, vehículos, viento y efectos. Se utilizaron mallas y shaders propios. Sin importaciones externas, Blender ni gasto de créditos.
+
+Instalación opcional exclusivamente en .local/analisis para métricas y video. Python 3.11.9, NumPy 2.4.6, opencv-python-headless 5.1.0.95 e imageio-ffmpeg 0.8.2. Versiones fijadas en tools/reference_analysis/requirements.txt. El juego funciona sin estas herramientas.
+
 Raíz hermana `../UNSCRIPTED_Libraries`. Los 13 directorios son clones Git con HEAD disponible y sin cambios según `git --no-optional-locks status --porcelain`. La revisión fue de archivos locales, incluidos los README, las licencias, los proyectos, los manifiestos y los ejemplos indicados. Se usó la etiqueta local cuando existe y en los demás casos el hash de la instantánea. Un mínimo declarado en un manifiesto no prueba el funcionamiento del binario. Ningún clon se abrió en el editor, compiló, ejecutó ni instaló. No se actualizaron submódulos.
 
 A integración recomendada, B referencia técnica, C herramienta externa, D integración futura condicionada a pruebas, E descartada para el alcance actual. La base ejecutable usa solamente Godot. No hay candidato A por ahora. Las licencias indicadas son las de raíz. Ver [licencias](LICENSES.md).

@@ -1,5 +1,11 @@
 # Rendimiento
 
+## Sprint 01 · entorno rural
+
+La [matriz y metodología](benchmarks/sprint_01/README.md) documenta tres pasadas de seis casos. Calidad media, 960 × 540 internos, salida 1920 × 1080 sin VSync y Forward+ alcanzaron 389,13 FPS medios, 263,34 en el 1 % bajo y 3,05 ms de p95 como medianas. A resolución interna nativa el p95 subió a 4,19 ms. Las mediciones incluyen tráfico y viento. El sondeo independiente Mobile produjo 437,60 FPS y p95 de 2,438 ms. Se conserva Forward+ a falta de comprobar paridad visual con las sombras y la oclusión de alta.
+
+La generación es síncrona y queda fuera de los tiempos de cuadro. Los lotes de vegetación se descartan por región, las mallas se comparten y las transformaciones lógicas permanecen activas. Antes de ampliar el área, medir carga a frío, giro y desplazamiento bajo el mismo perfil eléctrico. Revisar también la necesidad de niveles de detalle o carga incremental.
+
 ## Equipo y objetivo
 
 ASUS TUF Gaming A15 FA506NC, Ryzen 5 7535HS, 16 GB nominales (15,32 GiB visibles), RTX 3050 Laptop de 4 GB y Radeon integrada. El monitor conectado a la integrada informó 144 Hz. Los tres procesos de prueba eligieron la NVIDIA. Unidad C de unos 480 GB con 122 GB libres al inspeccionar. No se midieron consumo eléctrico, temperatura ni velocidad del SSD.
@@ -36,4 +42,4 @@ Los primeros intentos con instancia sin montar y ventana de 1920×1055 se aparta
 
 El coste base de Forward+ es mayor. Se conserva inicialmente por iluminación y margen para VFX. Mobile es el primer candidato de ahorro. Compatibility presentó dos intervalos largos de causa sin determinar. Repetir en orden alternado, con tiempos más largos, perfil eléctrico conocido, sin procesos de carga y con perfilador antes de atribuirlos a GPU, compilación o sistema. Las pasadas son cortas y la escena pequeña. Queda pendiente comprobar el objetivo con vegetación, tráfico, partículas y simulación.
 
-En Sprint 01 fijar semilla y secuencia de cámara. Medir primero resolución interna, luego distancia de sombra, cantidad de vegetación por celda y coste de transparencias, modificando una variable por vez. Registrar al menos tres repeticiones por candidato, además de una prueba de desplazamiento y otra de vista fija.
+El Sprint 01 añadió la matriz fija y una demostración en movimiento. Aún falta un perfil cronometrado de la cámara en desplazamiento y aislar el coste de cada shader.
