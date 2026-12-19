@@ -1,0 +1,104 @@
+extends RefCounted
+## Estado lógico. La abscisa en el eje es circular y aumenta con sentido +1.
+
+const Mapa = preload("res://world/generation/comarca.gd")
+const LARGOS := [3.96,4.68,4.75,5.36,5.88,8.64]
+const BATALLAS := [2.48,2.76,2.81,3.21,3.45,5.15]
+const PASO := 1.0/30.0
+
+class Vehiculo:
+	var id: int
+	var tipo: int
+	var sentido: int
+	var lider: int
+	var s: float
+	var avance: float
+	var velocidad: float
+	var deseada: float
+	var aceleracion: float
+	var freno: float
+	var frenando: bool
+	var margen: float
+	var separacion: float
+	var estado := "crucero"
+	var orientacion: Vector3
+	var recorrido := 0.0
+
+var flota: Array[Vehiculo] = []
+var mapa: Mapa
+var resto := 0.0
+var limite: float
+var minima := INF
+
+
+func _init(m: Mapa, cantidad := 28, kmh := 64.0) -> void:
+	mapa = m
+	limite = kmh/3.6
+	var rng := RandomNumberGenerator.new()
+	rng.seed = mapa.semilla+151
+	for signo: int in [1,-1]:
+		var inicio := flota.size()
+		for i in cantidad:
+			var v := Vehiculo.new()
+			v.id = flota.size()
+			v.sentido = signo
+			v.tipo = (i*5+(0 if signo==1 else 1))%6
+			v.lider = inicio+(i+1)%cantidad
+			var desfase := -0.7 if signo==1 else 7.0
+			v.s = fposmod(signo*(i*mapa.longitud/cantidad-desfase),mapa.longitud)
+			v.deseada = limite*rng.randf_range(.87,1.05)*(.79 if v.tipo==5 else 1.0)
+			v.velocidad = v.deseada*.82
+			v.freno = 3.4 if v.tipo==5 else 4.4
+			v.margen = rng.randf_range(1.12,1.61)
+			v.orientacion = direccion(v,v.s)
+			flota.append(v)
+	for v in flota:
+		v.separacion = distancia(v)
+
+
+func distancia(v: Vehiculo) -> float:
+	var otro := flota[v.lider]
+	if otro==v:
+		return mapa.longitud-LARGOS[v.tipo]
+	return fposmod((otro.s-v.s)*v.sentido,mapa.longitud)-(LARGOS[v.tipo]+LARGOS[otro.tipo])*.5
+
+
+func direccion(v: Vehiculo, s: float) -> Vector3:
+	var b: float = BATALLAS[v.tipo]*.5*v.sentido
+	return (mapa.carril(s+b,v.sentido)-mapa.carril(s-b,v.sentido)).normalized()
+
+
+func pose(v: Vehiculo) -> Transform3D:
+	var s := v.s+v.sentido*v.avance*resto/PASO
+	return Transform3D(Basis.looking_at(direccion(v,s),Vector3.UP),mapa.carril(s,v.sentido))
+
+
+func avanzar(dt: float) -> void:
+	resto += dt
+	while resto+1e-10>=PASO:
+		_paso()
+		resto -= PASO
+
+
+func _paso() -> void:
+	# Leer todos los líderes antes de modificar sus velocidades.
+	for v in flota:
+		var otro := flota[v.lider]
+		var libre := distancia(v)
+		v.separacion = libre
+		minima = minf(minima,libre)
+		var previsto := mapa.eje(v.s+v.sentido*21.0)-mapa.eje(v.s+v.sentido*10.0)
+		var curva := v.orientacion.angle_to(previsto)
+		var objetivo := v.deseada*clampf(1.06-curva*.62,.52,1.)
+		var seguro := 2.7+v.velocidad*v.margen+maxf(0,v.velocidad*(v.velocidad-otro.velocidad)*.22)
+		var seguir := otro.velocidad+(libre-seguro)*.49
+		v.estado = "seguimiento" if seguir<objetivo else ("curva" if objetivo<v.deseada else "crucero")
+		var acelerar := 1.18 if v.tipo==5 else 2.1
+		v.aceleracion = clampf((minf(objetivo,seguir)-v.velocidad)*1.45,-v.freno,acelerar)
+		v.frenando = v.aceleracion<-.55
+	for v in flota:
+		v.velocidad = clampf(v.velocidad+v.aceleracion*PASO,0,maxf(0,v.separacion-1.6)/PASO)
+		v.avance = PASO*v.velocidad
+		v.recorrido += v.avance
+		v.s = fposmod(v.s+v.sentido*v.avance,mapa.longitud)
+		v.orientacion = direccion(v,v.s)

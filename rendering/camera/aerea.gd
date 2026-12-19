@@ -54,9 +54,8 @@ func mover(dt: float) -> void:
 
 
 func actualizar() -> void:
-	foco = foco.clamp(Vector3(-130,-10,-130),Vector3(130,10,130)) if size>80 else foco
 	var h := get_viewport().get_visible_rect().size.y
-	var borde := 247.0-size*1.15
+	var borde := 247.0-size*1.16
 	foco = foco.clamp(Vector3(-borde,-10,-borde),Vector3(borde,10,borde))
 	rotation_degrees = Vector3(-angulo,giro,0)
 	var paso := size/maxf(1,h)

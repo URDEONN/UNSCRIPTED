@@ -1,5 +1,7 @@
 extends Node3D
 
+signal lote_generado(lista: Array)
+
 const Vivero = preload("res://world/vegetation/vivero.gd")
 const Comarca = preload("res://world/generation/comarca.gd")
 var arboles: Array[ArrayMesh] = []
@@ -19,6 +21,7 @@ func _init() -> void:
 func grupo(mesh: ArrayMesh, material: ShaderMaterial, lista: Array, sombra := true) -> void:
 	if lista.is_empty():
 		return
+	lote_generado.emit(lista)
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_custom_data = true

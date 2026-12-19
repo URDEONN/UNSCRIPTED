@@ -40,3 +40,8 @@ Sin push, publicación, servicios de pago ni cambios en los repositorios externo
 ### Hito 01-F a H
 
 Vivero revisado a dos escalas, copas refinadas y pradera poblada por lotes de 32 m. Inspeccionadas las vistas bosque, panorama, hojas y prado. Se corrigió el sombreado del pasto. Cuatro ajustes solares pendientes de comparar con tráfico. Validación gráfica con 38 scripts sin fallos.
+
+
+### Hito 01-I a L
+
+Escena rural de entrada, circulación en dos sentidos, seis carrocerías, cámara de seguimiento, viento, estelas condicionales, panel y EnvironmentLab independiente. Elegidos 50°, 960×540 y mediodía tras inspeccionar la matriz. El cruce inicial ya deja visible el compacto. La lectura de MultiMesh se verifica con GPU y la generación también antes de subir datos. Diagnóstico Fase 0 conservado.
