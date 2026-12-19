@@ -34,6 +34,7 @@ func _ejecutar() -> void:
 		return
 	var instancia := escena.instantiate()
 	root.add_child(instancia)
+	instancia.set_process_unhandled_input(false)
 	current_scene = instancia
 	await process_frame
 	await process_frame

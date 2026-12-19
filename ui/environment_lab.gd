@@ -5,7 +5,8 @@ signal aplicar(valores: Dictionary)
 signal restaurar
 signal capa(indice: int)
 
-const RUTA := "user://comparaciones.cfg"
+var archivo := "user://comparaciones.cfg"
+var foco := Vector3.ZERO
 const VISTAS := ["Paisaje","Límites de regiones","Bosque · humedad · suelo","Exclusión vial","Carriles y trayectoria","Árboles generados","Distancias de seguimiento"]
 var campos := {}
 var columna := VBoxContainer.new()
@@ -62,7 +63,7 @@ func _ready() -> void:
 	_numero("arboles","Bosque",0,2,.1)
 	_numero("pasto","Pasto",0,2,.1)
 	_numero("flores","Flores",0,2,.1)
-	_numero("viento","Viento",0,2,.05)
+	_numero("viento","Viento",0,2,.01)
 	_numero("cantidad","Por carril",0,64,1)
 	_numero("kmh","Velocidad km/h",10,95,1)
 	var fila := HBoxContainer.new()
@@ -77,7 +78,7 @@ func _ready() -> void:
 	_boton(carga,"Cargar",_cargar)
 	columna.add_child(mensaje)
 	mensaje.modulate = Color("d2dfaa")
-	if conf.load(RUTA)==OK:
+	if conf.load(archivo)==OK:
 		for nombre in conf.get_sections():
 			comparaciones.add_item(nombre)
 
@@ -128,6 +129,7 @@ func _numero(clave: String,nombre: String,desde: float,hasta: float,paso: float)
 
 
 func sincronizar(v: Dictionary) -> void:
+	foco = v.get("foco",Vector3.ZERO)
 	for k: String in campos:
 		if campos[k] is SpinBox:
 			campos[k].value = v[k]
@@ -136,7 +138,7 @@ func sincronizar(v: Dictionary) -> void:
 
 
 func valores() -> Dictionary:
-	var v := {}
+	var v := {"foco":foco}
 	for k: String in campos:
 		v[k] = campos[k].value if campos[k] is SpinBox else campos[k].selected
 	return v
@@ -145,7 +147,7 @@ func valores() -> Dictionary:
 func _guardar() -> void:
 	var nombre := "Ensayo %03d" % (comparaciones.item_count+1)
 	conf.set_value(nombre,"ajustes",valores())
-	if conf.save(RUTA)!=OK:
+	if conf.save(archivo)!=OK:
 		mensaje.text = "No se pudo escribir el archivo"
 		return
 	comparaciones.add_item(nombre)

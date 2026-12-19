@@ -177,10 +177,14 @@ func simular(dt: float) -> void:
 
 
 func _unhandled_input(e: InputEvent) -> void:
+	if menu.visible and not e.is_action_pressed("salir"):
+		return
+	if e.is_action_released("arrastre"):
+		camara.arrastrando = false
+	if lab.visible and e is InputEventMouse and lab.get_global_rect().has_point(e.position):
+		return
 	if e.is_action_pressed("arrastre"):
 		camara.arrastrando = true
-	elif e.is_action_released("arrastre"):
-		camara.arrastrando = false
 	elif e is InputEventMouseMotion and camara.arrastrando:
 		camara.arrastrar(e.relative,lienzo.size.y)
 	elif e.is_action_pressed("acercar"):
@@ -198,9 +202,7 @@ func _unhandled_input(e: InputEvent) -> void:
 			camara.velocidad = Vector2.ZERO
 			camara.objetivo = 26.
 	elif e.is_action_pressed("ocultar"):
-		interfaz.visible = not interfaz.visible
-		guias.visible = interfaz.visible
-		terreno.material.set_shader_parameter("depurar",guias.modo if interfaz.visible else 0)
+		visibilidad(not interfaz.visible)
 	elif e.is_action_pressed("datos"):
 		panel.visible = not panel.visible
 		estadisticas()
@@ -300,7 +302,7 @@ func _salir() -> void:
 func alternar_menu() -> void:
 	menu.visible = not menu.visible
 	if menu.visible:
-		interfaz.show()
+		visibilidad(true)
 		anterior_pausa = pausado
 		pausado = true
 	else:
@@ -308,11 +310,17 @@ func alternar_menu() -> void:
 
 
 func alternar_lab() -> void:
-	interfaz.show()
+	visibilidad(true)
 	lab.visible = not lab.visible
 	if lab.visible:
 		panel.hide()
 		lab.sincronizar(ajustes())
+
+
+func visibilidad(activa: bool) -> void:
+	interfaz.visible = activa
+	guias.visible = activa
+	terreno.material.set_shader_parameter("depurar",guias.modo if activa else 0)
 
 
 func guardar() -> void:
@@ -343,13 +351,15 @@ func capa(i: int) -> void:
 
 
 func ajustes() -> Dictionary:
-	return {"preset":preset,"hora":hora,"calidad":calidad,"capa":guias.modo,"semilla":semilla,
+	return {"foco":camara.foco,"preset":preset,"hora":hora,"calidad":calidad,"capa":guias.modo,"semilla":semilla,
 		"zoom":camara.objetivo,"giro":wrapf(camara.giro,-180,180),"angulo":camara.angulo,
 		"sombras":int(sombras),"faros":int(faros),"contraste":contraste,"saturacion":saturacion,
 		"arboles":densidad.x,"pasto":densidad.y,"flores":densidad.z,"viento":viento,"cantidad":cantidad,"kmh":kmh}
 
 
 func aplicar(v: Dictionary) -> void:
+	camara.foco = v.get("foco",Vector3.ZERO)
+	camara.velocidad = Vector2.ZERO
 	var nuevo := Vector3(v.arboles,v.pasto,v.flores)
 	var repoblar: bool = nuevo!=densidad or calidad!=v.calidad
 	densidad = nuevo

@@ -78,7 +78,7 @@ function Ejecutar-Godot {
         if (!$texto) { $texto = $registro }
         elseif ($registro -and !$texto.Contains($registro.Trim())) { $texto += [Environment]::NewLine + $registro }
     }
-    $fallos = $texto -split '\r?\n' | Where-Object { $_ -match '(^|\s)(ERROR|SCRIPT ERROR|Parse Error|Compile Error):' }
+    $fallos = $texto -split '\r?\n' | Where-Object { $_ -match '(^|\s)(ERROR|SCRIPT ERROR|SHADER ERROR|Parse Error|Compile Error):' }
     if ($fallos) { throw "Error de Godot en $log. $($fallos -join ' ')" }
     if ($Interactivo) { Write-Host "Registro $log" }
     return $texto
