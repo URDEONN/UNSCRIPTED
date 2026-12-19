@@ -1,0 +1,11 @@
+# Registro de decisiones · Fase 0
+
+|Decisión|Motivo y alternativa evaluada|Consecuencia y revisión|
+|---|---|---|
+|01 · Godot 4.8 estable, Windows y GDScript tipado|El ejecutable instalado funciona. El objetivo es local y offline. La plataforma web de Patch no admite este binario de PC.|Sin exportación, publicación, servicios de pago ni nueva instalación del motor.|
+|02 · Escena técnica como entrada provisional|Comprueba la infraestructura sin adelantar el mundo ni mantener un menú vacío.|Conservar el diagnóstico como escena independiente al cambiar la entrada. Ningún controlador global.|
+|03 · Forward+ inicial|El [motor](https://docs.godotengine.org/en/stable/tutorials/rendering/renderers.html) permite más opciones de iluminación y efectos avanzados en Forward+. Mobile redujo el coste base en la RTX 3050. Compatibility ofrece OpenGL para equipos con menos capacidades, con menos funciones y dos picos en esta pasada.|El proyecto usa el valor predeterminado de escritorio. Reconsiderar Mobile tras medir follaje, luces, transparencias y sombras con la misma calidad. Probar fallback real antes de prometer compatibilidad.|
+|04 · Imagen nativa en Fase 0|Permite observar texto, sombras y costes sin composición adicional. Se sustituyeron cajas delgadas por un shader analítico al ver discontinuidades en la retícula.|La estabilización pixel art y el escalado por SubViewport quedan en el Sprint 01.|
+|05 · CLI y puente MCP opcional|El servidor nativo probado aporta herramientas de edición y pruebas en vivo. El juego debe vivir sin él.|Plugin de editor versionado con licencia. Binario verificable local. Mantener CLI para regresiones y para sesiones sin herramientas MCP.|
+|06 · Sistemas y presentación separados|Controlar población mediante nodos vincularía la persistencia a su visibilidad. Los registros y los índices se pueden medir por separado.|Diseño pendiente de implementación. FastNoiseLite, MultiMesh y recursos compartidos son la primera prueba antes de nuevos binarios, ECS o extensiones.|
+|07 · Evidencia local verificable|Las ventanas con decoración perdieron 25 px de área útil y una prueba llegó a medir una escena sin montar.|Forzar área cliente sin bordes en la herramienta, validar tamaño, revisar errores y PNG, conservar solo mediciones válidas en captures/benchmarks y resumirlas en Git.|

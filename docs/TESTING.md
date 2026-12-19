@@ -1,0 +1,44 @@
+# Validación y regresión
+
+Ejecutar desde la raíz con PowerShell 5.1. Para integración continua usar `powershell.exe -NoProfile -File .\tools\Validar-Proyecto.ps1` y comprobar el código de salida. Cero indica éxito y una excepción no controlada devuelve un código distinto de cero. Las herramientas de ventana requieren sesión de escritorio.
+
+## Secuencia
+
+1. Revisar estado Git y `.\tools\Diagnostico.ps1 -ProbarMCP`. Identificar Godot, complemento y servidor. El resultado CLI por sí solo no acredita un puente activo.
+2. Ejecutar `.\tools\Validar-Proyecto.ps1`. Revisa archivos, sintaxis PowerShell, importación, carga de GDScript y escena principal y controles mediante eventos de entrada. Se escanean también las líneas de error porque Godot puede terminar con código 0 tras fallar un script.
+3. Ejecutar `.\tools\Validar-Proyecto.ps1 -Grafica` para repetir con ventana y F5. `.\tools\Iniciar-Unscripted.ps1 -Fotogramas 100` y `.\tools\Abrir-Editor.ps1 -Fotogramas 80` permiten pruebas acotadas. Sin -Fotogramas se entrega la ventana al usuario. Se controla el PID de cada prueba y se limita su espera, sin cerrar otras aplicaciones.
+4. Para comparar vistas usar los comandos de README. Capturar-Escena acepta -Escena relativa a la raíz, absoluta dentro del proyecto o res://, -Grupo, -Nombre, -Ancho, -Alto, -Espera en cuadros, -Render y -SinUI. -Posicion X,Y,Z desplaza Orbita o la cámara si no hay pivote. -Giro y -Angulo son grados. -Zoom es tamaño ortográfico o FOV. -Luz usa el nodo Sol. -Fase fija el punto de la trayectoria de diagnóstico en radianes. Esperar al menos la inicialización de la escena y aumentar -Espera para cargas asíncronas.
+5. El lector espera frame_post_draw de una ventana con renderizado, guarda el PNG del viewport y lo vuelve a abrir con System.Drawing. Exige dimensiones exactas y dos colores distintos visibles no negros en el muestreo. Puede rechazar una escena deliberadamente uniforme. Revisar además a escala 1:1 el texto, las sombras, la cámara y la escala. Contrastar con referencias y repetir desde el mismo encuadre tras cada corrección. Nunca sustituir evidencia visual con archivos headless.
+6. Ejecutar `.\tools\Benchmark.ps1` para comparar con PERFORMANCE.md. Usar -Render mobile y -Render gl_compatibility para alternativas. Verificar resolución, muestras y backend. Conservar el JSON completo local y registrar resultados comparables en la documentación. Revisar .local/godot-*.log si hay discrepancias.
+7. Para el flujo MCP completo seguir MCP_SETUP.md. La prueba se ejecuta en copia propia de directorio temporal, comprueba la ruta del proyecto, crea un recurso y un objeto, guarda, ejecuta, consulta el árbol vivo y los errores, captura y detiene esa prueba. La copia se elimina al finalizar.
+
+## Resultado del 19-12-2026
+
+|Prueba|Resultado|
+|---|---|
+|Detección y rutas|Aprobada. GODOT_PATH de usuario válida, no heredada al inicio. Los seis scripts se invocaron desde otra carpeta. El servidor funcionó en una copia con espacios.|
+|Importación y scripts|Aprobada en ejecución con acceso al perfil normal. 30 GDScript con 0 fallos incluidos los del plugin. El primer intento restringido no tenía acceso a certificados y caché.|
+|Editor y juego|Aprobada. El editor activó y desactivó el complemento. El juego independiente emitió UNSCRIPTED_DIAGNOSTICO_OK.|
+|Controles|Aprobada por inyección en Godot de WASD, Q/E, rueda en ambos sentidos, pausa, reanudación, F1, F2 y Escape. F5 produjo PNG en prueba gráfica. No se probó un teclado físico ni los atajos del editor embebido.|
+|Capturas y HUD|Aprobada. Se inspeccionaron el primer F5, el cubo, las vistas base, lateral, nativa y órbita. La primera retícula presentaba cortes, y F5 se disparaba antes de la primera actualización del HUD. Se corrigieron con shader y espera de 450 ms en la prueba. La vista lateral recorta los bordes por el zoom. La órbita final usa 25.|
+|Benchmark|La primera ejecución no montaba la escena. La segunda midió 1920×1055. Ambos intentos se invalidaron. Se cambió el orden de alta en SceneTree y el tamaño del área cliente sin bordes. Los tres renderizadores completaron la prueba a 1080p.|
+|MCP|Dos pruebas completas en copias diferentes. Las dos imágenes coinciden byte a byte. El editor y el proceso de prueba se cerraron.|
+|Comparación con referencias|Pendiente por ausencia de imágenes. Estabilidad del futuro pixel art en movimiento pendiente de Sprint 01.|
+
+## Imágenes locales
+
+Raíz `C:\Users\eduar\Documents\UNSCRIPTED\captures\diagnostics\`. Los nombres incluyen fecha, escena y prueba. Se excluyen de Git para no incrementar el historial.
+
+|Archivo|Tamaño y uso|
+|---|---|
+|20261219_175922_905_diagnostico_nativa.png|1920×1080, vista principal validada|
+|20261219_175925_811_diagnostico_orbita.png|960×540, ángulo alternativo, luz reducida, interfaz oculta|
+|20261219_175313_364_diagnostico_base.png|1280×720, vista con panel|
+|20261219_175315_910_diagnostico_lateral.png|960×540, acercamiento|
+|2026-12-19T17-50-13_diagnostico_F5_1555.png|1280×720, control previo a la corrección|
+|2026-12-19T17-53-12_diagnostico_F5_3460.png|1280×720, F5 tras corrección|
+|2026-12-19T17-59-22_diagnostico_F5_2056.png|1280×720, regresión F5|
+|20261219_174345_611178_MCP_TEST.png|768×432, cubo creado por MCP|
+|20261219_180103_546756_MCP_TEST.png|768×432, segunda prueba MCP|
+
+SHA-256 de ambos cubos `f06ca68d2c8f5dd57f156ac17e333acbafd39fc7dbc313f2c6e50b09bb2343b9`.
