@@ -40,6 +40,9 @@ if($texto -notmatch 'RURAL_TEST_OK'){throw "Prueba rural incompleta $texto"}
 if($Grafica){
     if($texto -notmatch 'CAPTURA_OK res://(captures/sprint_01/final/[\w.-]+\.png)'){throw 'Fallo F5 rural'}
     Verificar-Imagen (Join-Path $Raiz $Matches[1]) 720 720
+    $efectos=Ejecutar-Godot -Opciones @('--script','res://tests/efectos.gd')
+    if($efectos -notmatch 'VIENTO true'){throw "Fallo al aislar efectos $efectos"}
+    Write-Host ($efectos -split '\r?\n' | Where-Object { $_ -match '^FRENO|^VIENTO' })
 }
 Write-Host 'RURAL_TEST_OK'
 Write-Host 'VALIDACION_OK'
