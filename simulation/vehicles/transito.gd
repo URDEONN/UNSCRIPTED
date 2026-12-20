@@ -29,6 +29,8 @@ var mapa: Mapa
 var resto := 0.0
 var limite: float
 var minima := INF
+const Desvio = preload("res://simulation/urbanismo/desvio.gd")
+var desvio: Desvio
 
 
 func _init(m: Mapa, cantidad := 28, kmh := 64.0) -> void:
@@ -69,6 +71,8 @@ func direccion(v: Vehiculo, s: float) -> Vector3:
 
 
 func pose(v: Vehiculo) -> Transform3D:
+	if desvio and desvio.activo and desvio.coche==v.id:
+		return desvio.pose()
 	var s := v.s+v.sentido*v.avance*resto/PASO
 	return Transform3D(Basis.looking_at(direccion(v,s),Vector3.UP),mapa.carril(s,v.sentido))
 
@@ -81,8 +85,12 @@ func avanzar(dt: float) -> void:
 
 
 func _paso() -> void:
+	if desvio and desvio.paso(flota,PASO):
+		ordenar()
 	# Leer todos los líderes antes de modificar sus velocidades.
 	for v in flota:
+		if desvio and desvio.activo and v.id==desvio.coche:
+			continue
 		var otro := flota[v.lider]
 		var libre := distancia(v)
 		v.separacion = libre
@@ -97,8 +105,20 @@ func _paso() -> void:
 		v.aceleracion = clampf((minf(objetivo,seguir)-v.velocidad)*1.45,-v.freno,acelerar)
 		v.frenando = v.aceleracion<-.55
 	for v in flota:
+		if desvio and desvio.activo and v.id==desvio.coche:
+			continue
 		v.velocidad = clampf(v.velocidad+v.aceleracion*PASO,0,maxf(0,v.separacion-1.6)/PASO)
 		v.avance = PASO*v.velocidad
 		v.recorrido += v.avance
 		v.s = fposmod(v.s+v.sentido*v.avance,mapa.longitud)
 		v.orientacion = direccion(v,v.s)
+
+
+func ordenar() -> void:
+	var carril: Array[Vehiculo] = []
+	for v in flota:
+		if v.sentido==1 and not (desvio.activo and v.id==desvio.coche):
+			carril.append(v)
+	carril.sort_custom(func(a: Vehiculo,b: Vehiculo) -> bool: return a.s<b.s)
+	for i in carril.size():
+		carril[i].lider = carril[(i+1)%carril.size()].id

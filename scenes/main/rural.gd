@@ -7,6 +7,12 @@ const Mandos = preload("res://core/mandos.gd")
 const Transito = preload("res://simulation/vehicles/transito.gd")
 const Lab = preload("res://ui/environment_lab.gd")
 const Captura = preload("res://core/persistence/captura.gd")
+const Barrio = preload("res://simulation/urbanismo/barrio.gd")
+var editor := preload("res://ui/urbanismo.gd").new()
+@export var barrio := false
+@export var urbano := false
+@export var escala := false
+var patron: Node3D
 @export var abrir_lab := false
 var lab := Lab.new()
 var panel := Label.new()
@@ -93,6 +99,26 @@ func _ready() -> void:
 	mundo.add_child(estelas)
 	generar()
 	_herramientas()
+	editor.montar(self)
+	if barrio or urbano:
+		Barrio.calles(editor.ciudad)
+		Barrio.poblar(editor.ciudad)
+		editor.obras.refrescar()
+		camara.foco = Vector3(1,0,51)
+		camara.size = 94
+		camara.objetivo = 94
+		camara.nivel = 0
+		camara.actualizar()
+		print("BARRIO ",editor.ciudad.objetos.size()," ",editor.ciudad.nodos)
+	if urbano:
+		patron = preload("res://scenes/laboratories/calibracion.gd").new()
+		mundo.add_child(patron)
+		patron.montar(self)
+		patron.hide()
+		if escala:
+			patron.enfocar()
+	if (urbano and not escala) or "editor" in OS.get_cmdline_user_args():
+		editor.abrir()
 	print("UNSCRIPTED_RURAL_OK ",metricas())
 
 
@@ -101,6 +127,8 @@ func generar() -> void:
 		terreno.free()
 		terreno = Terreno.new()
 	mapa = Comarca.new(semilla)
+	if editor.is_inside_tree():
+		editor.reiniciar()
 	mundo.add_child(terreno)
 	terreno.construir(mapa)
 	if not bosque.is_inside_tree():
@@ -112,6 +140,8 @@ func generar() -> void:
 
 func reiniciar() -> void:
 	trafico = Transito.new(mapa,cantidad,kmh)
+	if editor.ciudad:
+		trafico.desvio = preload("res://simulation/urbanismo/desvio.gd").new(editor.ciudad)
 	flota.montar(trafico)
 	camara.seguimiento = -1
 	tiempo = 0.0
@@ -125,6 +155,9 @@ func plantar() -> void:
 		bosque.muestra(mapa)
 	else:
 		bosque.poblar(mapa)
+		if not bosque.exclusion.is_empty():
+			for pos: Vector2i in bosque.regiones:
+				bosque.restaurar_region(pos)
 
 
 func iluminar() -> void:
@@ -168,6 +201,8 @@ func _process(dt: float) -> void:
 
 func simular(dt: float) -> void:
 	tiempo += dt
+	if editor.ciudad:
+		editor.ciudad.avanzar(dt)
 	trafico.avanzar(dt)
 	flota.actualizar(trafico)
 	estelas.visible = calidad>0
@@ -178,6 +213,11 @@ func simular(dt: float) -> void:
 
 func _unhandled_input(e: InputEvent) -> void:
 	if menu.visible and not e.is_action_pressed("salir"):
+		return
+	if urbano and e is InputEventKey and e.keycode in [KEY_F10,KEY_F11,KEY_F12]:
+		patron.accion(e)
+		return
+	if not menu.visible and not lab.visible and editor.entrada(e):
 		return
 	if e.is_action_released("arrastre"):
 		camara.arrastrando = false
@@ -217,7 +257,7 @@ func _unhandled_input(e: InputEvent) -> void:
 			alternar_lab()
 		else:
 			alternar_menu()
-	elif e.is_action_pressed("regenerar"):
+	elif e.is_action_pressed("regenerar") and editor.ciudad.siguiente==1:
 		semilla += 1
 		generar()
 	elif e.is_action_pressed("pixel") or e.is_action_pressed("cuadrado"):
@@ -366,7 +406,7 @@ func aplicar(v: Dictionary) -> void:
 	calidad = v.calidad
 	cantidad = int(v.cantidad)
 	kmh = v.kmh
-	if semilla!=int(v.semilla):
+	if semilla!=int(v.semilla) and editor.ciudad.siguiente==1:
 		semilla = int(v.semilla)
 		generar()
 	else:

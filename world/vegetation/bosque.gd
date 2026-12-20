@@ -18,6 +18,26 @@ func _init() -> void:
 		arboles.append(fabrica.arbol(i%5,i/5))
 
 
+var regiones := {}
+var region: Vector2i
+var exclusion := {}
+
+func restaurar_region(pos: Vector2i) -> void:
+	for lote: MultiMeshInstance3D in regiones.get(pos,[]):
+		var mm := lote.multimesh
+		var lista: Array = lote.get_meta("original")
+		total -= mm.visible_instance_count if mm.visible_instance_count>=0 else mm.instance_count
+		var n := 0
+		for item: Array in lista:
+			var p: Vector3 = item[0].origin
+			if exclusion.has(roundi(p.x)+256+(roundi(p.z)+256)*513):
+				continue
+			mm.set_instance_transform(n,item[0])
+			mm.set_instance_custom_data(n,item[1])
+			n += 1
+		mm.visible_instance_count = n
+		total += n
+
 func grupo(mesh: ArrayMesh, material: ShaderMaterial, lista: Array, sombra := true) -> void:
 	if lista.is_empty():
 		return
@@ -37,6 +57,10 @@ func grupo(mesh: ArrayMesh, material: ShaderMaterial, lista: Array, sombra := tr
 		lote.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(lote)
 	lotes.append(lote)
+	lote.set_meta("original",lista)
+	if not regiones.has(region):
+		regiones[region] = []
+	regiones[region].append(lote)
 	total += lista.size()
 
 
@@ -56,6 +80,7 @@ var posiciones := PackedVector3Array()
 func limpiar() -> void:
 	for lote in lotes:
 		lote.free()
+	regiones.clear()
 	lotes.clear()
 	total = 0
 	posiciones.clear()
@@ -77,6 +102,7 @@ func poblar(mapa: Comarca) -> void:
 
 
 func _region(mapa: Comarca, x: int,z: int) -> void:
+	region = Vector2i(x,z)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(Vector3i(x,z,mapa.semilla))
 	var listas: Array = []

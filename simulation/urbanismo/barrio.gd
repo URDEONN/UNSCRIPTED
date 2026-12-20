@@ -1,0 +1,50 @@
+extends RefCounted
+const Ciudad = preload("res://simulation/urbanismo/ciudad.gd")
+
+static func repartir(c: Ciudad,id: int,modelos: Array,limite := 24) -> int:
+	var v: Dictionary = c.vias[id]
+	var total := 0
+	for lado: int in [-1,1]:
+		var s := 13. if lado<0 else 19.
+		while s<v.largo-6 and total<limite:
+			var punto: Vector2 = v.curva.sample_baked(s)
+			var tangente: Vector2 = (v.curva.sample_baked(s+1)-punto).normalized()
+			var pos := punto+tangente.orthogonal()*12*lado
+			var tipo: String = modelos[total%modelos.size()]
+			var ancho := 20. if tipo=="Solar" else float(c.MODELOS[tipo][1].x)+3
+			var solar := c.proponer("Solar",pos,0,true,Vector2(ancho,19))
+			if solar.via!=id or not c.confirmar(solar):
+				s += 4
+				continue
+			if tipo!="Solar":
+				var casa := c.proponer(tipo,solar.p,0)
+				if not c.confirmar(casa):
+					c.revertir()
+					s += 5
+					continue
+			total += 1
+			s += ancho+1
+	return total
+
+static func calles(c: Ciudad) -> void:
+	for v: Array in [
+		[Vector2(0,3),Vector2(4,118),Vector2.INF],
+		[Vector2(-94,55),Vector2(111,55),Vector2.INF],
+		[Vector2(-94,55),Vector2(-51,111),Vector2(-109,109)],
+		[Vector2(74,55),Vector2(101,0),Vector2(77,15)]]:
+		var o := c.trazar(v[0],v[1],"Calle",v[2])
+		if not c.confirmar(o):
+			push_error(o.error)
+
+static func poblar(c: Ciudad) -> void:
+	var casas := ["R01","R02","R03","R04"]
+	repartir(c,2,["C01","P01"]+casas+casas,10)
+	repartir(c,1,casas,5)
+	repartir(c,3,casas,3)
+	repartir(c,4,["Solar"],2)
+	var i := 0
+	for o: Dictionary in c.objetos.values():
+		if o.clase=="obra":
+			i += 1
+			o.tiempo = c.duracion if i%7 else c.duracion*.55
+			c.actualizar(o)
