@@ -332,6 +332,23 @@ func punto(pos: Vector2) -> Vector2:
 	var uv := (pos-rect.position)/rect.size*Vector2(juego.mundo.size)
 	var a: Vector3 = juego.camara.project_ray_origin(uv)
 	var r: Vector3 = juego.camara.project_ray_normal(uv)
+	# Intersección analítica con el volumen de la obra para seleccionar también por el techo.
+	if modo in [0,6]:
+		var distancia := INF
+		var elegida := Vector2.INF
+		for o: Dictionary in ciudad.objetos.values():
+			if o.clase!="obra" or o.etapa<2:
+				continue
+			var altura := .36 if o.etapa==2 else 3.1*float(ciudad.MODELOS[o.tipo][2])
+			var inversa := Basis(Vector3.UP,o.giro)
+			var origen := inversa*(a-Vector3(o.p.x,o.cota,o.p.y))
+			var caja := AABB(Vector3(-o.tam.x*.5,0,-o.tam.y*.5),Vector3(o.tam.x,altura,o.tam.y))
+			var impacto: Variant = caja.intersects_ray(origen,inversa*r)
+			if impacto!=null and origen.distance_to(impacto)<distancia:
+				distancia = origen.distance_to(impacto)
+				elegida = o.p
+		if elegida.is_finite():
+			return elegida
 	var p := a
 	for i in 8:
 		p = a+r*((juego.mapa.altura(p.x,p.z)-a.y)/r.y)
@@ -458,6 +475,8 @@ func prever(p: Vector2) -> void:
 		error = propuesta.error
 		contorno(g,propuesta)
 		linea(g,propuesta.acceso,propuesta.frente,.19)
+		if propuesta.garaje:
+			linea(g,propuesta.entrada,propuesta.salida,.34)
 		var h: float = propuesta.maximo-propuesta.minimo
 		if h>1:
 			aviso = " · Nivelación"
@@ -517,6 +536,8 @@ func cambio(o: Dictionary,alta: bool) -> void:
 	if guias.visible:
 		red()
 	if o.clase=="via":
+		if not alta and seleccion==o.id:
+			seleccion = 0
 		var transito = juego.trafico
 		if not alta and transito.desvio.activo and o.id in transito.desvio.usados:
 			transito.desvio.reincorporar(transito.flota,true)
@@ -524,6 +545,8 @@ func cambio(o: Dictionary,alta: bool) -> void:
 			juego.flota.actualizar(transito)
 		return
 	if not alta:
+		if seleccion==o.id:
+			seleccion = 0
 		modelos[o.id].free()
 		modelos.erase(o.id)
 		solares.erase(o.id)
@@ -568,7 +591,7 @@ func mostrar(o: Dictionary) -> void:
 		if x>0 and o.tipo not in ["R02","R03","R04","P01","P02"]:
 			continue
 		var a: Vector2 = o.acceso+Vector2(x,0).rotated(o.giro)
-		var b: Vector2 = ciudad.vias[o.via].curva.get_closest_point(a)
+		var b: Vector2 = o.salida if x else o.frente
 		var largo := a.distance_to(b)-(4.82 if ciudad.vias[o.via].tipo=="Calle" else 3.5)
 		var dir := a.direction_to(b)
 		for i in ceili(largo*2):

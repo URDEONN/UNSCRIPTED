@@ -54,3 +54,5 @@ Se verificó la cadena c7d582d → 3866f67. Se conserva el trabajo urbano remoto
 02A.3 · Resistencia detectó bloqueo durante la tercera reincorporación. La reserva ahora deja pasar los coches cuya distancia de frenado ya invade el cruce. Regresión de 600 s simulados con siete retornos. Se corrigió el polvo en calles asfaltadas. Nueva sesión gráfica en curso.
 
 02A.6, 7 y 9 · Segunda y tercera revisión con vistas frontales y traseras. Azoteas ventiladas, lucernarios, piñón del chalet, materiales con detalle dependiente de escala y jardines agrupados. Rótulos orientados. P02 como equipamiento estático. Se comprobó la relación entre patrón humano, dos vehículos, casa y poste. Barrio con 16 viviendas, tres equipamientos y dos solares. Pendiente revisión del vídeo y perfil.
+
+02A.9 · Prueba de selección por volumen desde cámara ortográfica y recuperación de los accesos anteriores al deshacer la retirada de una vía. URBANO_OK. El vídeo general se codificó y se inspeccionó su secuencia de construcción. Falta verificar las otras grabaciones y la batería completa de rendimiento.

@@ -249,6 +249,10 @@ func _aplicar(o: Dictionary,alta: bool) -> void:
 				if otra!=o and o.caja.intersects(otra.caja):
 					_conectar(o,otra)
 		else:
+			o.accesos_previos = {}
+			for solar: Dictionary in objetos.values():
+				if solar.get("via",-1)==o.id:
+					o.accesos_previos[solar.id] = [solar.frente,solar.salida]
 			vias.erase(o.id)
 			for clave: Vector2i in o.cortes:
 				var brazos: Dictionary = nodos[clave]
@@ -261,6 +265,12 @@ func _aplicar(o: Dictionary,alta: bool) -> void:
 			if v.caja.intersects(o.caja):
 				_dividir(v)
 		for vecino: Dictionary in objetos.values():
+			if alta and o.get("accesos_previos",{}).has(vecino.id):
+				vecino.via = o.id
+				vecino.frente = o.accesos_previos[vecino.id][0]
+				vecino.salida = o.accesos_previos[vecino.id][1]
+				acceso_modificado.emit(vecino)
+				continue
 			if vecino.clase=="via" or (vecino.via>=0 and vecino.via!=o.id):
 				continue
 			var r := cerca(vecino.p)
