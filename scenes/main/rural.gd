@@ -263,7 +263,12 @@ func _unhandled_input(e: InputEvent) -> void:
 			alternar_lab()
 		else:
 			alternar_menu()
-	elif e.is_action_pressed("regenerar") and editor.ciudad.siguiente==1:
+	elif e.is_action_pressed("regenerar"):
+		if editor.ciudad.siguiente!=1:
+			panel.show()
+			panel.text = "Semilla protegida por el historial de construcción"
+			intervalo = -2.
+			return
 		semilla += 1
 		generar()
 	elif e.is_action_pressed("pixel") or e.is_action_pressed("cuadrado"):
@@ -366,6 +371,13 @@ func alternar_lab() -> void:
 func visibilidad(activa: bool) -> void:
 	interfaz.visible = activa
 	guias.visible = activa
+	if editor.is_inside_tree():
+		for m: Node3D in editor.solares.values():
+			m.visible = activa and editor.visible
+		if not activa:
+			editor.guias.hide()
+			editor.marcas.hide()
+			editor.fantasma.hide()
 	terreno.material.set_shader_parameter("depurar",guias.modo if activa else 0)
 
 
@@ -429,7 +441,7 @@ func aplicar(v: Dictionary) -> void:
 	configurar_medicion({"modo":"lab","hora":v.hora,"preset":v.preset,"zoom":v.zoom,"angulo":v.angulo,"giro":v.giro})
 	paso_fijo = false
 	capa(v.capa)
-	lab.mensaje.text = "Comparación aplicada"
+	lab.mensaje.text = "Comparación aplicada" if semilla==int(v.semilla) else "Semilla protegida por el historial"
 
 
 func predeterminado() -> void:

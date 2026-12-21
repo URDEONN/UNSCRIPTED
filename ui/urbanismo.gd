@@ -33,12 +33,41 @@ var solares := {}
 var cursor := Vector2.INF
 var ancho := 20.
 var automatico := false
+var guias := MeshInstance3D.new()
+var acento := Color("a3d8c5")
+const ICONOS := [
+	[3,2,14,9,9,10,13,15,10,16,7,11,3,15,3,2],
+	[2,16,6,2,12,2,16,16,-1,-1,9,4,9,7,-1,-1,9,11,9,15],
+	[2,6,10,2,16,6,8,10,2,6,2,12,8,16,16,12,16,6,-1,-1,8,10,8,16],
+	[1,9,9,2,17,9,15,9,15,16,11,16,11,11,7,11,7,16,3,16,3,9,1,9],
+	[3,9,3,16,15,16,15,9,-1,-1,1,8,4,3,14,3,17,8,1,8,-1,-1,8,9,8,16],
+	[1,7,9,2,17,7,1,7,-1,-1,4,8,4,14,-1,-1,9,8,9,14,-1,-1,14,8,14,14,-1,-1,1,16,17,16],
+	[2,5,16,5,-1,-1,6,3,12,3,-1,-1,4,6,5,16,14,16,14,6,-1,-1,9,8,9,13]
+]
+
+func icono(indice: int) -> ImageTexture:
+	var im := Image.create(19,19,false,Image.FORMAT_RGBA8)
+	var puntos: Array = ICONOS[indice]
+	for i in range(2,puntos.size(),2):
+		var a := Vector2(puntos[i-2],puntos[i-1])
+		var b := Vector2(puntos[i],puntos[i+1])
+		if a.x>=0 and b.x>=0:
+			for j in 41:
+				im.set_pixelv(Vector2i(a.lerp(b,j/40.).round()),Color.WHITE)
+	return ImageTexture.create_from_image(im)
 
 func montar(rural: Node) -> void:
 	juego = rural
 	juego.interfaz.add_child(self)
 	juego.mundo.add_child(grupo)
 	grupo.add_child(marcas)
+	grupo.add_child(guias)
+	guias.material_override = tinta.duplicate()
+	guias.material_override.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	guias.material_override.vertex_color_use_as_albedo = true
+	guias.material_override.no_depth_test = true
+	guias.material_override.cull_mode = BaseMaterial3D.CULL_DISABLED
+	guias.hide()
 	grupo.add_child(fantasma)
 	tinta.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	tinta.cull_mode = BaseMaterial3D.CULL_DISABLED
@@ -59,7 +88,9 @@ func montar(rural: Node) -> void:
 		columna.add_child(nodo)
 	estado.modulate = Color("94cab7")
 	for i in MODOS.size():
-		boton(barra,MODOS[i],elegir.bind(i))
+		var b := boton(barra,MODOS[i],elegir.bind(i))
+		b.icon = icono(i)
+		b.tooltip_text = ("Tecla %d"%(i+1)) if i<6 else "Retirar obra o vía"
 	boton(barra,"Deshacer",historia.bind(false))
 	boton(barra,"Rehacer",historia.bind(true))
 	boton(barra,"G · Ajuste",alternar)
@@ -68,6 +99,7 @@ func montar(rural: Node) -> void:
 	grow_horizontal = Control.GROW_DIRECTION_BOTH
 	grow_vertical = Control.GROW_DIRECTION_BEGIN
 	resized.connect(centrar)
+	get_viewport().size_changed.connect(centrar)
 	reiniciar()
 	hide()
 
@@ -87,6 +119,18 @@ func reiniciar() -> void:
 func boton(fila: HBoxContainer,texto: String,accion: Callable) -> Button:
 	var b := Button.new()
 	b.text = texto
+	var base := StyleBoxFlat.new()
+	base.bg_color = Color("203030")
+	base.set_content_margin_all(8.)
+	base.border_color = Color("354946")
+	base.border_width_bottom = 2
+	var activo := base.duplicate() as StyleBoxFlat
+	activo.bg_color = Color("31564f")
+	activo.border_color = acento
+	b.add_theme_stylebox_override("normal",base)
+	b.add_theme_stylebox_override("hover",activo)
+	b.add_theme_stylebox_override("pressed",activo)
+	b.add_theme_color_override("font_color",Color("e2e6db"))
 	b.focus_mode = Control.FOCUS_NONE
 	b.add_theme_font_size_override("font_size",14)
 	b.pressed.connect(accion)
@@ -105,16 +149,25 @@ func miniatura(b: Button,codigo: String) -> void:
 	luz.rotation_degrees = Vector3(-54,28,0)
 	luz.light_energy = 2
 	vista.add_child(luz)
+	var cielo := WorldEnvironment.new()
+	cielo.environment = Environment.new()
+	cielo.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	cielo.environment.ambient_light_color = Color("d7d8d4")
+	cielo.environment.ambient_light_energy = .68
+	vista.add_child(cielo)
 	var cam := Camera3D.new()
 	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
-	cam.size = 17
+	cam.size = 19
 	vista.add_child(cam)
 	cam.look_at_from_position(Vector3(12,16,23),Vector3(0,2,0))
 	b.icon = vista.get_texture()
 
 func abrir() -> void:
 	visible = not visible
+	if visible:
+		juego.visibilidad(true)
 	elegir(0)
+	guias.hide()
 	for m: Node3D in solares.values():
 		m.visible = visible
 	if visible:
@@ -138,14 +191,19 @@ func elegir(i: int) -> void:
 		panel.remove_child(b)
 		b.queue_free()
 	for j in MODOS.size():
-		barra.get_child(j).modulate = Color("78cdb7") if i==j else Color.WHITE
+		var tab := barra.get_child(j) as Button
+		tab.toggle_mode = true
+		tab.set_pressed_no_signal(i==j)
+		tab.modulate = acento if i==j else Color.WHITE
 	if i==1:
+		detalle.text = "Inicio → final   ·   Curva con punto de control intermedio   ·   Mayús ajusta el ángulo"
 		tipo = "Calle"
 		curva = false
 		for nombre: String in ["Calle","Ruta","Tierra"]:
 			for curva_activa: bool in [false,true]:
 				boton(panel,nombre+(" curva" if curva_activa else " recta"),vial.bind(nombre,curva_activa))
 	elif i==2:
+		detalle.text = "Selecciona una vía con 1 antes de parcelar o poblar"
 		tipo = "Solar"
 		for metros: int in [14,20,25]:
 			boton(panel,"%d × 20 m"%metros,dimension.bind(metros))
@@ -154,38 +212,54 @@ func elegir(i: int) -> void:
 	elif i in [3,4,5]:
 		var tipos: Array = [["R01","R02","R03","R04"],["C01"],["P01"]][i-3]
 		tipo = tipos[0]
+		detalle.text = "R para girar   ·   G para ajuste   ·   Se requiere un acceso a la calle"
 		for codigo: String in tipos:
 			var info: Array = ciudad.MODELOS[codigo]
 			var b := boton(panel,"%s · %s\n%d × %d m"%[codigo,info[0],info[1].x,info[1].y],modelo.bind(codigo))
-			b.tooltip_text = "%s · %d planta(s) · requiere acceso vial"%[info[5],info[2]]
+			b.tooltip_text = "%s · %s · %d m² · %d planta(s) · requiere acceso vial"%[ciudad.CLASES[codigo],info[5],ciudad.AREAS[codigo],info[2]]
 			miniatura(b,codigo)
 	elif i==0:
 		boton(panel,"Terminar obra",terminar)
 		boton(panel,"Demoler selección",borrar)
+	indicar()
 	reset_size.call_deferred()
+
+func indicar() -> void:
+	for b: Button in panel.get_children():
+		var activa := b.text.begins_with(tipo+" · ")
+		if modo==1:
+			activa = b.text==tipo+(" curva" if curva else " recta")
+		if modo==2:
+			activa = b.text.begins_with("%d ×"%ancho)
+		b.modulate = acento if activa else Color.WHITE
 
 func modelo(codigo: String) -> void:
 	limpiar()
 	tipo = codigo
+	if ciudad.MODELOS.has(codigo):
+		detalle.text = "%s   ·   %d m²   ·   R para girar   ·   G para ajuste"%[ciudad.CLASES[codigo],ciudad.AREAS[codigo]]
+	indicar()
 
 func dimension(m: int) -> void:
 	limpiar()
 	ancho = m
+	indicar()
 
 func vial(nombre: String,activa: bool) -> void:
 	modelo(nombre)
 	curva = activa
+	indicar()
 
 func alternar() -> void:
 	ajuste = not ajuste
 	cursor = Vector2.INF
 
 func distribuir(casas: bool) -> void:
-	if ciudad.vias.has(seleccion):
+	if seleccion and ciudad.vias.has(seleccion):
 		var n := Barrio.repartir(ciudad,seleccion,["R01","R02","R03","R04"] if casas else ["Solar"])
 		detalle.text = "%d parcelas nuevas"%n
 	else:
-		detalle.text = "Selecciona primero una vía"
+		detalle.text = "Selecciona una vía nueva con 1 y vuelve a Parcelas"
 
 func terminar() -> void:
 	var o: Dictionary = ciudad.objetos.get(seleccion,{})
@@ -201,6 +275,8 @@ func borrar() -> void:
 func historia(rehacer: bool) -> void:
 	limpiar()
 	ciudad.revertir(rehacer)
+	if not ciudad.objetos.has(seleccion):
+		seleccion = 0
 
 func entrada(e: InputEvent) -> bool:
 	if e is InputEventKey and e.pressed and not e.echo and e.keycode==KEY_B:
@@ -209,7 +285,10 @@ func entrada(e: InputEvent) -> bool:
 	if not is_visible_in_tree():
 		return false
 	if e is InputEventKey and e.pressed and not e.echo:
-		if e.keycode>=KEY_1 and e.keycode<=KEY_6:
+		if e.keycode==KEY_V and juego.urbano:
+			guias.visible = not guias.visible
+			red()
+		elif e.keycode>=KEY_1 and e.keycode<=KEY_6:
 			elegir(e.keycode-KEY_1)
 		elif e.keycode==KEY_G:
 			alternar()
@@ -229,7 +308,9 @@ func entrada(e: InputEvent) -> bool:
 		if e.button_index==MOUSE_BUTTON_RIGHT:
 			cancelar()
 			return true
-		if e.button_index==MOUSE_BUTTON_LEFT:
+		if e.button_index==MOUSE_BUTTON_LEFT and not e.double_click:
+			if get_global_rect().has_point(e.position):
+				return true
 			var p := punto(e.position)
 			if p.is_finite():
 				confirmar(p)
@@ -313,14 +394,19 @@ func resumen() -> void:
 	estado.text = "SANDBOX   %s   /   %d viviendas · %d en obra · %d solares   /   Capacidad %d · Población 0   /   G %s"%[
 		"PAUSA" if juego.pausado else "1×",listas,curso,vacias,plazas,"asistido" if ajuste else "libre"]
 	if modo==0:
+		if not seleccion:
+			detalle.text = "1–6 herramientas   ·   Clic para inspeccionar   ·   Esc para salir"
+			if juego.urbano:
+				detalle.text = "UrbanLab   ·   F10 escala   ·   F11 etapa   ·   F12 reinicio   ·   V red y huellas"
+			return
 		var o: Dictionary = ciudad.objetos.get(seleccion,ciudad.vias[0])
 		if o.clase=="via":
 			detalle.text = "%s · %.1f m × %.1f m · 2 carriles · %d cruces · %.1f %% pendiente"%[o.tipo,o.largo,o.ancho,o.cortes.size(),100*o.pendiente]
 		elif o.clase=="solar":
-			detalle.text = "Solar · %.0f m² · %s · %s"%[o.tam.x*o.tam.y,"Reservado" if o.edificio else "Disponible","Sin acceso" if o.via<0 else "Vía %d"%o.via]
+			detalle.text = "Solar %d · %.0f m² · %s · %s · %s"%[o.id,o.superficie,o.uso,"Reservado" if o.edificio else "Disponible","Sin acceso" if o.via<0 else "Vía %d"%o.via]
 		else:
 			var m: Array = ciudad.MODELOS[o.tipo]
-			detalle.text = "%s %s · %d m² · %d plantas · %s · %s · %d plazas"%[o.tipo,m[0],o.tam.x*o.tam.y*m[2],m[2],
+			detalle.text = "%s %s · %d m² · %d plantas · %s · %s · %d plazas"%[o.tipo,m[0]+" · "+o.uso,o.superficie,m[2],
 				"Terminado" if o.etapa==5 else "Obra %d %%"%(100*o.tiempo/ciudad.duracion),"Sin acceso" if o.via<0 else "Vía %d"%o.via,m[3]+m[4]]
 
 func prever(p: Vector2) -> void:
@@ -333,6 +419,16 @@ func prever(p: Vector2) -> void:
 	if modo==6:
 		var id := ciudad.seleccionar(p)
 		detalle.text = "Demoler #%d"%id if id else "Selecciona una construcción"
+		marcas.hide()
+		if id:
+			var elegido: Dictionary = ciudad.objetos[id]
+			if elegido.clase=="via":
+				dibujar_via(g,elegido)
+			else:
+				contorno(g,elegido)
+			tinta.albedo_color = Color("da7666")
+			marcas.mesh = g.malla()
+			marcas.show()
 		return
 	if modo==1:
 		var r := ciudad.cerca(p)
@@ -377,12 +473,38 @@ func prever(p: Vector2) -> void:
 	marcas.mesh = g.malla()
 	marcas.show()
 
-func linea(g: Geo,a: Vector2,b: Vector2,r: float) -> void:
+func dibujar_via(g: Geo,v: Dictionary) -> void:
+	var c: Curve2D = v.curva
+	for i in ceili(v.largo):
+		var a := c.sample_baked(i)
+		var b := c.sample_baked(i+1)
+		for lado: int in [-1,1]:
+			var n := (b-a).normalized().orthogonal()*lado*1.65
+			linea(g,a+n,b+n,.09,Color("7fd2c4"))
+
+func red() -> void:
+	if not guias.visible:
+		return
+	var g := Geo.new()
+	for o: Dictionary in ciudad.objetos.values():
+		if o.clase=="via":
+			dibujar_via(g,o)
+		else:
+			contorno(g,o)
+			linea(g,o.acceso,o.frente,.14,Color("d5af62"))
+	for k: Vector2i in ciudad.nodos:
+		linea(g,Vector2(k)-Vector2.ONE,Vector2(k)+Vector2.ONE,.65,Color("df8551"))
+	if g.puntos.is_empty():
+		guias.hide()
+	else:
+		guias.mesh = g.malla()
+
+func linea(g: Geo,a: Vector2,b: Vector2,r: float,color := Color.WHITE) -> void:
 	var n := (b-a).normalized().orthogonal()*r
 	var v: Array[Vector3] = []
 	for p: Vector2 in [a-n,a+n,b+n,b-n]:
 		v.append(juego.mapa.lugar(p.x,p.y)+Vector3.UP*.07)
-	g.cara(v[0],v[1],v[2],v[3],Color.WHITE,Vector3.UP)
+	g.cara(v[0],v[1],v[2],v[3],color,Vector3.UP)
 
 func contorno(g: Geo,o: Dictionary) -> void:
 	for i in 4:
@@ -392,6 +514,8 @@ func contorno(g: Geo,o: Dictionary) -> void:
 			linea(g,a.lerp(b,j*.05),a.lerp(b,(j+1)*.05),.073)
 
 func cambio(o: Dictionary,alta: bool) -> void:
+	if guias.visible:
+		red()
 	if o.clase=="via":
 		var transito = juego.trafico
 		if not alta and transito.desvio.activo and o.id in transito.desvio.usados:
@@ -445,15 +569,16 @@ func mostrar(o: Dictionary) -> void:
 			continue
 		var a: Vector2 = o.acceso+Vector2(x,0).rotated(o.giro)
 		var b: Vector2 = ciudad.vias[o.via].curva.get_closest_point(a)
-		var largo := a.distance_to(b)-3.5
+		var largo := a.distance_to(b)-(4.8 if ciudad.vias[o.via].tipo=="Calle" else 3.5)
 		var dir := a.direction_to(b)
 		for i in ceili(largo*2):
-			linea(g,a+dir*i*.5,a+dir*minf(largo,(i+1)*.5),1.7 if x else .72)
+			linea(g,a+dir*i*.5,a+dir*minf(largo,(i+1)*.5),1.7 if x else .72,Color.WHITE.darkened(.15 if i%4==0 else .045))
 	if not g.puntos.is_empty():
 		var camino := MeshInstance3D.new()
 		camino.mesh = g.malla()
 		camino.material_override = camino_mat
-		camino.material_override.albedo_color = Color("998d78")
+		camino_mat.albedo_color = Color("aa9e86")
+		camino_mat.vertex_color_use_as_albedo = true
 		camino.material_override.cull_mode = BaseMaterial3D.CULL_DISABLED
 		edificio.add_child(camino)
 		camino.global_transform = Transform3D.IDENTITY
