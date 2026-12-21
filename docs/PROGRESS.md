@@ -1,4 +1,8 @@
-# Sprint 01 · seguimiento
+# Continuidad
+
+El registro activo de 02A se encuentra [al final de este documento](#02a0). Se conserva el historial de entregas.
+
+## Sprint 01 · seguimiento
 
 Entrega en [PR #1 en borrador](https://github.com/URDEONN/UNSCRIPTED/pull/1), base master 4f56f85. Sin merge. Los resultados de la Fase 0 se conservan al final como registro histórico.
 
@@ -56,3 +60,5 @@ Se verificó la cadena c7d582d → 3866f67. Se conserva el trabajo urbano remoto
 02A.6, 7 y 9 · Segunda y tercera revisión con vistas frontales y traseras. Azoteas ventiladas, lucernarios, piñón del chalet, materiales con detalle dependiente de escala y jardines agrupados. Rótulos orientados. P02 como equipamiento estático. Se comprobó la relación entre patrón humano, dos vehículos, casa y poste. Barrio con 16 viviendas, tres equipamientos y dos solares. Pendiente revisión del vídeo y perfil.
 
 02A.9 · Prueba de selección por volumen desde cámara ortográfica y recuperación de los accesos anteriores al deshacer la retirada de una vía. URBANO_OK. El vídeo general se codificó y se inspeccionó su secuencia de construcción. Falta verificar las otras grabaciones y la batería completa de rendimiento.
+
+02A.10 · Validar-Sprint mediante Urbano.ps1 Validar pasó con 63 scripts y regresión gráfica. Validada galería de 46 PNG y cuatro vídeos, 3990 cuadros a 1080p30. Segunda resistencia completa en ventana, 600 s, siete regresos y 2463,3 m urbanos. Esa sesión precede a añadir P02. Siguiente, cerrar perfil, revisión Git y PR.
