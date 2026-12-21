@@ -15,6 +15,7 @@ var giros: Array[float] = []
 var fin_espera := 0.
 var reservado := false
 var demora := 0.
+var cedentes := {}
 var longitud_recorrida := 0.
 var completos := 0
 
@@ -30,6 +31,7 @@ func preparar(n: Vector2i) -> void:
 	ruta.clear_points()
 	reservado = false
 	demora = 0
+	cedentes.clear()
 	espera = false
 	for paso in 8:
 		var opciones: Array = []
@@ -120,7 +122,7 @@ func paso(flota: Array,dt: float) -> bool:
 				if v.sentido<0 or v.tipo>2 or fposmod(s-v.s,ciudad.mapa.longitud)<5 or fposmod(s-v.s,ciudad.mapa.longitud)>5.7:
 					continue
 				coche = v.id
-				if not libre(flota,s,16):
+				if not libre(flota,s,13):
 					continue
 				preparar(n)
 				if ruta.point_count>0:
@@ -167,9 +169,14 @@ func limite_cruce(v: RefCounted) -> float:
 	if not activo or (not reservado and demora<2.):
 		return INF
 	var d := fposmod((regreso-v.s)*v.sentido,ciudad.mapa.longitud)
-	if d>48:
+	if d>72:
 		return INF
-	return sqrt(7.5*maxf(0,d-15.))
+	# Al pedir paso, dejar salir a quien ya no podría frenar antes del cruce.
+	if not cedentes.has(v.id):
+		cedentes[v.id] = d>16.+v.velocidad*v.velocidad/(2.*v.freno)
+	if not cedentes[v.id]:
+		return INF
+	return sqrt(4.2*maxf(0,d-16.))
 
 func reincorporar(flota: Array,emergencia: bool) -> bool:
 	if emergencia:

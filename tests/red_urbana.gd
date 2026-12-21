@@ -13,6 +13,16 @@ func verificar(valor: bool,nombre: String) -> void:
 func _initialize() -> void:
 	var mapa := Ciudad.Mapa.new(37127)
 	var c := Ciudad.new(mapa)
+	var red := Ciudad.new(mapa)
+	Barrio.calles(red)
+	var prueba := Transito.new(mapa)
+	prueba.desvio = Desvio.new(red)
+	for i in 20:
+		prueba.avanzar(30)
+		var d := prueba.desvio
+		verificar(d.demora<12,"interbloqueo al regresar")
+	verificar(prueba.desvio.completos>=4,"retornos en 600 segundos")
+	print("RETORNOS ",prueba.desvio.completos," distancia ",prueba.desvio.longitud_recorrida)
 	var t := Transito.new(mapa)
 	t.desvio = Desvio.new(c)
 	t.avanzar(1.)
