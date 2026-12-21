@@ -1,12 +1,16 @@
 # Hoja de ruta provisional
 
-Fase 0 y Sprint 01 tienen implementación. El informe de 01 registra los criterios y la revisión artística pendiente. Los hitos pueden variar según mediciones.
+Fase 0, 01 y 02A disponen de implementación. Las etapas posteriores a 02A requieren una autorización independiente. Los objetivos históricos de 03 en adelante se revisarán a medida que se cubran sus dependencias.
 
 |Etapa|Depende de|Objetivo y evidencia de salida|
 |---|---|---|
 |Fase 0|Entorno local|Proyecto, MCP, automatización, escena, captura, mediciones, Git y documentación. Estado detallado en PROGRESS.|
 |01 · Entorno rural|0|512 × 512 m, carretera curva, vegetación procedural, viento, iluminación y seis vehículos en circulación. Ver [informe](SPRINT_01_REPORT.md).|
-|02 · VFX Laboratory|0 y escalas de 01|Escena aislada de humo, fuego, explosiones visuales, polvo, partículas, iluminación dinámica, calor y marcas persistentes. Repetir ráfagas con límites de coste.|
+|02A · Construcción|01|Edición en partida, calles, parcelas, arquitectura, obra y tráfico. [Informe](SPRINT_02A_REPORT.md).|
+|02B · Primeros habitantes|02A|Identidades, hogares, ocupación real y desplazamientos. Pendiente.|
+|02C · Control directo|02B|Tercera persona, movimiento y conducción. Pendiente.|
+|02D · Policía y consecuencias|02B–C|Denuncias, respuesta y consecuencias. Pendiente.|
+|Laboratorio VFX aplazado|01|Reservado para futuras pruebas de efectos.|
 |03 · Generación del mundo|01|Regiones y chunks reproducibles. Bordes idénticos y carga en distinto orden.|
 |04 · Transporte|03|Carreteras, vehículos, navegación y tráfico. Completar rutas y resolver cruces sin bloqueos permanentes.|
 |05 · Asentamiento|03–04|Primer núcleo urbano con parcelas y destinos alcanzables.|

@@ -1,5 +1,49 @@
 # Validación y regresión
 
+## Validación de 02A
+
+Desde la raíz en Windows PowerShell 5.1, con el ejecutable de Godot 4.8 detectable mediante Comun.ps1, ejecutar los modos por separado. Reservar la GPU para Perfil y cerrar grabaciones antes de medir.
+
+```powershell
+.\tools\Urbano.ps1 Diagnostico
+.\tools\Urbano.ps1 Validar
+.\tools\Urbano.ps1 Pruebas
+.\tools\Urbano.ps1 Validar -Headless
+.\tools\Urbano.ps1 Resistencia -Segundos 600
+.\tools\Urbano.ps1 Perfil
+.\tools\Urbano.ps1 Galeria
+.\tools\Urbano.ps1 Videos
+```
+
+Validar importa sin puente, analiza GDScript, comprueba PowerShell y ejecuta las pruebas previas con capturas, la red lógica y el editor. -Headless omite las pruebas gráficas. Los registros de la batería urbana se guardan en `.local/sprint_02a/diagnostics`. El JSON de Perfil se escribe en benchmarks. El primer caso reproduce el escenario sin construir de la rama actual. Para la referencia histórica usar Benchmark.ps1 desde una copia limpia de c7d582d.
+
+Galeria y Videos utilizan el entorno Python local de 01. Si falta, se prepara una sola vez con los comandos siguientes.
+
+```powershell
+python -m venv .local\analisis
+.\.local\analisis\Scripts\python.exe -m pip install -r tools\reference_analysis\requirements.txt
+```
+
+Los PNG se escriben en captures y la hoja en comparisons. Videos -Video 1, 2, 3 o 4 graba una sola toma. Reservar unos 12 GB libres para la secuencia temporal de mayor tamaño. La herramienta comprueba la longitud RGBA, codifica H.264 sin audio, decodifica cada fotograma, comprueba tamaño, cadencia y luminancia y busca repeticiones exactas de al menos un segundo. Los MP4 y sus hojas de contacto quedan en videos. La prueba de resistencia verifica conteos, movimiento y crecimiento de memoria cada 30 segundos. El recuento de nodos puede subir al terminar las obras iniciales.
+
+### Ejecución directa en Linux o en otro entorno con Godot
+
+```sh
+godot --version
+godot --headless --path . --import
+godot --headless --path . --script res://tests/revisar_scripts.gd
+godot --headless --path . --script res://tests/controles.gd
+godot --headless --path . --script res://tests/rural.gd
+godot --headless --path . --script res://tests/red_urbana.gd
+godot --headless --path . --script res://tests/urbano.gd
+godot --path . --max-fps 60 --script res://tests/resistencia_urbana.gd -- 600
+godot --path . --disable-vsync --script res://tests/perfil_urbano.gd
+godot --path . --script res://tests/galeria_urbana.gd
+```
+
+Las tres últimas órdenes requieren una sesión gráfica para aportar evidencia de renderizado. Revisar el código de salida y los mensajes ERROR, SCRIPT ERROR y SHADER ERROR. Se espera RED_URBANA_OK, URBANO_OK, RESISTENCIA_OK, PERFIL_OK y GALERIA_OK según el caso. Los resultados actuales proceden de Windows. La ejecución Linux queda como procedimiento reproducible.
+
+
 ## Sprint 01
 
 La prueba gráfica adicional tests/efectos.gd provocó un frenado ante un líder detenido. Con la pose y luz congeladas comparó el shader con y sin la orden de freno. Se inspeccionaron ambas capturas. En 960×540, 512 píxeles aumentaron en rojo y ninguno cambió de otra forma por encima del umbral. En el mismo experimento se verificó que solo al cambiar el reloj del viento también cambia el dibujo de la vegetación.

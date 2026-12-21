@@ -2,9 +2,11 @@
 
 ## Implementado
 
+El [sistema urbano](URBANISMO.md) añade Ciudad, Obras, Desvío y el editor a la entrada rural. Barrio y UrbanLab son configuraciones de ese mismo montaje.
+
 La entrada scenes/main/rural.tscn compone el SubViewport, la cámara, el terreno, la flota visual y las herramientas. scenes/laboratories/EnvironmentLab.tscn hereda esa escena con abrir_lab activo. scenes/diagnostics/diagnostico.tscn se ejecuta aparte con su propia cámara, interfaz, movimiento y retícula. No hay autoload del juego. El puente MCP es opcional.
 
-El generador en world/generation/comarca.gd conserva alturas y vía. world/terrain y world/vegetation producen mallas regionales. simulation/vehicles/transito.gd solo consume datos de Comarca. rendering/circulacion.gd, rendering/indicadores.gd y vfx/estelas.gd leen el estado. La cámara sigue por índice de la flota actual y se desacopla al reiniciar. ui/environment_lab.gd emite señales locales al aplicar parámetros y cambiar capas. El panel de diagnóstico y las distancias visibles se actualizan a 4 Hz como máximo.
+El generador en world/generation/comarca.gd conserva alturas y vía. world/terrain y world/vegetation producen mallas regionales. simulation/vehicles/transito.gd consume Comarca y un desvío opcional basado en los tramos de Ciudad. rendering/circulacion.gd, rendering/indicadores.gd y vfx/estelas.gd leen el estado. La cámara sigue por índice de la flota actual y se desacopla al reiniciar. ui/environment_lab.gd emite señales locales al aplicar parámetros y cambiar capas. El panel de diagnóstico y las distancias visibles se actualizan a 4 Hz como máximo.
 
 La simulación avanza por pasos de 1/30 s. Fuera de pruebas se acumula el delta del motor. Los videos avanzan un paso por cuadro y el banco de pruebas avanza medio paso. El modo de foto determina el tiempo explícitamente. La lectura se realiza al terminar el dibujo. La interfaz queda en la ventana principal. El escalado y la cuantización afectan al mundo.
 

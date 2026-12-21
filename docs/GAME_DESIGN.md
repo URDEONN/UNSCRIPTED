@@ -2,6 +2,16 @@
 
 **Visión a largo plazo.** Sandbox de sociedad autónoma para un jugador en PC, con estrategia y supervivencia. La partida debe funcionar sin conexión ni servicios de IA. En Sprint 01 se puede observar el entorno rural y su circulación. Todavía no hay sociedad ni guardado de partida.
 
+## Decisiones consolidadas de diseño
+
+La primera partida es un sandbox sin presupuesto limitante. El territorio está abierto desde el inicio. Se combinan gestión, observación y, en una etapa posterior, control directo. Los escenarios seleccionables y las dificultades se añadirán después. La escala es métrica. El bosque templado, el clima y la arquitectura deben poder evolucionar por separado. Las primeras viviendas mezclan influencias latinoamericanas y norteamericanas. Las definiciones regionales podrán extenderse a Europa, Asia, Mediterráneo y regiones ficticias.
+
+02A permite colocar directamente, parcelar o solicitar un reparto residencial explícito. Cada obra pasa por preparación, cimentación, estructura, cerramiento y acabado. Se puede inspeccionar, demoler o revertir. La capacidad de una vivienda es potencial. La población real sigue en cero. La pausa conserva la gestión. Quedan para más adelante la demanda, la zonificación autónoma, las partidas persistentes, la meteorología, los días representativos de cada mes, las velocidades aceleradas y el salto a acontecimientos.
+
+El objetivo posterior es empezar con 100 habitantes y evaluar mediante perfiles el intervalo de 2.000 a 10.000. Se prevén hogares, horarios, empleo, desempleo, salud física y mental, resistencia, ingresos, deudas, vivienda, pobreza, migración, relaciones, herencias e historial. El control individual futuro permitirá caminar, correr, conducir con inercia, tomar un vehículo y devolver la autonomía al personaje. Los impuestos municipales, alquileres, compra de suelo, ahorro y salarios requerirán datos reales de ocupación.
+
+La futura capa de consecuencias comprende testigos, denuncias, accidentes, delitos, incendios, conflictos ficticios, desastres y daños persistentes. El registro causal deberá sustentar estadísticas, periódico, mapas de información, reclamos, eventos manuales y posibles desenlaces por abandono.
+
 ## Principio causal
 
 Las personas toman decisiones locales según sus necesidades, su información y sus recursos. Los sistemas intercambian hechos con fecha, origen y afectados. Por ejemplo, una carretera cortada retrasa el reparto, reduce la oferta, cambia los precios y altera las rutas de trabajo. La recuperación depende de decisiones posteriores, inventarios y reparaciones. Una herramienta de inspección deberá poder explicar cómo se llegó al resultado.
