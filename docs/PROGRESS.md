@@ -42,3 +42,7 @@ Base c7d582d recuperada por el conector GitHub. Godot 4.8 y Vulkan llvmpipe repr
 02A.1, 3 y 4 · Ciudad conserva propuestas, cortes, historial y etapas. Obras combina alturas y exclusiones por vértice en regiones de 64 y 32 m. Análisis sintáctico correcto. Pendientes integración y pruebas.
 
 02A.2 a 9 · Editor, seis modelos con materiales compartidos, desvío de tráfico, Barrio, Escala y UrbanLab. RURAL_TEST_OK y URBANO_OK en Linux tras separar las pruebas de demolición y 30 operaciones. Dos revisiones gráficas de cubiertas, accesos y límites. Siguiente, galería y mediciones.
+
+### Reanudación de 02A en Windows
+
+Se verificó la cadena c7d582d → 3866f67. Se conserva el trabajo urbano remoto. Nueva base rural medida con 4.8, Vulkan y RTX 3050 a 1080p, 168,81 FPS. Importación y primera captura de Barrio correctas. Se observaron cubiertas lisas y accesos rígidos. Cinco fotos locales y ambos vídeos de Sprint 01 decodificados. D2 devolvió HTTP 403. Pendiente verificar y corregir los cortes de la red, accesos y restauración.
