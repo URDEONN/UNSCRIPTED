@@ -64,3 +64,5 @@ Se verificó la cadena c7d582d → 3866f67. Se conserva el trabajo urbano remoto
 02A.10 · Validar-Sprint mediante Urbano.ps1 Validar pasó con 63 scripts y regresión gráfica. Validada galería de 46 PNG y cuatro vídeos, 3990 cuadros a 1080p30. Segunda resistencia completa en ventana, 600 s, siete regresos y 2463,3 m urbanos. Esa sesión precede a añadir P02. Siguiente, cerrar perfil, revisión Git y PR.
 
 02A.10 · PERFIL_OK, casos A–H hasta 100 edificios. La caché regional redujo P95 de edición repetida de 49,73 ms a 9,91 ms. URBANO_OK comprueba la altura de la malla real. Se confirmó la retícula en una nueva toma. Tras medir el reparto se preservan dos solares libres junto a los 19 edificios y Poblar vía puede reutilizarlos. RED_URBANA_OK con la comprobación nueva.
+
+Cierre 02A · [Informe y 54 criterios](SPRINT_02A_REPORT.md). [PR #2 en borrador](https://github.com/URDEONN/UNSCRIPTED/pull/2) contra la rama rural. Última pasada SPRINT_02A_OK y GALERIA_VALIDADA 47. Pendientes aprobación visual, ampliación de tráfico concurrente y contención adaptativa. No comenzar 02B sin autorización.
