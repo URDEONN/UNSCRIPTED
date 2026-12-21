@@ -105,8 +105,9 @@ func _ready() -> void:
 		Barrio.poblar(editor.ciudad)
 		editor.obras.refrescar()
 		camara.foco = Vector3(1,0,51)
-		camara.size = 94
-		camara.objetivo = 94
+		camara.giro = -12
+		camara.size = 87
+		camara.objetivo = 87
 		camara.nivel = 0
 		camara.actualizar()
 		print("BARRIO ",editor.ciudad.objetos.size()," ",editor.ciudad.nodos)

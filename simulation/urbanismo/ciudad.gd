@@ -11,10 +11,11 @@ const MODELOS := {
 	"R03":["Casa del alero",Vector2(14,10),1,5,0,"Pacífico"],
 	"R04":["Casa en terrazas",Vector2(17,11),2,6,0,"Boreal"],
 	"C01":["Almacén Junco",Vector2(10,8),1,0,4,"Mixta"],
-	"P01":["Municipalidad",Vector2(16,11),2,0,16,"Mixta"]
+	"P01":["Municipalidad",Vector2(16,11),2,0,16,"Mixta"],
+	"P02":["Comisaría",Vector2(15,10),1,0,10,"Mixta"]
 }
-const AREAS := {"R01":56,"R02":99,"R03":140,"R04":330,"C01":80,"P01":326}
-const CLASES := {"R01":"Económica","R02":"Media","R03":"Media-alta","R04":"Alta","C01":"Comercial","P01":"Pública"}
+const AREAS := {"R01":56,"R02":99,"R03":140,"R04":330,"C01":80,"P01":326,"P02":150}
+const CLASES := {"R01":"Económica","R02":"Media","R03":"Media-alta","R04":"Alta","C01":"Comercial","P01":"Pública","P02":"Pública"}
 signal acceso_modificado(o: Dictionary)
 var revision := 0
 var mapa: Mapa
@@ -46,7 +47,7 @@ func dict_via(c: Curve2D, tipo: String, id: int) -> Dictionary:
 	for p in puntos:
 		caja = caja.expand(p)
 	return {id=id,tipo=tipo,clase="via",curva=c,largo=c.get_baked_length(),caja=caja.grow(7),
-		ancho=9.8 if tipo=="Calle" else 6.8,carriles=2,kmh=30 if tipo=="Calle" else 64,
+		ancho=9.8 if tipo=="Calle" else 6.8,carriles=2,kmh=64 if tipo=="Ruta" else (22 if tipo=="Tierra" else 30),
 		cortes={},pendiente=0.0,error="",revision=revision,tramos=[],sentidos=[-1,1],estado="Abierta"}
 
 func cerca(p: Vector2) -> Dictionary:
@@ -139,7 +140,7 @@ func proponer(tipo: String,p: Vector2,giro: float,ajuste := true,tam := Vector2(
 		revision=revision,solar=dueno,via=ref.id,frente=ref.p,acceso=p+Vector2(0,tam.y*.5).rotated(giro),
 		pol=PackedVector2Array(),error="",minimo=INF,maximo=-INF,tiempo=0.0,etapa=1,edificio=0}
 	o.entrada = o.acceso+Vector2(tam.x*.5-2.3,0).rotated(giro)
-	o.garaje = tipo in ["R02","R03","R04","P01"]
+	o.garaje = tipo in ["R02","R03","R04","P01","P02"]
 	o.salida = vias[ref.id].curva.get_closest_point(o.entrada)
 	o.uso = "Mixto" if parcela else CLASES[tipo]
 	o.superficie = tam.x*tam.y if parcela else AREAS[tipo]

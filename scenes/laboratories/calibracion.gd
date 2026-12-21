@@ -12,7 +12,7 @@ func montar(r: Node) -> void:
 			casa = o
 			break
 	var g := Geo.new()
-	var base: Vector2 = casa.acceso+Vector2(-1.05,3.1).rotated(casa.giro)
+	var base: Vector2 = casa.acceso+Vector2(0.,3.25).rotated(casa.giro)
 	position = r.mapa.lugar(base.x,base.y)
 	rotation.y = -casa.giro
 	var gris := Color("474341")
@@ -23,8 +23,8 @@ func montar(r: Node) -> void:
 	g.vara(Vector3(0,1.47,0),Vector3(0,1.75,0),.126,.11,gris,8)
 	for i in 10:
 		g.vara(Vector3(.53,i*.2,0),Vector3(.53,(i+1)*.2,0),.054,.054,Color.WHITE if i%2 else gris)
-	g.vara(Vector3(4,0,0),Vector3(4,9,0),.14,.1,gris)
-	g.vara(Vector3(4,9,0),Vector3(4,9,1.4),.085,.085,gris)
+	g.vara(Vector3(5.8,0,0),Vector3(5.8,9,0),.14,.1,gris)
+	g.vara(Vector3(5.8,9,0),Vector3(5.8,9,1.4),.085,.085,gris)
 	var m := MeshInstance3D.new()
 	m.mesh = g.malla()
 	m.material_override = juego.editor.fabrica.material
@@ -34,7 +34,7 @@ func montar(r: Node) -> void:
 		coche.mesh = juego.flota.modelos[1+i*2]
 		coche.material_override = juego.flota.material
 		add_child(coche)
-		var p: Vector3 = to_global(Vector3(-3+i*6,0,1.06))
+		var p: Vector3 = to_global(Vector3(-3.7+i*7.4,0,1.06))
 		coche.global_position = juego.mapa.lugar(p.x,p.z)
 		coche.rotation.y = PI*.5
 
@@ -42,9 +42,9 @@ func enfocar() -> void:
 	vista = (vista+1)%3
 	visible = vista!=0
 	juego.camara.foco = position if visible else Vector3(0,0,52)
-	juego.camara.giro = -rad_to_deg(casa.giro)+14 if visible else 0.
-	juego.camara.angulo = 29. if vista==1 else 56.
-	juego.camara.objetivo = [94.,12.,32.][vista]
+	juego.camara.giro = -rad_to_deg(casa.giro)-18 if visible else -12.
+	juego.camara.angulo = 36. if vista==1 else 56.
+	juego.camara.objetivo = [94.,10.,32.][vista]
 	juego.camara.size = juego.camara.objetivo
 	juego.camara.actualizar()
 

@@ -105,7 +105,7 @@ func _initialize() -> void:
 				firma.append([obra.id,obra.tipo,obra.p,obra.giro,obra.cota,obra.solar])
 				clases[obra.tipo] = true
 				verificar(obra.via>=0 and d.objetos[obra.solar].edificio==obra.id,"relación solar")
-		verificar(firma.size()>=14 and clases.size()==6,"catálogo y barrio")
+		verificar(firma.size()>=14 and clases.size()==7,"catálogo y barrio")
 		firmas.append(firma)
 	verificar(firmas[0]==firmas[1],"determinismo del barrio")
 	print("RED_URBANA_OK" if fallos==0 else "FALLOS %d"%fallos)

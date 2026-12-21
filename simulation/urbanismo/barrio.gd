@@ -44,7 +44,7 @@ static func poblar(c: Ciudad) -> void:
 	repartir(c,2,["C01","P01"]+casas+casas,10)
 	repartir(c,1,casas,5)
 	repartir(c,3,casas,3)
-	repartir(c,4,["Solar"],2)
+	repartir(c,4,["P02","Solar","Solar"],3)
 	var i := 0
 	for o: Dictionary in c.objetos.values():
 		if o.clase=="obra":

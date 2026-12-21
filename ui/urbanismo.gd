@@ -210,7 +210,7 @@ func elegir(i: int) -> void:
 		boton(panel,"Parcelar vía",distribuir.bind(false))
 		boton(panel,"Poblar vía",distribuir.bind(true))
 	elif i in [3,4,5]:
-		var tipos: Array = [["R01","R02","R03","R04"],["C01"],["P01"]][i-3]
+		var tipos: Array = [["R01","R02","R03","R04"],["C01"],["P01","P02"]][i-3]
 		tipo = tipos[0]
 		detalle.text = "R para girar   ·   G para ajuste   ·   Se requiere un acceso a la calle"
 		for codigo: String in tipos:
@@ -565,11 +565,11 @@ func mostrar(o: Dictionary) -> void:
 		return
 	var g := Geo.new()
 	for x: float in [0.,o.tam.x*.5-2.3]:
-		if x>0 and o.tipo not in ["R02","R03","R04","P01"]:
+		if x>0 and o.tipo not in ["R02","R03","R04","P01","P02"]:
 			continue
 		var a: Vector2 = o.acceso+Vector2(x,0).rotated(o.giro)
 		var b: Vector2 = ciudad.vias[o.via].curva.get_closest_point(a)
-		var largo := a.distance_to(b)-(4.8 if ciudad.vias[o.via].tipo=="Calle" else 3.5)
+		var largo := a.distance_to(b)-(4.82 if ciudad.vias[o.via].tipo=="Calle" else 3.5)
 		var dir := a.direction_to(b)
 		for i in ceili(largo*2):
 			linea(g,a+dir*i*.5,a+dir*minf(largo,(i+1)*.5),1.7 if x else .72,Color.WHITE.darkened(.15 if i%4==0 else .045))

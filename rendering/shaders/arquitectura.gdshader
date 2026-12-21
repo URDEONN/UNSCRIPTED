@@ -12,21 +12,42 @@ void fragment(){
 	int tipo=int(round(COLOR.a*10.));
 	float grano=hash21(floor((p+local.xz)*13.));
 	float escala=1.-smoothstep(.09,.39,length(fwidth(local)));
-	float valor=.97+.06*grano;
+	float veta=hash21(floor(local.xz*vec2(1.1,1.7)));
+	float valor=.93+.11*grano+.06*veta;
+	float huella=length(fwidth(local));
+	float medio=1.-smoothstep(.24,.68,huella);
 	ROUGHNESS=.9;
 	if(tipo==1 || tipo==2 || tipo==3 || tipo==5){
 		vec2 bloque=tipo==1?vec2(2.8,.22):(tipo==2?vec2(.36,.16):vec2(.62,.32));
-		if(tipo==5){p=local.xz; bloque=vec2(.27,.35);}
+		if(tipo==5){p=local.xz; bloque=vec2(.33,.36);}
 		p/=bloque;
 		p.x+=.5*mod(floor(p.y),2.);
 		float junta=1.-step(.065,min(fract(p.x),fract(p.y)));
-		valor+=escala*((hash21(floor(p))-.5)*.29+junta*(tipo==2?.19:-.34));
+		valor+=medio*(hash21(floor(p))-.5)*.26+escala*junta*(tipo==2?.19:-.32);
+		if(tipo==5){
+			valor+=escala*(.14*cos(p.x*6.283)-.15*smoothstep(.73,1.,fract(p.y)));
+			valor+=.09*(hash21(floor(local.xz*1.35))-.5);
+		}
+		if(tipo==1) valor+=escala*.095*sin(53.*local.y+3.*veta);
 	}else if(tipo==4){
-		valor+=escala*(.14*cos(local.z*24.)+.09*hash21(floor(local.xz*vec2(.38,1.2))));
+		vec2 chapa=local.xz*vec2(.4,1.12);
+		valor+=escala*(.17*cos(local.z*31.)-.16*step(.944,fract(chapa.y)));
+		valor+=medio*(.18*hash21(floor(chapa))-.085);
 		ROUGHNESS=.65;
 	}else if(tipo==6){
 		ROUGHNESS=.29;
-		valor+=.38*(1.-abs(dot(NORMAL,VIEW)));
+		valor+=.38*(1.-abs(dot(NORMAL,VIEW)))+.19*sin(2.4*local.y+veta);
+	}else if(tipo==7){
+		vec2 losa=local.xz/2.1;
+		valor-=escala*.16*step(.974,max(fract(losa.x),fract(losa.y)));
+		valor*=.75+.25*smoothstep(.01,.4,local.y);
+	}else if(tipo==8){
+		ROUGHNESS=.57;
+		METALLIC=.25;
+	}else if(tipo==9){
+		valor+=.12*grano;
 	}
-	ALBEDO=pow(COLOR.rgb,vec3(2.2))*valor;
+	vec3 tono=COLOR.rgb;
+	if(tipo==4) tono=mix(tono,vec3(.43,.31,.24),.32*step(.96,veta)*grano);
+	ALBEDO=pow(tono,vec3(2.2))*valor;
 }
