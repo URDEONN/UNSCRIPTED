@@ -13,13 +13,16 @@ static func repartir(c: Ciudad,id: int,modelos: Array,limite := 24) -> int:
 			var tipo: String = modelos[total%modelos.size()]
 			var ancho := 20. if tipo=="Solar" else float(c.MODELOS[tipo][1].x)+3
 			var solar := c.proponer("Solar",pos,0,true,Vector2(ancho,19))
-			if solar.via!=id or not c.confirmar(solar):
+			if solar.via!=id or solar.error or (tipo!="Solar" and c.proponer(tipo,solar.p,solar.giro,false).error):
+				s += 4
+				continue
+			if not c.confirmar(solar):
 				s += 4
 				continue
 			if tipo!="Solar":
 				var casa := c.proponer(tipo,solar.p,0)
 				if not c.confirmar(casa):
-					c.revertir()
+					# Si la geometría no admite esta clase, se conserva un solar vacante.
 					s += 5
 					continue
 			total += 1

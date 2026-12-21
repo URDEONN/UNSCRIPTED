@@ -6,6 +6,7 @@ var material := ShaderMaterial.new()
 
 
 var urbana := {}
+var pintura := {}
 var piezas := {}
 var pendientes := {}
 var indices := PackedInt32Array()
@@ -48,9 +49,9 @@ func _parcela(mapa: Comarca, ox: int, oz: int) -> void:
 			var dir := mapa.eje(mapa.estaciones[k]+0.8)-mapa.eje(mapa.estaciones[k]-0.8)
 			var lado := (Vector3(x,0,z)-mapa.eje(mapa.estaciones[k])).dot(dir.cross(Vector3.UP))
 			var fase := TAU*mapa.estaciones[k]/periodo
-			via.append(Vector2(mapa.distancias[k]*signf(lado), cos(fase)))
+			via.append(pintura.get(k,Vector2(mapa.distancias[k]*signf(lado), cos(fase))))
 			datos.append(Color(mapa.bosque(x,z),0.5+0.5*mapa.humedad.get_noise_2d(x,z),
-				0.5+0.5*mapa.mancha.get_noise_2d(x,z), minf(1.0,mapa.distancias[k]/10.0)))
+				0.5+0.5*mapa.mancha.get_noise_2d(x,z), 0. if pintura.has(k) else minf(1.0,mapa.distancias[k]/10.0)))
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = puntos

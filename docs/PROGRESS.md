@@ -46,3 +46,5 @@ Base c7d582d recuperada por el conector GitHub. Godot 4.8 y Vulkan llvmpipe repr
 ### Reanudación de 02A en Windows
 
 Se verificó la cadena c7d582d → 3866f67. Se conserva el trabajo urbano remoto. Nueva base rural medida con 4.8, Vulkan y RTX 3050 a 1080p, 168,81 FPS. Importación y primera captura de Barrio correctas. Se observaron cubiertas lisas y accesos rígidos. Cinco fotos locales y ambos vídeos de Sprint 01 decodificados. D2 devolvió HTTP 403. Pendiente verificar y corregir los cortes de la red, accesos y restauración.
+
+02A.1 y 3–5 · Ciudad identifica tramos entre cruces, limita pendientes y comprueba accesos girados. Desvío recorre tramos, reserva el reingreso y conserva los 56 vehículos. Obras recompone accesos y alturas desde la base. RED_URBANA_OK en 180 s simulados, 546,21 m urbanos, un retorno y 30 deshacer/rehacer. En curso resistencia gráfica. Siguiente, validar interacción, cimentaciones y regeneración de lotes.

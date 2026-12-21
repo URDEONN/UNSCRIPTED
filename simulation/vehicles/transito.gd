@@ -98,6 +98,8 @@ func _paso() -> void:
 		var previsto := mapa.eje(v.s+v.sentido*21.0)-mapa.eje(v.s+v.sentido*10.0)
 		var curva := v.orientacion.angle_to(previsto)
 		var objetivo := v.deseada*clampf(1.06-curva*.62,.52,1.)
+		if desvio and desvio.activo:
+			objetivo = minf(objetivo,desvio.limite_cruce(v))
 		var seguro := 2.7+v.velocidad*v.margen+maxf(0,v.velocidad*(v.velocidad-otro.velocidad)*.22)
 		var seguir := otro.velocidad+(libre-seguro)*.49
 		v.estado = "seguimiento" if seguir<objetivo else ("curva" if objetivo<v.deseada else "crucero")

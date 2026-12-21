@@ -13,6 +13,10 @@ const MODELOS := {
 	"C01":["Almacén Junco",Vector2(10,8),1,0,4,"Mixta"],
 	"P01":["Municipalidad",Vector2(16,11),2,0,16,"Mixta"]
 }
+const AREAS := {"R01":56,"R02":99,"R03":140,"R04":330,"C01":80,"P01":326}
+const CLASES := {"R01":"Económica","R02":"Media","R03":"Media-alta","R04":"Alta","C01":"Comercial","P01":"Pública"}
+signal acceso_modificado(o: Dictionary)
+var revision := 0
 var mapa: Mapa
 var objetos := {}
 var vias := {}
@@ -34,6 +38,7 @@ func _init(m: Mapa) -> void:
 		linea.add_point(Vector2(p.x,p.z))
 	linea.add_point(linea.get_point_position(0))
 	vias[0] = dict_via(linea,"Ruta",0)
+	_dividir(vias[0])
 
 func dict_via(c: Curve2D, tipo: String, id: int) -> Dictionary:
 	var puntos := c.get_baked_points()
@@ -42,7 +47,7 @@ func dict_via(c: Curve2D, tipo: String, id: int) -> Dictionary:
 		caja = caja.expand(p)
 	return {id=id,tipo=tipo,clase="via",curva=c,largo=c.get_baked_length(),caja=caja.grow(7),
 		ancho=9.8 if tipo=="Calle" else 6.8,carriles=2,kmh=30 if tipo=="Calle" else 64,
-		cortes={},pendiente=0.0,error=""}
+		cortes={},pendiente=0.0,error="",revision=revision,tramos=[],sentidos=[-1,1],estado="Abierta"}
 
 func cerca(p: Vector2) -> Dictionary:
 	var mejor := {d=INF,id=-1}
@@ -61,6 +66,8 @@ func altura(p: Vector2) -> float:
 	return mapa.altura(p.x,p.y)
 
 func trazar(a: Vector2,b: Vector2,tipo := "Calle",control := Vector2.INF) -> Dictionary:
+	if not a.is_finite() or not b.is_finite() or (control!=Vector2.INF and not control.is_finite()):
+		return {error="Geometría inválida"}
 	var c := Curve2D.new()
 	c.bake_interval = .5
 	c.add_point(a)
@@ -69,9 +76,13 @@ func trazar(a: Vector2,b: Vector2,tipo := "Calle",control := Vector2.INF) -> Dic
 		c.set_point_out(0,(control-a)*2/3)
 		c.set_point_in(1,(control-b)*2/3)
 	var v := dict_via(c,tipo,siguiente)
-	if a.distance_to(b)<9 or (control!=Vector2.INF and (a-control).angle_to(b-control) ** 2 < .7):
+	if tipo not in ["Calle","Ruta","Tierra"] or a.distance_to(b)<9 or (control!=Vector2.INF and (a-control).angle_to(b-control) ** 2 < .7):
 		v.error = "Geometría inválida o tramo menor de 9 m"
 		return v
+	var vecinos := []
+	for otro: Dictionary in objetos.values():
+		if otro.clase!="via" and v.caja.grow(otro.tam.length()).has_point(otro.p):
+			vecinos.append(otro)
 	for i in ceili(v.largo)+1:
 		var p := c.sample_baked(i)
 		if maxf(absf(p.x),absf(p.y))>249:
@@ -80,13 +91,22 @@ func trazar(a: Vector2,b: Vector2,tipo := "Calle",control := Vector2.INF) -> Dic
 		v.pendiente = maxf(v.pendiente,absf(altura(q)-altura(p))/5)
 		if v.pendiente>max_pendiente:
 			v.error = "Pendiente excesiva · requiere otra estructura"
-		for o: Dictionary in objetos.values():
-			if o.clase!="via" and distancia(o,p)<v.ancho*.5:
+		for o: Dictionary in vecinos:
+			if distancia(o,p)<v.ancho*.5+.25:
 				v.error = "Parcela o edificio ocupado"
-		if i>5 and i<v.largo-5:
+		if i>3 and i<v.largo-3:
 			var ref := cerca(p)
-			if ref.d<3.5 and absf(ref.t.dot((p-q).normalized()))>.86:
+			if ref.d<4. and absf(ref.t.dot((p-q).normalized()))>.86:
 				v.error = "Calzada superpuesta"
+		if i>=3 and i<v.largo-3:
+			var u := p-c.sample_baked(i-3)
+			var w := c.sample_baked(i+3)-p
+			if absf(u.angle_to(w))>.51:
+				v.error = "Curva demasiado cerrada"
+	for extremo: Vector2 in [a,b]:
+		var r := cerca(extremo)
+		if r.d>.35 and r.d<5:
+			v.error = "Une el extremo al eje de la vía"
 	return v
 
 func distancia(o: Dictionary,p: Vector2) -> float:
@@ -95,6 +115,8 @@ func distancia(o: Dictionary,p: Vector2) -> float:
 
 func proponer(tipo: String,p: Vector2,giro: float,ajuste := true,tam := Vector2(20,20)) -> Dictionary:
 	var parcela := tipo=="Solar"
+	if not p.is_finite() or not is_finite(giro) or (not parcela and not MODELOS.has(tipo)) or tam.x<4 or tam.y<4:
+		return {error="Geometría inválida"}
 	var ref := cerca(p)
 	var dueno := 0
 	if not parcela:
@@ -106,20 +128,24 @@ func proponer(tipo: String,p: Vector2,giro: float,ajuste := true,tam := Vector2(
 					p = o.p
 				ref = cerca(p)
 				break
-	if ajuste:
+	if ajuste and ref.d<=30:
 		var n: Vector2 = ref.t.orthogonal()
 		if n.dot(p-ref.p)<0:
 			n = -n
-		giro += (-n).angle()-PI/2
+		giro += objetos[dueno].giro if dueno else (-n).angle()-PI/2
 		if not dueno:
 			p = ref.p+n*(tam.y*.5+(5.6 if parcela else 9.5))
 	var o := {id=siguiente,clase="solar" if parcela else "obra",tipo=tipo,p=p,giro=giro,tam=tam,
-		solar=dueno,via=ref.id,frente=ref.p,acceso=p+Vector2(0,tam.y*.5).rotated(giro),
+		revision=revision,solar=dueno,via=ref.id,frente=ref.p,acceso=p+Vector2(0,tam.y*.5).rotated(giro),
 		pol=PackedVector2Array(),error="",minimo=INF,maximo=-INF,tiempo=0.0,etapa=1,edificio=0}
 	o.entrada = o.acceso+Vector2(tam.x*.5-2.3,0).rotated(giro)
 	o.garaje = tipo in ["R02","R03","R04","P01"]
 	o.salida = vias[ref.id].curva.get_closest_point(o.entrada)
-	o.uso = "Disponible" if parcela else tipo.substr(0,1)
+	o.uso = "Mixto" if parcela else CLASES[tipo]
+	o.superficie = tam.x*tam.y if parcela else AREAS[tipo]
+	o.frente = vias[ref.id].curva.get_closest_point(o.acceso)
+	if not parcela and (o.frente-o.acceso).dot(Vector2.DOWN.rotated(giro))<7.0:
+		o.error = "Gira el acceso hacia la vía"
 	for signo: Vector2 in [Vector2.ONE,Vector2(-1,1),-Vector2.ONE,Vector2(1,-1)]:
 		var esquina: Vector2 = p+(signo*tam*.5).rotated(giro)
 		o.pol.append(esquina)
@@ -133,6 +159,9 @@ func proponer(tipo: String,p: Vector2,giro: float,ajuste := true,tam := Vector2(
 			o.minimo = minf(h,o.minimo)
 			o.maximo = maxf(h,o.maximo)
 	o.cota = (o.minimo+o.maximo)*.5
+	o.pendiente = (o.maximo-o.minimo)/tam.length()
+	if not parcela and absf(altura(o.frente)-o.cota)>o.acceso.distance_to(o.frente)*.24:
+		o.error = "Altura incompatible con el acceso"
 	if dueno and objetos[dueno].edificio:
 		o.error = "Parcela reservada"
 	if not parcela and o.maximo-o.minimo>max_desnivel:
@@ -142,6 +171,12 @@ func proponer(tipo: String,p: Vector2,giro: float,ajuste := true,tam := Vector2(
 	for otro: Dictionary in objetos.values():
 		if otro.clase=="via" or otro.id==dueno:
 			continue
+		if p.distance_to(otro.p)>tam.length()+otro.tam.length()+20:
+			continue
+		if not parcela and invade_acceso(o,otro):
+			o.error = "Acceso bloqueado"
+		if otro.clase=="obra" and otro.via>=0 and invade_acceso(otro,o):
+			o.error = "Interfiere con otro acceso"
 		var cruza := true
 		for ang: float in [giro,otro.giro]:
 			var eje := Vector2.RIGHT.rotated(ang)
@@ -158,6 +193,16 @@ func proponer(tipo: String,p: Vector2,giro: float,ajuste := true,tam := Vector2(
 				o.error = "Carretera ocupada"
 	return o
 
+func invade_acceso(casa: Dictionary, otro: Dictionary) -> bool:
+	var pasos := ceili(casa.acceso.distance_to(casa.frente))
+	for i in pasos:
+		var t := float(i)/pasos
+		if distancia(otro,casa.acceso.lerp(casa.frente,t))<.8:
+			return true
+		if casa.garaje and distancia(otro,casa.entrada.lerp(casa.salida,t))<1.65:
+			return true
+	return false
+
 func separado(a: Dictionary,b: Dictionary,e: Vector2) -> bool:
 	var radio := margen
 	for o: Dictionary in [a,b]:
@@ -165,7 +210,7 @@ func separado(a: Dictionary,b: Dictionary,e: Vector2) -> bool:
 	return absf(e.dot(a.p-b.p))>radio
 
 func confirmar(o: Dictionary) -> bool:
-	if o.is_empty() or o.error!="" or o.id!=siguiente:
+	if o.is_empty() or o.error!="" or o.id!=siguiente or o.revision!=revision:
 		return false
 	siguiente += 1
 	_registrar(o,true)
@@ -191,6 +236,7 @@ func revertir(rehacer := false) -> void:
 		_aplicar(paso[0],paso[1] if rehacer else not paso[1])
 
 func _aplicar(o: Dictionary,alta: bool) -> void:
+	revision += 1
 	if alta:
 		objetos[o.id] = o
 	else:
@@ -210,15 +256,39 @@ func _aplicar(o: Dictionary,alta: bool) -> void:
 					vias[brazos.keys()[0]].cortes.erase(clave)
 					nodos.erase(clave)
 			o.cortes.clear()
+		for v: Dictionary in vias.values():
+			if v.caja.intersects(o.caja):
+				_dividir(v)
 		for vecino: Dictionary in objetos.values():
-			if vecino.clase!="via":
-				var r := cerca(vecino.p)
-				vecino.via = r.id if r.d<=vecino.tam.y*.5+16 else -1
-				vecino.frente = r.p
-				vecino.salida = vias[r.id].curva.get_closest_point(vecino.entrada)
+			if vecino.clase=="via" or (vecino.via>=0 and vecino.via!=o.id):
+				continue
+			var r := cerca(vecino.p)
+			var frente: Vector2 = vias[r.id].curva.get_closest_point(vecino.acceso)
+			var orientado: bool = vecino.clase=="solar" or (frente-vecino.acceso).dot(Vector2.DOWN.rotated(vecino.giro))>=7
+			vecino.via = r.id if r.d<=vecino.tam.y*.5+16 and orientado else -1
+			vecino.frente = frente if vecino.via>=0 else vecino.acceso
+			vecino.salida = vias[r.id].curva.get_closest_point(vecino.entrada) if vecino.via>=0 else vecino.entrada
+			acceso_modificado.emit(vecino)
 	elif o.get("solar",0):
 		objetos[o.solar].edificio = o.id if alta else 0
 	cambio.emit(o,alta)
+
+func _dividir(v: Dictionary) -> void:
+	var estaciones := {0.0:Vector2i(v.curva.sample_baked(0).round())}
+	estaciones[v.largo] = Vector2i(v.curva.sample_baked(v.largo).round())
+	for k: Vector2i in v.cortes:
+		estaciones[v.cortes[k]] = k
+	var limites := estaciones.keys()
+	limites.sort()
+	v.tramos.clear()
+	for i in limites.size()-1:
+		var a: float = limites[i]
+		var b: float = limites[i+1]
+		var inicio: Vector2 = v.curva.sample_baked(a)
+		var fin: Vector2 = v.curva.sample_baked(b)
+		v.tramos.append({id="%d/%s/%s"%[v.id,estaciones[a],estaciones[b]],via=v.id,
+			inicio=estaciones[a],fin=estaciones[b],desde=a,hasta=b,largo=b-a,
+			cotas=Vector2(altura(inicio),altura(fin))})
 
 func _conectar(a: Dictionary,b: Dictionary) -> void:
 	# Cada corte divide el recorrido en intervalos sin perder la identidad de la vía.
@@ -234,6 +304,9 @@ func _conectar(a: Dictionary,b: Dictionary) -> void:
 		if p.distance_to(q)>.35 or absf(s-antes)<4:
 			continue
 		antes = s
+		# Refinar también el punto de cruce de dos curvas entre muestras.
+		for j in 5:
+			q = cb.get_closest_point(ca.get_closest_point(q))
 		var k := Vector2i(q.round())
 		if not nodos.has(k):
 			nodos[k] = {}
@@ -253,7 +326,8 @@ func avanzar(dt: float) -> void:
 				actualizar(o)
 
 func actualizar(o: Dictionary) -> void:
-	var nivel := mini(5,1+floori(4*o.tiempo/duracion))
+	o.tiempo = minf(o.tiempo,duracion)
+	var nivel := mini(5,1+floori(4*o.tiempo/duracion+1e-6))
 	if nivel!=o.etapa:
 		o.etapa = nivel
 		etapa.emit(o)

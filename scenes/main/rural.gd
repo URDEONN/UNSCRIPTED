@@ -154,7 +154,13 @@ func plantar() -> void:
 		bosque.limpiar()
 		bosque.muestra(mapa)
 	else:
-		bosque.poblar(mapa)
+		if editor.is_inside_tree() and not bosque.exclusion.is_empty():
+			var modificada := mapa.altitudes
+			mapa.altitudes = editor.obras.original
+			bosque.poblar(mapa)
+			mapa.altitudes = modificada
+		else:
+			bosque.poblar(mapa)
 		if not bosque.exclusion.is_empty():
 			for pos: Vector2i in bosque.regiones:
 				bosque.restaurar_region(pos)

@@ -21,6 +21,7 @@ func _init() -> void:
 var regiones := {}
 var region: Vector2i
 var exclusion := {}
+var superficie: Comarca
 
 func restaurar_region(pos: Vector2i) -> void:
 	for lote: MultiMeshInstance3D in regiones.get(pos,[]):
@@ -32,7 +33,9 @@ func restaurar_region(pos: Vector2i) -> void:
 			var p: Vector3 = item[0].origin
 			if exclusion.has(roundi(p.x)+256+(roundi(p.z)+256)*513):
 				continue
-			mm.set_instance_transform(n,item[0])
+			var t: Transform3D = item[0]
+			t.origin.y = superficie.altura(p.x,p.z)
+			mm.set_instance_transform(n,t)
 			mm.set_instance_custom_data(n,item[1])
 			n += 1
 		mm.visible_instance_count = n
@@ -87,6 +90,7 @@ func limpiar() -> void:
 
 
 func poblar(mapa: Comarca) -> void:
+	superficie = mapa
 	limpiar()
 	if bajos.is_empty():
 		var fabrica := Vivero.new()

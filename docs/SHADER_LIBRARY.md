@@ -8,6 +8,8 @@
 |S01|rendering/shaders/vegetacion.gdshader|Dirección, intensidad, reloj, velocidad, respuesta, textura de follaje y tono por instancia. Bases ancladas.|Recorte binario y sombras en las copas. Pasto sin sombra salvo en Alta.|
 |S01|rendering/shaders/componer.gdshader|Textura nearest, saturación, contraste, mezcla del 39 % con 36 niveles por canal.|Pasada de lienzo independiente de la UI.|
 |S01|rendering/shaders/suelo.gdshader|UV lateral y fase de línea, COLOR bosque, agua, mancha y distancia. depurar 1–3.|Ruido por fragmento, rama más cara en carretera.|
+|02A|rendering/shaders/suelo.gdshader|UV2 lleva distancia al eje y perfil de calle, ruta o tierra. UV reserva fase y signo para pintura. Se borra en cruces.|Una superficie compartida con el terreno, teselas de 64 m.|
+|02A|rendering/shaders/arquitectura.gdshader|Color de vértice sRGB y familia en alfa. Madera, ladrillo, piedra, zinc, teja y vidrio. El detalle se atenúa según derivadas.|Material compartido entre mallas, miniaturas y avance de obra.|
 |Propuesto S02|Humo y llama|Atlas, edad, fase, color, profundidad y brillo.|Coste según área de transparencias y solapamiento.|
 |Propuesto S02|Distorsión térmica|Ruido, pantalla, intensidad, máscara y tiempo.|Copia de pantalla y lecturas extra. Desactivable en calidad baja.|
 

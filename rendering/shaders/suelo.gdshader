@@ -49,9 +49,13 @@ void fragment(){
 			-.037*(1.-smoothstep(.04,.42,huella))-.048*step(.68,parches)-.078*fisura;
 		vec3 asfalto=vec3(valor,valor*.988,valor*.98);
 		float raya=(1.-smoothstep(.064,.134,d))*step(.24,UV.y)*smoothstep(.14,.53,barro+grano*.23);
-		if(UV2.x<5.) raya=0.;
+		if(UV2.x<5. && (UV2.y>-.8 || UV2.y< -1.2)) raya=0.;
 		asfalto=mix(asfalto,vec3(.775,.754,.682),raya*(.43+grano*.35));
 		c=mix(asfalto,c,smoothstep(3.32,3.5,d+.19*(barro-.7)+.095*(grano-.5)));
+	}
+	if(UV2.y< -2.5 && rural>3.6 && d<4.){
+		float rodado=1.-smoothstep(.18,.5,abs(abs(d-1.62)-.82));
+		c=mix(tierra_rgb*(1.20-.26*rodado+.12*grano),c,smoothstep(2.95,3.8,d+.31*(barro-.6)));
 	}
 	if(depurar==1 && min(mod(p.x,32.),mod(p.y,32.))<.18) c=vec3(1.,.56,.2);
 	if(depurar==2) c=vec3(monte,agua,hierba);

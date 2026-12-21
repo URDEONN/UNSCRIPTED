@@ -80,6 +80,7 @@ func reiniciar() -> void:
 	obras = Obras.new(ciudad,juego.terreno,juego.bosque)
 	ciudad.cambio.connect(cambio)
 	ciudad.etapa.connect(mostrar)
+	ciudad.acceso_modificado.connect(_actualizar_acceso)
 	seleccion = 0
 	limpiar()
 
@@ -141,7 +142,7 @@ func elegir(i: int) -> void:
 	if i==1:
 		tipo = "Calle"
 		curva = false
-		for nombre: String in ["Calle","Ruta"]:
+		for nombre: String in ["Calle","Ruta","Tierra"]:
 			for curva_activa: bool in [false,true]:
 				boton(panel,nombre+(" curva" if curva_activa else " recta"),vial.bind(nombre,curva_activa))
 	elif i==2:
@@ -397,9 +398,6 @@ func cambio(o: Dictionary,alta: bool) -> void:
 			transito.desvio.reincorporar(transito.flota,true)
 			transito.ordenar()
 			juego.flota.actualizar(transito)
-		for casa: Dictionary in ciudad.objetos.values():
-			if casa.clase=="obra":
-				mostrar(casa)
 		return
 	if not alta:
 		modelos[o.id].free()
@@ -419,6 +417,10 @@ func cambio(o: Dictionary,alta: bool) -> void:
 		grupo.add_child(m)
 		modelos[o.id] = m
 		solares[o.id] = m
+
+func _actualizar_acceso(o: Dictionary) -> void:
+	if o.clase=="obra":
+		mostrar(o)
 
 func mostrar(o: Dictionary) -> void:
 	if modelos.has(o.id):
