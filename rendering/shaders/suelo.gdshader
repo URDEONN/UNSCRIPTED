@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode diffuse_lambert, specular_disabled;
 uniform int depurar = 0;
+uniform bool reticula = false;
 varying vec2 metros;
 
 float azar(vec2 p) {
@@ -56,6 +57,10 @@ void fragment(){
 	if(UV2.y< -2.5 && rural>3.6 && d<4.){
 		float rodado=1.-smoothstep(.18,.5,abs(abs(d-1.62)-.82));
 		c=mix(tierra_rgb*(1.20-.26*rodado+.12*grano),c,smoothstep(2.95,3.8,d+.31*(barro-.6)));
+	}
+	if(reticula){
+		vec2 celda=abs(fract(metros+.5)-.5)/max(fwidth(metros),vec2(.001));
+		c=mix(c,vec3(.78,.85,.72),.36*(1.-smoothstep(.18,.84,min(celda.x,celda.y))));
 	}
 	if(depurar==1 && min(mod(p.x,32.),mod(p.y,32.))<.18) c=vec3(1.,.56,.2);
 	if(depurar==2) c=vec3(monte,agua,hierba);

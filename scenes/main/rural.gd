@@ -373,6 +373,7 @@ func visibilidad(activa: bool) -> void:
 	interfaz.visible = activa
 	guias.visible = activa
 	if editor.is_inside_tree():
+		editor.actualizar_reticula()
 		for m: Node3D in editor.solares.values():
 			m.visible = activa and editor.visible
 		if not activa:

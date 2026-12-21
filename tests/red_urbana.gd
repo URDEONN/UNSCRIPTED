@@ -100,13 +100,22 @@ func _initialize() -> void:
 		Barrio.poblar(d)
 		var firma := []
 		var clases := {}
+		var vacias := 0
 		for obra: Dictionary in d.objetos.values():
+			if obra.clase=="solar" and not obra.edificio:
+				vacias += 1
 			if obra.clase=="obra":
 				firma.append([obra.id,obra.tipo,obra.p,obra.giro,obra.cota,obra.solar])
 				clases[obra.tipo] = true
 				verificar(obra.via>=0 and d.objetos[obra.solar].edificio==obra.id,"relación solar")
 		verificar(firma.size()>=14 and clases.size()==7,"catálogo y barrio")
 		firmas.append(firma)
+		print("BARRIO ",firma.size()," solares ",vacias)
+		verificar(vacias>=2,"solares vacantes")
+		var usadas := 0
+		for vial: int in d.vias:
+			usadas += Barrio.ocupar(d,vial,["R01"])
+		verificar(usadas>0,"desarrollo de solares vacantes")
 	verificar(firmas[0]==firmas[1],"determinismo del barrio")
 	print("RED_URBANA_OK" if fallos==0 else "FALLOS %d"%fallos)
 	quit(int(fallos>0))

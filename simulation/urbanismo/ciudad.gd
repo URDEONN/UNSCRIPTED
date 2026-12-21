@@ -344,11 +344,11 @@ func actualizar(o: Dictionary) -> void:
 		etapa.emit(o)
 
 func seleccionar(p: Vector2) -> int:
-	var id := 0
+	var id := -1
 	for o: Dictionary in objetos.values():
 		if o.clase!="via" and distancia(o,p)<=0:
 			if o.clase=="obra":
 				return o.id
 			id = o.id
 	var r := cerca(p)
-	return r.id if not id and r.d<4 else id
+	return r.id if id<0 and r.d<vias[r.id].ancho*.5 else id

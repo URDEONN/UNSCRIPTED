@@ -78,7 +78,13 @@ func probar() -> void:
 	validar(e.modo==0 and j.camara.giro==0,"restaurar cámara")
 	j.preset = 2
 	j.encuadrar()
+	e.confirmar(Vector2(0,3))
+	validar(e.seleccion==0,"seleccionar circuito sin demolerlo")
 	tecla(KEY_2)
+	tecla(KEY_M)
+	e.prever(Vector2(17.4,27.1))
+	validar(e.cursor==Vector2(17,27),"cuadrícula opcional")
+	tecla(KEY_M)
 	clic(e.get_global_rect().get_center())
 	validar(not e.inicio.is_finite(),"clic de interfaz")
 	clic(pantalla(Vector2(0,3)))
@@ -106,6 +112,17 @@ func probar() -> void:
 	validar(j.bosque.total<cantidad_via and j.bosque.total>arboles*.95,"conservación del bosque")
 	for esquina: Vector2 in o.pol:
 		validar(absf(c.altura(esquina)-o.cota)<.01,"cota bajo la esquina")
+	if DisplayServer.get_name()!="headless":
+		for k: Vector2i in j.terreno.piezas:
+			if not Rect2(Vector2(k),Vector2(64,64)).grow(20).has_point(o.p):
+				continue
+			var vertices: PackedVector3Array = j.terreno.piezas[k].mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+			var coincide := true
+			for punto in vertices:
+				if absf(punto.y-c.altura(Vector2(punto.x,punto.z)))>.0005:
+					coincide = false
+					break
+			validar(coincide,"malla y altura lógica de la región %s"%k)
 	var contacto := true
 	for raiz in j.bosque.posiciones:
 		if c.distancia(o,Vector2(raiz.x,raiz.z))<=0:

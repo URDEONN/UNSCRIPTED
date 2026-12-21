@@ -24,10 +24,11 @@ var tipo := "Calle"
 var curva := false
 var giro := 0.
 var ajuste := true
+var reticula := false
 var inicio := Vector2.INF
 var control := Vector2.INF
 var propuesta := {}
-var seleccion := 0
+var seleccion := -1
 var modelos := {}
 var solares := {}
 var cursor := Vector2.INF
@@ -113,7 +114,7 @@ func reiniciar() -> void:
 	ciudad.cambio.connect(cambio)
 	ciudad.etapa.connect(mostrar)
 	ciudad.acceso_modificado.connect(_actualizar_acceso)
-	seleccion = 0
+	seleccion = -1
 	limpiar()
 
 func boton(fila: HBoxContainer,texto: String,accion: Callable) -> Button:
@@ -186,6 +187,7 @@ func limpiar() -> void:
 func elegir(i: int) -> void:
 	limpiar()
 	modo = i
+	actualizar_reticula()
 	giro = 0
 	for b in panel.get_children():
 		panel.remove_child(b)
@@ -209,6 +211,7 @@ func elegir(i: int) -> void:
 			boton(panel,"%d × 20 m"%metros,dimension.bind(metros))
 		boton(panel,"Parcelar vía",distribuir.bind(false))
 		boton(panel,"Poblar vía",distribuir.bind(true))
+		boton(panel,"M · Cuadrícula",cuadricula)
 	elif i in [3,4,5]:
 		var tipos: Array = [["R01","R02","R03","R04"],["C01"],["P01","P02"]][i-3]
 		tipo = tipos[0]
@@ -250,16 +253,27 @@ func vial(nombre: String,activa: bool) -> void:
 	curva = activa
 	indicar()
 
+func actualizar_reticula() -> void:
+	juego.terreno.material.set_shader_parameter("reticula",reticula and is_visible_in_tree() and modo in [1,2,3,4,5])
+
 func alternar() -> void:
 	ajuste = not ajuste
 	cursor = Vector2.INF
 
+func cuadricula() -> void:
+	reticula = not reticula
+	actualizar_reticula()
+	cursor = Vector2.INF
+
 func distribuir(casas: bool) -> void:
-	if seleccion and ciudad.vias.has(seleccion):
-		var n := Barrio.repartir(ciudad,seleccion,["R01","R02","R03","R04"] if casas else ["Solar"])
-		detalle.text = "%d parcelas nuevas"%n
+	if ciudad.vias.has(seleccion):
+		var tipos := ["R01","R02","R03","R04"]
+		var n := Barrio.ocupar(ciudad,seleccion,tipos) if casas else 0
+		if n==0:
+			n = Barrio.repartir(ciudad,seleccion,tipos if casas else ["Solar"])
+		detalle.text = ("%d viviendas en obra" if casas else "%d parcelas nuevas")%n
 	else:
-		detalle.text = "Selecciona una vía nueva con 1 y vuelve a Parcelas"
+		detalle.text = "Selecciona una vía con 1 y vuelve a Parcelas"
 
 func terminar() -> void:
 	var o: Dictionary = ciudad.objetos.get(seleccion,{})
@@ -269,14 +283,14 @@ func terminar() -> void:
 
 func borrar() -> void:
 	ciudad.demoler(seleccion)
-	seleccion = 0
+	seleccion = -1
 	limpiar()
 
 func historia(rehacer: bool) -> void:
 	limpiar()
 	ciudad.revertir(rehacer)
 	if not ciudad.objetos.has(seleccion):
-		seleccion = 0
+		seleccion = -1
 
 func entrada(e: InputEvent) -> bool:
 	if e is InputEventKey and e.pressed and not e.echo and e.keycode==KEY_B:
@@ -292,6 +306,8 @@ func entrada(e: InputEvent) -> bool:
 			elegir(e.keycode-KEY_1)
 		elif e.keycode==KEY_G:
 			alternar()
+		elif e.keycode==KEY_M:
+			cuadricula()
 		elif e.keycode==KEY_R and modo in [2,3,4,5]:
 			giro += deg_to_rad(5 if e.shift_pressed else 45)
 			cursor = Vector2.INF
@@ -409,9 +425,9 @@ func resumen() -> void:
 			else:
 				curso += 1
 	estado.text = "SANDBOX   %s   /   %d viviendas · %d en obra · %d solares   /   Capacidad %d · Población 0   /   G %s"%[
-		"PAUSA" if juego.pausado else "1×",listas,curso,vacias,plazas,"asistido" if ajuste else "libre"]
+		"PAUSA" if juego.pausado else "1×",listas,curso,vacias,plazas,("asistido" if ajuste else "libre")+(" · M 1 m" if reticula else "")]
 	if modo==0:
-		if not seleccion:
+		if seleccion<0:
 			detalle.text = "1–6 herramientas   ·   Clic para inspeccionar   ·   Esc para salir"
 			if juego.urbano:
 				detalle.text = "UrbanLab   ·   F10 escala   ·   F11 etapa   ·   F12 reinicio   ·   V red y huellas"
@@ -420,13 +436,24 @@ func resumen() -> void:
 		if o.clase=="via":
 			detalle.text = "%s · %.1f m × %.1f m · 2 carriles · %d cruces · %.1f %% pendiente"%[o.tipo,o.largo,o.ancho,o.cortes.size(),100*o.pendiente]
 		elif o.clase=="solar":
-			detalle.text = "Solar %d · %.0f m² · %s · %s · %s"%[o.id,o.superficie,o.uso,"Reservado" if o.edificio else "Disponible","Sin acceso" if o.via<0 else "Vía %d"%o.via]
+			var estado_solar := "Disponible" if not o.edificio else ("Construida" if ciudad.objetos[o.edificio].etapa==5 else "En construcción")
+			var disponibles := PackedStringArray()
+			if not o.edificio and o.via>=0:
+				for codigo: String in ciudad.MODELOS:
+					var tam: Vector2 = ciudad.MODELOS[codigo][1]
+					if tam.x<o.tam.x-.7 and tam.y<o.tam.y-.7:
+						disponibles.append(codigo)
+			detalle.text = "Solar %d · %.0f m² · %s · %s · %s"%[o.id,o.superficie,o.uso,estado_solar,"Sin acceso" if o.via<0 else "Vía %d"%o.via]
+			if not disponibles.is_empty():
+				detalle.text += " · Por tamaño "+", ".join(disponibles)
 		else:
 			var m: Array = ciudad.MODELOS[o.tipo]
 			detalle.text = "%s %s · %d m² · %d plantas · %s · %s · %d plazas"%[o.tipo,m[0]+" · "+o.uso,o.superficie,m[2],
 				"Terminado" if o.etapa==5 else "Obra %d %%"%(100*o.tiempo/ciudad.duracion),"Sin acceso" if o.via<0 else "Vía %d"%o.via,m[3]+m[4]]
 
 func prever(p: Vector2) -> void:
+	if reticula and modo in [1,2,3,4,5]:
+		p = p.round()
 	if cursor.distance_to(p)<.035:
 		return
 	cursor = p
@@ -435,9 +462,9 @@ func prever(p: Vector2) -> void:
 	var error := ""
 	if modo==6:
 		var id := ciudad.seleccionar(p)
-		detalle.text = "Demoler #%d"%id if id else "Selecciona una construcción"
+		detalle.text = "Demoler #%d"%id if id>0 else ("Circuito rural protegido" if id==0 else "Selecciona una construcción")
 		marcas.hide()
-		if id:
+		if id>0:
 			var elegido: Dictionary = ciudad.objetos[id]
 			if elegido.clase=="via":
 				dibujar_via(g,elegido)
@@ -537,7 +564,7 @@ func cambio(o: Dictionary,alta: bool) -> void:
 		red()
 	if o.clase=="via":
 		if not alta and seleccion==o.id:
-			seleccion = 0
+			seleccion = -1
 		var transito = juego.trafico
 		if not alta and transito.desvio.activo and o.id in transito.desvio.usados:
 			transito.desvio.reincorporar(transito.flota,true)
@@ -546,7 +573,7 @@ func cambio(o: Dictionary,alta: bool) -> void:
 		return
 	if not alta:
 		if seleccion==o.id:
-			seleccion = 0
+			seleccion = -1
 		modelos[o.id].free()
 		modelos.erase(o.id)
 		solares.erase(o.id)
