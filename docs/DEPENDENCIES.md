@@ -1,5 +1,22 @@
 # Biblioteca externa · evaluación del 19-12-2026
 
+## Consulta técnica de 02A
+
+Biblioteca local de 16 repositorios, consultada en lectura. Ninguno se añadió como dependencia. Los identificadores corresponden a los clones disponibles para la revisión.
+
+|Fuente|Consulta y decisión|
+|---|---|
+|[Godot Road Generator](https://github.com/TheDuckCow/godot-road-generator) 7cbefde|RoadPoint, RoadContainer, RoadSegment y RoadIntersection separan conexiones, curvas, malla y carriles. Se eligió un grafo propio en partida y una sola superficie compartida con la ruta de 01 para evitar una dependencia de herramientas de edición.|
+|[Building Generator](https://github.com/Oli4k/building-generator) c6e6623|Recetas, distribución de vanos, superficies por material y política de detalle. Se optó por una malla propia por variante y etapa, con material común.|
+|[CityCrafter3D](https://github.com/immaculate-lift-studio/CityCrafter3D) 0831a19|Consulta limitada a la lógica de bloques y retícula. Se descartó la retícula para conservar frentes curvos. Ejemplos de terceros excluidos.|
+|[Terrain3D](https://github.com/TokisanGames/Terrain3D) ea9067b|API de regiones y alturas. Comarca ya permite interpolación por triángulos y edición local sin extensión nativa.|
+|Material Maker 8ab66fa y godot-3d-pixel-art ee08bef|Patrones de hiladas y materiales de muestreo nearest. Se conservan los shaders del proyecto y la cámara estabilizada.|
+|FastNoise2 c35d604 y meshoptimizer 67a14bf|Se revisaron el banco de ruido y las restricciones de simplificación de bordes. Se conservan FastNoiseLite y mallas compartidas.|
+|godot-demo-projects 64e8cd6 y Sky3D 6924a09|Consulta de rayos y tiempo de día. Selección analítica sobre alturas, cuatro luces predefinidas.|
+
+La consulta a la caja de herramientas de Patch encontró un error de validación TLS. Se conservan las protecciones y el objetivo Windows. El servidor Godot MCP respondió a la consulta de versión. El puente del editor estaba desconectado. La importación, ejecución, lectura de registros y captura utilizaron CLI.
+
+
 ## Revisión del Sprint 01
 
 Se comprobó la disponibilidad de los 13 clones. Consulta dirigida a Terrain3D, documentación de Terrain3DInstancer y separación de lotes por región, y godot-3d-pixel-art, isometric_camera.gd. Se eligió un pivote lógico propio con proyección ajustada y lotes de 32 m. Las evaluaciones de Material Maker, Sky3D, FastNoise2 y demos siguen como referencias. El suelo y la luz se generan con el motor. No se necesita cielo visible, extensión nativa ni reproductor de VFX.

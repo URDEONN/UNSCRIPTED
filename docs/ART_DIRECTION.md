@@ -2,6 +2,12 @@
 
 El objetivo del Sprint 01 es una vista aérea ortográfica e inclinada de un entorno rural tridimensional de pixel art semirrealista. El diagnóstico actual usa geometría de calibración. No fija la estética del mundo.
 
+## Arquitectura en el bosque
+
+El Sprint 02A conserva la escala, iluminación de mediodía y resolución interna de 01. La pequeña vivienda de zinc combina tablas gastadas y cierres metálicos. El chalet usa ladrillo, estuco y faldones de teja escalonados. La casa del alero emplea pórtico de madera, apoyos de piedra y garaje. La vivienda de dos niveles retranquea su segundo volumen y abre una terraza hacia la calle. Los equipamientos utilizan rótulos propios. El tratamiento de cubiertas debe conservarse al girar y alejar la cámara.
+
+Se revisaron A1, A3, B1, B3 y C2 localmente. De C2 se tomó la alternancia entre solares y frentes ocupados. Para D2 se dispuso de la descripción de calles curvas y corredores de arbolado. La fotografía no se pudo recuperar. La vista del bosque y los vídeos de 01 se usaron para evaluar escala y paleta. Los originales y sus derivados se mantienen fuera de Git.
+
 ## Referencias y autoría
 
 La [referencia local](REFERENCE_ANALYSIS.md) orientó la escala del encuadre, el contraste del sotobosque, el moteado de la hoja y la economía de luz en los vehículos. La geometría, curva, materiales y flota son originales. Mantener las referencias y sus derivados fuera de la importación y del historial.

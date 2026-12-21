@@ -1,4 +1,8 @@
-# Sprint 01 · seguimiento
+# Continuidad
+
+El registro activo de 02A se encuentra [al final de este documento](#02a0). Se conserva el historial de entregas.
+
+## Sprint 01 · seguimiento
 
 Entrega en [PR #1 en borrador](https://github.com/URDEONN/UNSCRIPTED/pull/1), base master 4f56f85. Sin merge. Los resultados de la Fase 0 se conservan al final como registro histórico.
 
@@ -35,3 +39,30 @@ Entrega en [PR #1 en borrador](https://github.com/URDEONN/UNSCRIPTED/pull/1), ba
 - c3c9000 diagnóstico interactivo.
 - 7a1e102 automatización y regresión.
 - 4f56f85 cierre documental de Fase 0.
+
+## 02A.0
+Base c7d582d recuperada por el conector GitHub. Godot 4.8 y Vulkan llvmpipe reprodujeron 113815 instancias, 56 vehículos y 1062,254 m. Siguiente paso, estado y red.
+
+02A.1, 3 y 4 · Ciudad conserva propuestas, cortes, historial y etapas. Obras combina alturas y exclusiones por vértice en regiones de 64 y 32 m. Análisis sintáctico correcto. Pendientes integración y pruebas.
+
+02A.2 a 9 · Editor, seis modelos con materiales compartidos, desvío de tráfico, Barrio, Escala y UrbanLab. RURAL_TEST_OK y URBANO_OK en Linux tras separar las pruebas de demolición y 30 operaciones. Dos revisiones gráficas de cubiertas, accesos y límites. Siguiente, galería y mediciones.
+
+### Reanudación de 02A en Windows
+
+Se verificó la cadena c7d582d → 3866f67. Se conserva el trabajo urbano remoto. Nueva base rural medida con 4.8, Vulkan y RTX 3050 a 1080p, 168,81 FPS. Importación y primera captura de Barrio correctas. Se observaron cubiertas lisas y accesos rígidos. Cinco fotos locales y ambos vídeos de Sprint 01 decodificados. D2 devolvió HTTP 403. Pendiente verificar y corregir los cortes de la red, accesos y restauración.
+
+02A.1 y 3–5 · Ciudad identifica tramos entre cruces, limita pendientes y comprueba accesos girados. Desvío recorre tramos, reserva el reingreso y conserva los 56 vehículos. Obras recompone accesos y alturas desde la base. RED_URBANA_OK en 180 s simulados, 546,21 m urbanos, un retorno y 30 deshacer/rehacer. En curso resistencia gráfica. Siguiente, validar interacción, cimentaciones y regeneración de lotes.
+
+02A.2 y 8 · Barra con iconos originales, miniaturas de geometría real, atajos contextuales y capa V en UrbanLab. URBANO_OK con y sin ventana. Se verificaron proyección a 12 y 94 m, 1280, 1600 y 1920, F9, edición en pausa, colisión y restitución exacta de alturas y recuentos. Primera galería de 42 vistas para revisar cubiertas, jardinería, acceso y escala.
+
+02A.3 · Resistencia detectó bloqueo durante la tercera reincorporación. La reserva ahora deja pasar los coches cuya distancia de frenado ya invade el cruce. Regresión de 600 s simulados con siete retornos. Se corrigió el polvo en calles asfaltadas. Nueva sesión gráfica en curso.
+
+02A.6, 7 y 9 · Segunda y tercera revisión con vistas frontales y traseras. Azoteas ventiladas, lucernarios, piñón del chalet, materiales con detalle dependiente de escala y jardines agrupados. Rótulos orientados. P02 como equipamiento estático. Se comprobó la relación entre patrón humano, dos vehículos, casa y poste. Barrio con 16 viviendas, tres equipamientos y dos solares. Pendiente revisión del vídeo y perfil.
+
+02A.9 · Prueba de selección por volumen desde cámara ortográfica y recuperación de los accesos anteriores al deshacer la retirada de una vía. URBANO_OK. El vídeo general se codificó y se inspeccionó su secuencia de construcción. Falta verificar las otras grabaciones y la batería completa de rendimiento.
+
+02A.10 · Validar-Sprint mediante Urbano.ps1 Validar pasó con 63 scripts y regresión gráfica. Validada galería de 46 PNG y cuatro vídeos, 3990 cuadros a 1080p30. Segunda resistencia completa en ventana, 600 s, siete regresos y 2463,3 m urbanos. Esa sesión precede a añadir P02. Siguiente, cerrar perfil, revisión Git y PR.
+
+02A.10 · PERFIL_OK, casos A–H hasta 100 edificios. La caché regional redujo P95 de edición repetida de 49,73 ms a 9,91 ms. URBANO_OK comprueba la altura de la malla real. Se confirmó la retícula en una nueva toma. Tras medir el reparto se preservan dos solares libres junto a los 19 edificios y Poblar vía puede reutilizarlos. RED_URBANA_OK con la comprobación nueva.
+
+Cierre 02A · [Informe y 54 criterios](SPRINT_02A_REPORT.md). [PR #2 en borrador](https://github.com/URDEONN/UNSCRIPTED/pull/2) contra la rama rural. Última pasada SPRINT_02A_OK y GALERIA_VALIDADA 47. Pendientes aprobación visual, ampliación de tráfico concurrente y contención adaptativa. No comenzar 02B sin autorización.

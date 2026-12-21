@@ -1,6 +1,6 @@
 # UNSCRIPTED
 
-Simulador de sociedades autónomas para Windows. **Sprint 01** entrega una comarca rural de 512 × 512 metros, con cámara libre, viento y tráfico en ambos sentidos. Los habitantes y la persistencia de partidas siguen en diseño. [Informe y evidencias locales](docs/SPRINT_01_REPORT.md).
+Simulador de sociedades autónomas para Windows. **Sprint 02A** permite transformar la comarca de 512 × 512 m en un barrio. Pulsa **B** para construir. La partida actual se conserva en memoria hasta cerrar. [Informe urbano](docs/SPRINT_02A_REPORT.md) y [registro rural](docs/SPRINT_01_REPORT.md).
 
 ## Inicio
 
@@ -26,6 +26,32 @@ También se puede importar project.godot desde el gestor de Godot. La entrada es
 |Escape|Cerrar laboratorio o abrir y cerrar el menú de pausa|
 
 En la ventana del editor F5, F6 y F8 pueden controlar la ejecución de escenas. Probar las teclas en la ventana independiente con foco. En diagnóstico se conservan WASD, Q/E, rueda, espacio para la esfera, F1, F2, F5 en captures/diagnostics y Escape para cerrar.
+
+## Construcción durante la partida
+
+|Tecla o acción|Resultado|
+|---|---|
+|B, 1–6|Abrir o cerrar. Selección, vías, parcelas, viviendas, comercio, servicios|
+|Clic izquierdo, derecho o Esc|Confirmar o inspeccionar, cancelar el paso actual o salir de herramienta|
+|R, Mayús + R|Rotar 45° o 5° al colocar solar o edificio. R restaura la cámara fuera de esos modos|
+|G, M, Mayús durante trazado|Alternar ajuste magnético, cuadrícula métrica y orientación por múltiplos de 15°|
+|Supr, Ctrl + Z, Ctrl + Y|Demoler selección, deshacer y rehacer las últimas 30 operaciones|
+|Espacio|Pausar simulación y obras manteniendo la edición. «Terminar obra» permite completarla en pausa|
+|F10, F11, F12, V en UrbanLab|Alternar escala cercana y aérea, forzar etapa y pausar, reiniciar laboratorio, mostrar tramos, frentes y huellas|
+
+Con 2 elige Calle y pulsa sobre el eje de la carretera rural. Marca el extremo. La curva pide inicio, control y final. El último punto permite continuar el trazado. Con 1 selecciona la calle nueva, pulsa 3 y utiliza **Parcelar vía** para dejar solares libres o **Poblar vía** para crear solares con vivienda. Para construir directamente pulsa 4 y acerca el cursor al borde de la calle. La línea hacia la vía indica la entrada. En modo libre orienta esa entrada hacia la calzada. El contorno rojo indica que debes corregir el emplazamiento.
+
+F3 y el cambio de semilla en EnvironmentLab quedan bloqueados tras la primera operación para proteger el historial. F6 alterna mañana, mediodía, tarde y nublado. F9 cambia el mundo a 720 × 720 dentro de la ventana. F2 oculta también las guías.
+
+```powershell
+.\tools\Urbano.ps1 Editor
+.\tools\Urbano.ps1 Barrio
+.\tools\Urbano.ps1 Laboratorio
+.\tools\Urbano.ps1 Escala
+.\tools\Urbano.ps1 Validar
+```
+
+[Guía técnica de construcción](docs/URBANISMO.md) · [Pruebas, rendimiento y grabaciones](docs/TESTING.md)
 
 ## Herramientas
 
