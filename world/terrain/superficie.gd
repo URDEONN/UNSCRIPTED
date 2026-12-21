@@ -8,18 +8,50 @@ var material := ShaderMaterial.new()
 var urbana := {}
 var pintura := {}
 var piezas := {}
+var superficies := {}
+var rural := PackedVector2Array()
 var pendientes := {}
 var indices := PackedInt32Array()
 var periodo: float
 
+func marcar(x: int,z: int) -> void:
+	# Ambos lados comparten los vértices del límite y necesitan su normal vecina.
+	for a in range(maxi(-4,floori((x-2)/64.)),mini(3,floori((x+1)/64.))+1):
+		for b in range(maxi(-4,floori((z-2)/64.)),mini(3,floori((z+1)/64.))+1):
+			var key := Vector2i(a,b)*PASO
+			var zona := Rect2i(x-1,z-1,3,3)
+			pendientes[key] = pendientes[key].merge(zona) if pendientes.has(key) else zona
+
 func refrescar(mapa: Comarca) -> void:
 	for pos: Vector2i in pendientes:
-		_parcela(mapa,pos.x,pos.y)
+		var rect: Rect2i = pendientes[pos].intersection(Rect2i(pos,Vector2i.ONE*(PASO+1)))
+		var datos: Array = superficies[pos]
+		var puntos: PackedVector3Array = datos[Mesh.ARRAY_VERTEX]
+		var normales: PackedVector3Array = datos[Mesh.ARRAY_NORMAL]
+		var color: PackedColorArray = datos[Mesh.ARRAY_COLOR]
+		var via: PackedVector2Array = datos[Mesh.ARRAY_TEX_UV]
+		var perfil: PackedVector2Array = datos[Mesh.ARRAY_TEX_UV2]
+		var h := mapa.altitudes
+		for z in range(rect.position.y,rect.end.y):
+			for x in range(rect.position.x,rect.end.x):
+				var k := (z+256)*513+x+256
+				var i := (z-pos.y)*(PASO+1)+x-pos.x
+				puntos[i].y = h[k]
+				var dx := h[k-int(x>-256)]-h[k+int(x<256)]
+				var dz := h[k-513*int(z>-256)]-h[k+513*int(z<256)]
+				normales[i] = Vector3(dx,2,dz).normalized()
+				perfil[i] = urbana.get(k,Vector2(8,0))
+				via[i] = pintura.get(k,rural[k])
+				color[i].a = 0. if pintura.has(k) else minf(1.,mapa.distancias[k]*.1)
+		var m := ArrayMesh.new()
+		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,datos)
+		piezas[pos].mesh = m
 	pendientes.clear()
 
 func construir(mapa: Comarca) -> void:
 	material.shader = preload("res://rendering/shaders/suelo.gdshader")
 	indices.clear()
+	rural.resize(mapa.altitudes.size())
 	for j in PASO:
 		for i in PASO:
 			var a := j*(PASO+1)+i
@@ -49,7 +81,8 @@ func _parcela(mapa: Comarca, ox: int, oz: int) -> void:
 			var dir := mapa.eje(mapa.estaciones[k]+0.8)-mapa.eje(mapa.estaciones[k]-0.8)
 			var lado := (Vector3(x,0,z)-mapa.eje(mapa.estaciones[k])).dot(dir.cross(Vector3.UP))
 			var fase := TAU*mapa.estaciones[k]/periodo
-			via.append(pintura.get(k,Vector2(mapa.distancias[k]*signf(lado), cos(fase))))
+			rural[k] = Vector2(mapa.distancias[k]*signf(lado),cos(fase))
+			via.append(rural[k])
 			datos.append(Color(mapa.bosque(x,z),0.5+0.5*mapa.humedad.get_noise_2d(x,z),
 				0.5+0.5*mapa.mancha.get_noise_2d(x,z), 0. if pintura.has(k) else minf(1.0,mapa.distancias[k]/10.0)))
 	var arrays := []
@@ -63,9 +96,7 @@ func _parcela(mapa: Comarca, ox: int, oz: int) -> void:
 	var m := ArrayMesh.new()
 	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
 	var pos := Vector2i(ox,oz)
-	if piezas.has(pos):
-		piezas[pos].mesh = m
-		return
+	superficies[pos] = arrays
 	var trozo := MeshInstance3D.new()
 	trozo.mesh = m
 	trozo.material_override = material

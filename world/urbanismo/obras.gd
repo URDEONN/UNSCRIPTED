@@ -78,10 +78,10 @@ func aplicar(o: Dictionary,alta: bool) -> void:
 			else:
 				continue
 			_combinar(k)
+			terreno.marcar(x,z)
 			for dz in [-1,1]:
 				for dx in [-1,1]:
 					var r := Vector2i(clampi(x+dx,-256,255),clampi(z+dz,-256,255))
-					terreno.pendientes[Vector2i(floori(r.x/64.)*64,floori(r.y/64.)*64)] = true
 					regiones[Vector2i(floori(r.x/32.)*32,floori(r.y/32.)*32)] = true
 
 	tiempos["via_us" if via else "nivelacion_us"] += Time.get_ticks_usec()-inicio
