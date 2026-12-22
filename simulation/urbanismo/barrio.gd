@@ -83,3 +83,28 @@ static func integrar(c: Ciudad) -> void:
 		if not c.confirmar(v):
 			push_error("Barrio 02B %s · %s"%[par,v.error])
 	poblar(c)
+
+## El barrio de referencia queda al sur. Al norte, dos accesos rurales
+## garantizan un retorno en ambos sentidos sin girar sobre una vía única.
+static func expandir(c: Ciudad) -> void:
+	integrar(c)
+	var acceso: Vector2 = c.vias[0].curva.get_closest_point(Vector2(-120,-3))
+	var salida: Vector2 = c.vias[0].curva.get_closest_point(Vector2(19,-55))
+	var oeste := Vector2(-120,-55)
+	var norte := Vector2(-120,-110)
+	var este := Vector2(-30,-110)
+	var sur := Vector2(-30,-55)
+	for tramo: Array in [
+		[acceso,oeste,"Ruta","doble",false],
+		[oeste,norte,"Calle","unica",false],
+		[norte,este,"Calle","par",false],
+		[este,sur,"Ruta","par",false],
+		[oeste,sur,"Calle","unica",true],
+		[sur,salida,"Ruta","doble",false],
+		[Vector2(-89.8,-55),Vector2(-89.8,-110),"Tierra","doble",false],
+		[Vector2(-83,-55),Vector2(-83,-110),"Tierra","par",false],
+		[Vector2(-76.2,-55),Vector2(-76.2,-110),"Tierra","doble",false],
+		[Vector2(-120,-82),Vector2(-152,-88),"Tierra","unica",false]]:
+		var v := c.trazar(tramo[0],tramo[1],tramo[2],Vector2.INF,false,tramo[3],tramo[4])
+		if not c.confirmar(v):
+			push_error("Barrio 02B.1 %s · %s"%[tramo,v.error])

@@ -22,6 +22,13 @@ var barra := HBoxContainer.new()
 var modo := 0
 var tipo := "Calle"
 var curva := false
+var unica := false
+var estrecha := false
+var inversa := false
+var conversion := false
+var aplicar_perfil: Button
+var resumen_perfil := ""
+var revision_ocupacion := 0
 var giro := 0.
 var ajuste := true
 var reticula := false
@@ -160,28 +167,39 @@ func boton(fila: HBoxContainer,texto: String,accion: Callable) -> Button:
 	fila.add_child(b)
 	return b
 
-func muestra_vial(nombre: String,arqueada: bool) -> ImageTexture:
-	var clave := nombre+str(arqueada)
+func muestra_vial(nombre: String,arqueada: bool,modelo_vial := "doble",invertida := false) -> ImageTexture:
+	var clave := nombre+str(arqueada)+modelo_vial+str(invertida)
 	if miniaturas.has(clave):
 		return miniaturas[clave]
+	var datos := Ciudad.perfil_vial(nombre,modelo_vial,invertida)
 	var im := Image.create(64,38,false,Image.FORMAT_RGB8)
-	var linea := Curve2D.new()
-	linea.add_point(Vector2(-3,30),Vector2.ZERO,Vector2(46,0) if arqueada else Vector2.ZERO)
-	linea.add_point(Vector2(68,7),Vector2(-21,2) if arqueada else Vector2.ZERO)
+	var eje := Curve2D.new()
+	eje.add_point(Vector2(-3,30),Vector2.ZERO,Vector2(45,0) if arqueada else Vector2.ZERO)
+	eje.add_point(Vector2(68,7),Vector2(-21,2) if arqueada else Vector2.ZERO)
+	var central: float = datos.calzada*.5
+	var dirigida := modelo_vial in ["unica","par"]
 	for y in 38:
 		for x in 64:
 			var p := Vector2(x,y)
-			var s := linea.get_closest_offset(p)
-			var d := p.distance_to(linea.sample_baked(s))*.39
+			var s := eje.get_closest_offset(p)
+			var d := p.distance_to(eje.sample_baked(s))*.39
 			var color := Color("61683d")
-			if d<ciudad.PERFILES[nombre][0]*.5:
-				match nombre:
-					"Calle":
-						color = Color("555353") if d<3.4 else Color("c1bbae")
-					"Ruta":
-						color = Color("ddd6b8") if d<.35 and fmod(s,11.)<6. else Color("484745")
-					"Tierra":
-						color = Color("977447") if absf(d-1.6)<.55 else Color("bb996a")
+			if d<datos.ancho*.5:
+				color = Color("555353")
+				if nombre=="Tierra":
+					var rodadura: float = absf(absf(d-absf(datos.laterales[0]))-.8)
+					color = Color("977447") if rodadura<.44 else Color("bb996a")
+				elif d>central:
+					color = Color("c1bbae") if datos.vereda>0 else Color("807363")
+				elif datos.berma>0 and d>central-.45:
+					color = Color("d4d1bf")
+				elif datos.carriles==2 and (nombre=="Ruta" or dirigida) and d<.25 and fmod(s,11.)<6.:
+					color = Color("ddd6b8")
+				if dirigida:
+					var u := (s-eje.get_baked_length()*.5)*(-1. if invertida else 1.)
+					var v: float = absf(d-absf(datos.laterales[0]))
+					if (u>0 and u<6 and v<(6.-u)*.21) or (u>=-6 and u<=0 and v<.45):
+						color = Color("afffea")
 			im.set_pixel(x,y,color.lightened((hash(Vector2i(x,y))%9)*.009))
 	miniaturas[clave] = ImageTexture.create_from_image(im)
 	return miniaturas[clave]
@@ -233,27 +251,140 @@ func limpiar() -> void:
 	fantasma.hide()
 	detalle.text = ""
 
+func _perfil() -> String:
+	return "doble" if not unica else ("unica" if estrecha else "par")
+
+func _vaciar_panel() -> void:
+	for b in panel.get_children():
+		panel.remove_child(b)
+		b.queue_free()
+
+func _selector() -> void:
+	_vaciar_panel()
+	resumen_perfil = _descripcion(Ciudad.perfil_vial(tipo,_perfil(),inversa))
+	for nombre: String in ["Calle","Ruta","Tierra"]:
+		var b := boton(panel,"Carretera" if nombre=="Ruta" else nombre,_superficie.bind(nombre))
+		var codigo := "par" if estrecha and nombre=="Ruta" else _perfil()
+		b.icon = muestra_vial(nombre,curva,codigo,inversa)
+		b.toggle_mode = true
+		b.set_pressed_no_signal(nombre==tipo)
+		b.modulate = acento if nombre==tipo else Color.WHITE
+		b.tooltip_text = "Carretera de dos carriles con bermas" if nombre=="Ruta" else nombre
+	if not conversion:
+		var trazado := boton(panel,"Curvo" if curva else "Recto",_trazado)
+		trazado.tooltip_text = "Trazado · la curva requiere un punto de control intermedio"
+	boton(panel,"Sentido único" if unica else "Doble sentido",_circulacion).tooltip_text = "Alternar circulación"
+	var carriles := boton(panel,"1 carril" if estrecha else "2 carriles",_carriles)
+	carriles.disabled = not unica or tipo=="Ruta"
+	carriles.tooltip_text = "Una pista requiere sentido único en calle o tierra" if carriles.disabled else "Alternar ancho y número de carriles"
+	if unica:
+		var teclas := InputMap.action_get_events("invertir_via")
+		var atajo := teclas[0].as_text() if not teclas.is_empty() else ""
+		boton(panel,atajo+" · Invertir",invertir)
+	if conversion:
+		aplicar_perfil = boton(panel,"Aplicar",_aceptar_conversion)
+		boton(panel,"Cancelar",elegir.bind(0))
+		_prever_conversion()
+	else:
+		detalle.text = "Inicio → control → final   ·   Mayús ajusta el ángulo" if curva else "Inicio → final   ·   Mayús ajusta el ángulo"
+		marcas.hide()
+		cursor = Vector2.INF
+	reset_size.call_deferred()
+
+func _superficie(nombre: String) -> void:
+	tipo = nombre
+	if nombre=="Ruta":
+		estrecha = false
+	_selector()
+
+func _trazado() -> void:
+	curva = not curva
+	control = Vector2.INF
+	_selector()
+
+func _circulacion() -> void:
+	unica = not unica
+	inversa = false
+	estrecha = false
+	_selector()
+
+func _carriles() -> void:
+	if unica and tipo!="Ruta":
+		estrecha = not estrecha
+		_selector()
+
+func invertir() -> void:
+	if unica and modo==1:
+		inversa = not inversa
+		_selector()
+
+func convertir(invertir_actual := false) -> void:
+	if seleccion<=0 or not ciudad.vias.has(seleccion):
+		return
+	var v: Dictionary = ciudad.vias[seleccion]
+	elegir(1)
+	conversion = true
+	tipo = v.tipo
+	curva = v.control.is_finite()
+	unica = v.perfil in ["par","unica"]
+	estrecha = v.carriles==1
+	inversa = not v.inversa if invertir_actual and unica else v.inversa
+	_selector()
+
+func _prever_conversion() -> void:
+	propuesta = ciudad.convertir(seleccion,tipo,_perfil(),inversa)
+	if not propuesta.has("curva"):
+		elegir(0)
+		return
+	var g := Geo.new()
+	dibujar_via(g,propuesta)
+	aplicar_perfil.disabled = not propuesta.error.is_empty()
+	var mensaje: String = propuesta.error if propuesta.error else propuesta.aviso
+	detalle.text = mensaje if mensaje else "Vista previa · Aplicar para confirmar o Esc para cancelar"
+	tinta.albedo_color = Color("da7666") if propuesta.error else (Color("e2b564") if propuesta.aviso else Color("6bb695"))
+	marcas.mesh = g.malla()
+	marcas.show()
+
+func _aceptar_conversion() -> void:
+	if ciudad.confirmar(propuesta):
+		juego.menu.cambios = true
+		elegir(0)
+	else:
+		_prever_conversion()
+
+func _descripcion(v: Dictionary) -> String:
+	var sentido := "Doble sentido"
+	if v.perfil in ["par","unica"]:
+		sentido = "Final → inicio" if v.inversa else "Inicio → final"
+	var borde := "Borde natural"
+	if v.vereda>0:
+		borde = "Veredas"
+	elif v.tipo=="Ruta":
+		borde = "Bermas" if v.berma>0 else "Sin bermas"
+	return "%s · %d %s · Calzada %.1f m · Total %.1f m · %s · %d km/h · %s"%[
+		sentido,v.carriles,"carril" if v.carriles==1 else "carriles",v.calzada,v.ancho,borde,v.kmh,
+		"Admite camiones" if v.camiones else "Sin camiones"]
+
 func elegir(i: int) -> void:
 	limpiar()
 	modo = i
 	actualizar_reticula()
 	giro = 0
-	for b in panel.get_children():
-		panel.remove_child(b)
-		b.queue_free()
+	conversion = false
+	mostrar_hasta = 0
+	_vaciar_panel()
 	for j in MODOS.size():
 		var tab := barra.get_child(j) as Button
 		tab.toggle_mode = true
 		tab.set_pressed_no_signal(i==j)
 		tab.modulate = acento if i==j else Color.WHITE
 	if i==1:
-		detalle.text = "Inicio → final   ·   Curva con punto de control intermedio   ·   Mayús ajusta el ángulo"
 		tipo = "Calle"
 		curva = false
-		for nombre: String in ["Calle","Ruta","Tierra"]:
-			for curva_activa: bool in [false,true]:
-				var b := boton(panel,nombre+(" curva" if curva_activa else " recta"),vial.bind(nombre,curva_activa))
-				b.icon = muestra_vial(nombre,curva_activa)
+		unica = false
+		estrecha = false
+		inversa = false
+		_selector()
 	elif i==2:
 		detalle.text = "Selecciona una vía con 1 antes de parcelar o poblar"
 		tipo = "Solar"
@@ -274,6 +405,9 @@ func elegir(i: int) -> void:
 		if seleccion>0 and ciudad.vias.has(seleccion):
 			acciones_solar()
 			boton(panel,"Prolongar vía",prolongar)
+			boton(panel,"Convertir",convertir)
+			if ciudad.vias[seleccion].perfil in ["par","unica"]:
+				boton(panel,"Invertir sentido",convertir.bind(true))
 			boton(panel,"Inspeccionar",inspeccionar)
 			cierre = boton(panel,"Cerrar al tráfico",cerrar_via)
 		else:
@@ -291,8 +425,12 @@ func prolongar() -> void:
 		return
 	var v: Dictionary = ciudad.vias[seleccion]
 	elegir(1)
-	vial(v.tipo,false)
+	tipo = v.tipo
+	unica = v.perfil in ["par","unica"]
+	estrecha = v.carriles==1
 	inicio = prolongacion if prolongacion.is_finite() else v.curva.sample_baked(v.largo)
+	inversa = unica and (v.inversa!=inicio.is_equal_approx(v.curva.sample_baked(0)))
+	_selector()
 
 func inspeccionar() -> void:
 	juego.capa(0 if juego.guias.modo==4 else 4)
@@ -301,23 +439,17 @@ func cerrar_via() -> void:
 	var d = juego.trafico.desvio
 	if not ciudad.vias.has(seleccion):
 		return
-	if d.cierres.has(seleccion):
-		d.cierres.erase(seleccion)
-	else:
-		d.cierres[seleccion] = true
+	d.cerrar(seleccion,not d.cierres.has(seleccion))
 	juego.menu.cambios = true
 
 func indicar() -> void:
+	if modo==1:
+		return
 	for b: Button in panel.get_children():
 		var activa := b.text.begins_with(tipo+" · ")
-		if modo==1:
-			activa = b.text==tipo+(" curva" if curva else " recta")
 		if modo==2:
 			activa = b.text.begins_with("%d ×"%ancho)
 		b.modulate = acento if activa else Color.WHITE
-		if modo==1:
-			b.toggle_mode = true
-			b.set_pressed_no_signal(activa)
 
 func modelo(codigo: String) -> void:
 	limpiar()
@@ -332,9 +464,9 @@ func dimension(m: int) -> void:
 	indicar()
 
 func vial(nombre: String,activa: bool) -> void:
-	modelo(nombre)
+	limpiar()
 	curva = activa
-	indicar()
+	_superficie(nombre)
 
 func actualizar_reticula() -> void:
 	juego.terreno.material.set_shader_parameter("reticula",reticula and is_visible_in_tree() and modo in [1,2,3,4,5])
@@ -387,6 +519,10 @@ func historia(rehacer: bool) -> void:
 	if not pila.is_empty():
 		var paso: Array = pila.back()
 		var elimina: bool = bool(paso[1]) != rehacer
+		if paso.size()==3 and juego.trafico.desvio.ocupada(paso[0].id):
+			resultado = Ciudad.OCUPADA
+			mostrar_hasta = Time.get_ticks_msec()+3000
+			return
 		if elimina and via_ocupada(paso[0].id):
 			return
 	aviso_vial_hasta = 0
@@ -394,6 +530,8 @@ func historia(rehacer: bool) -> void:
 	ciudad.revertir(rehacer)
 	if not ciudad.objetos.has(seleccion):
 		seleccion = -1
+	if conversion or modo==0:
+		elegir(0)
 
 func entrada(e: InputEvent) -> bool:
 	if e is InputEventKey and e.pressed and not e.echo and e.keycode==KEY_B:
@@ -407,6 +545,8 @@ func entrada(e: InputEvent) -> bool:
 			red()
 		elif e.keycode>=KEY_1 and e.keycode<=KEY_6:
 			elegir(e.keycode-KEY_1)
+		elif e.is_action_pressed("invertir_via") and modo==1:
+			invertir()
 		elif e.keycode==KEY_G:
 			alternar()
 		elif e.keycode==KEY_M:
@@ -414,7 +554,7 @@ func entrada(e: InputEvent) -> bool:
 		elif e.keycode==KEY_R and modo in [2,3,4,5]:
 			giro += deg_to_rad(5 if e.shift_pressed else 45)
 			cursor = Vector2.INF
-		elif e.keycode==KEY_DELETE:
+		elif e.keycode==KEY_DELETE and not conversion:
 			borrar()
 		elif e.ctrl_pressed and e.keycode in [KEY_Z,KEY_Y]:
 			historia(e.keycode==KEY_Y)
@@ -474,6 +614,8 @@ func punto(pos: Vector2) -> Vector2:
 	return Vector2(p.x,p.z)
 
 func confirmar(p: Vector2) -> void:
+	if conversion:
+		return
 	if modo==0 or modo==6:
 		seleccion = ciudad.seleccionar(p)
 		if modo==6:
@@ -501,6 +643,9 @@ func confirmar(p: Vector2) -> void:
 		limpiar()
 		if modo==1:
 			inicio = ciudad.vias[seleccion].curva.sample_baked(ciudad.vias[seleccion].largo)
+			if ciudad.red.avisos.has(seleccion):
+				resultado = ciudad.red.avisos[seleccion]
+				mostrar_hasta = Time.get_ticks_msec()+2500
 
 func _process(_dt: float) -> void:
 	if not obras.regiones.is_empty():
@@ -515,6 +660,13 @@ func _process(_dt: float) -> void:
 		detalle.text = resultado
 	if Time.get_ticks_msec() < aviso_vial_hasta:
 		estado.text = "No se puede demoler. Hay un vehículo circulando por esta vía. Espera a que quede libre."
+	if conversion:
+		if Time.get_ticks_msec()>=revision_ocupacion:
+			revision_ocupacion = Time.get_ticks_msec()+300
+			if propuesta.error==Ciudad.OCUPADA and not juego.trafico.desvio.ocupada(seleccion):
+				_prever_conversion()
+		marcas.show()
+		return
 	if automatico:
 		return
 	var p := punto(get_viewport().get_mouse_position())
@@ -526,6 +678,9 @@ func _process(_dt: float) -> void:
 		prever(p)
 
 func resumen() -> void:
+	if modo==1:
+		estado.text = resumen_perfil
+		return
 	var listas := 0
 	var plazas := 0
 	var vacias := 0
@@ -549,7 +704,10 @@ func resumen() -> void:
 			return
 		var o: Dictionary = ciudad.objetos.get(seleccion,ciudad.vias[0])
 		if o.clase=="via":
-			detalle.text = "%s · %.1f m × %.1f m · 2 carriles · %d cruces · máx. 5 m %.1f %%"%[o.tipo,o.largo,o.ancho,o.cortes.size(),100*o.pendiente]
+			estado.text = _descripcion(o)
+			detalle.text = "%s #%d · %.1f m · %d cruces · máx. 5 m %.1f %%"%[o.tipo,o.id,o.largo,o.cortes.size(),100*o.pendiente]
+			if ciudad.red.avisos.has(o.id):
+				detalle.text += " · "+ciudad.red.avisos[o.id]
 			if is_instance_valid(cierre) and cierre.is_inside_tree():
 				var d = juego.trafico.desvio
 				cierre.text = "Reabrir" if d.cierres.has(o.id) else "Cerrar al tráfico"
@@ -613,16 +771,10 @@ func prever(p: Vector2) -> void:
 		linea(g,cursor-Vector2.DOWN,cursor+Vector2.DOWN,.15)
 		detalle.text = tipo+" · Inicio"
 		if inicio.is_finite():
-			propuesta = ciudad.trazar(inicio,cursor,tipo,control)
+			propuesta = ciudad.trazar(inicio,cursor,tipo,control,false,_perfil(),inversa)
 			error = propuesta.error
-			var c: Curve2D = propuesta.curva
-			for i in ceili(propuesta.largo):
-				var a := c.sample_baked(i)
-				var b := c.sample_baked(i+1)
-				for lado: int in [-1,1]:
-					var n := (b-a).normalized().orthogonal()*lado*float(propuesta.ancho)*.5
-					linea(g,a+n,b+n,.11)
-			detalle.text = "%s · %s · %.1f × %.1f m · 2 carriles · máx. %.1f %% · media %.1f %% · ajuste vertical ≈ %.2f m · %d enlaces"%[tipo,"Control" if curva and not control.is_finite() else ("tierra" if tipo=="Tierra" else "asfalto"),propuesta.largo,propuesta.ancho,100*propuesta.pendiente,100*propuesta.media,propuesta.nivelacion,propuesta.conexiones]
+			dibujar_via(g,propuesta)
+			detalle.text = "%s · %s · %.1f m · máx. %.1f %% · media %.1f %% · ajuste vertical ≈ %.2f m · %d enlaces"%[tipo,"Control" if curva and not control.is_finite() else ("tierra" if tipo=="Tierra" else "asfalto"),propuesta.largo,100*propuesta.pendiente,100*propuesta.media,propuesta.nivelacion,propuesta.conexiones]
 	else:
 		propuesta = ciudad.proponer(tipo,p,giro,ajuste,Vector2(ancho,20))
 		error = propuesta.error
@@ -651,8 +803,20 @@ func dibujar_via(g: Geo,v: Dictionary) -> void:
 		var a := c.sample_baked(i)
 		var b := c.sample_baked(i+1)
 		for lado: int in [-1,1]:
-			var n := (b-a).normalized().orthogonal()*lado*1.65
-			linea(g,a+n,b+n,.09,Color("7fd2c4"))
+			var n := (b-a).normalized().orthogonal()*lado*float(v.ancho)*.5
+			linea(g,a+n,b+n,.11,Color("7fd2c4"))
+	# Cada flecha sigue la tangente y el mismo desplazamiento que su carril.
+	var cantidad := maxi(1,ceili(v.largo/17.))
+	for i in cantidad:
+		var s: float = v.largo*(i+.5)/cantidad
+		var t := c.sample_baked(s-.5).direction_to(c.sample_baked(s+.5))
+		for j in v.carriles:
+			var dir: Vector2 = t*v.sentidos[j]
+			var p: Vector2 = c.sample_baked(s)-dir.orthogonal()*v.laterales[j]
+			var r := minf(1.65,v.largo*.21)
+			linea(g,p-dir*r,p+dir*r,.14)
+			for lado: int in [-1,1]:
+				linea(g,p+dir*r,p+dir*r-dir.rotated(.57*lado)*r,.15)
 
 func red() -> void:
 	if not guias.visible:
@@ -689,7 +853,7 @@ func cambio(o: Dictionary,alta: bool) -> void:
 	if guias.visible:
 		red()
 	if o.clase=="via":
-		if not alta and seleccion==o.id:
+		if not alta and seleccion==o.id and not ciudad.vias.has(o.id):
 			seleccion = -1
 		return
 	if not alta:
@@ -740,7 +904,7 @@ func mostrar(o: Dictionary) -> void:
 			continue
 		var a: Vector2 = o.acceso+Vector2(x,0).rotated(o.giro)
 		var b: Vector2 = o.salida if x else o.frente
-		var largo := a.distance_to(b)-(4.82 if ciudad.vias[o.via].tipo=="Calle" else 3.5)
+		var largo := a.distance_to(b)-float(ciudad.vias[o.via].ancho)*.5+.05
 		var dir := a.direction_to(b)
 		for i in ceili(largo*2):
 			linea(g,a+dir*i*.5,a+dir*minf(largo,(i+1)*.5),1.7 if x else .72,Color.WHITE.darkened(.15 if i%4==0 else .045))

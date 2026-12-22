@@ -23,12 +23,30 @@ class Vehiculo:
 	var estado := "crucero"
 	var orientacion: Vector3
 	var recorrido := 0.0
+	var bloqueador := -1
+	var espera := 0.
+	var objetivo_libre := 0.
+	var motivo := ""
+	var ultimo_progreso := 0.
+	var referencia := 0.
+	var replanes := 0
+	var cruce := INF
+	var cediendo := -1
+
+	# Hueco entre parachoques. Reacción, reserva creciente con la velocidad
+	# y diferencia de frenado sólo al aproximarse al líder.
+	func distancia_objetivo(vel_lider: float) -> float:
+		var base := 5.8 if tipo==5 else 4.45
+		var reaccion := .68+clampf(margen-1.35,-.25,.25)*.35
+		var cierre := maxf(0.,velocidad-vel_lider)*velocidad/(2.*freno)
+		return base+velocidad*(reaccion+.045*velocidad)+cierre
 
 var flota: Array[Vehiculo] = []
 var mapa: Mapa
 var resto := 0.0
 var limite: float
 var minima := INF
+var reloj := 0.
 const Desvio = preload("res://simulation/urbanismo/desvio.gd")
 var desvio: Desvio:
 	set(valor):
@@ -91,6 +109,7 @@ func avanzar(dt: float) -> void:
 
 
 func _paso() -> void:
+	reloj += PASO
 	if desvio and desvio.paso(flota,PASO):
 		ordenar()
 	# Leer todos los líderes antes de modificar sus velocidades.
@@ -104,24 +123,49 @@ func _paso() -> void:
 		var previsto := mapa.eje(v.s+v.sentido*21.0)-mapa.eje(v.s+v.sentido*10.0)
 		var curva := v.orientacion.angle_to(previsto)
 		var objetivo := v.deseada*clampf(1.06-curva*.62,.52,1.)
-		if desvio and desvio.activo:
+		v.bloqueador = -1
+		v.motivo = ""
+		v.cruce = INF
+		if desvio and not desvio.reservas.is_empty():
 			objetivo = minf(objetivo,desvio.limite_cruce(v))
-		var seguro := 2.7+v.velocidad*v.margen+maxf(0,v.velocidad*(v.velocidad-otro.velocidad)*.22)
+		else:
+			v.cediendo = -1
+		var seguro := v.distancia_objetivo(otro.velocidad)+minf(curva,1.)*v.velocidad*.12
+		v.objetivo_libre = seguro
 		var seguir := otro.velocidad+(libre-seguro)*.49
 		v.estado = "seguimiento" if seguir<objetivo else ("curva" if objetivo<v.deseada else "crucero")
+		if seguir<objetivo:
+			v.bloqueador = v.lider
+			v.motivo = "líder"
+		elif v.cruce<INF:
+			v.estado = "ceda el paso"
 		var acelerar := 1.18 if v.tipo==5 else 2.1
 		v.aceleracion = clampf((minf(objetivo,seguir)-v.velocidad)*1.45,-v.freno,acelerar)
 		v.frenando = v.aceleracion<-.55
 	for v in flota:
 		if desvio and desvio.urbanos.has(v.id):
+			_progreso(v)
 			continue
 		v.velocidad = clampf(v.velocidad+v.aceleracion*PASO,0,maxf(0,v.separacion-1.6)/PASO)
-		if desvio and not desvio.reservas.is_empty():
-			v.velocidad = minf(v.velocidad,desvio.margen_rural(v)/PASO)
+		v.velocidad = minf(v.velocidad,v.cruce/PASO)
 		v.avance = PASO*v.velocidad
 		v.recorrido += v.avance
 		v.s = fposmod(v.s+v.sentido*v.avance,mapa.longitud)
 		v.orientacion = direccion(v,v.s)
+		_progreso(v)
+	if desvio and not desvio.finalizadas.is_empty():
+		for n: Vector2i in desvio.finalizadas:
+			desvio.reservas.erase(n)
+		desvio.finalizadas.clear()
+
+
+func _progreso(v: Vehiculo) -> void:
+	if v.recorrido-v.referencia>=.25:
+		v.referencia = v.recorrido
+		v.ultimo_progreso = reloj
+		v.espera = 0.
+	elif v.velocidad<.1:
+		v.espera += PASO
 
 
 func ordenar() -> void:

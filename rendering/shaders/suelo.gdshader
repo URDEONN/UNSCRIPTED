@@ -3,7 +3,8 @@ render_mode diffuse_lambert, specular_disabled;
 uniform int depurar = 0;
 uniform bool reticula = false;
 varying vec2 metros;
-varying vec2 ruta;
+varying vec4 ruta;
+varying vec4 pintura;
 varying float inclinacion;
 
 float azar(vec2 p) {
@@ -19,8 +20,31 @@ float ruido(vec2 p) {
 }
 void vertex(){
 	metros=VERTEX.xz;
-	ruta=CUSTOM0.xy;
+	ruta=CUSTOM0;
+	pintura=CUSTOM1;
 	inclinacion=length(NORMAL.xz)/max(.001,NORMAL.y);
+}
+// El eje lateral firmado interpola el centro incluso entre dos vértices de 1 m.
+float marcas_viales(float d, float carretera) {
+	if (pintura.w<.97) return 0.;
+	float lateral=abs(pintura.x);
+	float pista=pintura.z;
+	float raya=0.;
+	if (abs(pista)>.1 && d<1.2) {
+		raya=(1.-smoothstep(.058,.114,lateral))*step(.24,cos(pintura.y*1.013417));
+	}
+	if (ruta.y>.5 && carretera<3.4) {
+		raya=max(raya,1.-smoothstep(.057,.115,abs(carretera-3.17)));
+	}
+	if (pista>=-.05) {
+		float x=abs(lateral-pista);
+		float y=mod(pintura.y+16.,32.)-16.;
+		float asta=max(x-.108,abs(y+.4)-.87);
+		float punta=max(abs(y-.7)-.61,x-.46*(1.31-y));
+		float flecha=1.-smoothstep(-.026,.031,min(punta,asta));
+		raya=max(raya,flecha*.91);
+	}
+	return raya*smoothstep(.97,1.,pintura.w);
 }
 void fragment(){
 	vec2 p=floor(metros*4.6)/4.6;
@@ -46,31 +70,44 @@ void fragment(){
 	c*=1.-.22*exp(-pow(abs(d-5.2),2.)*2.);
 	c=mix(c,tierra_rgb*.88,1.-smoothstep(3.65,4.69,d+barro*.5));
 	// La vereda se estrecha al llegar a perfiles sin acera.
-	float ancho=1.48*smoothstep(3.5,5.55,min(principal,ripio));
+	float ancho=ruta.z*smoothstep(3.5,5.55,rural);
 	if(UV2.x<3.42+ancho && ancho>.02){
 		float junta=step(.93,fract((metros.x+metros.y)*.58));
 		c=vec3(.52,.51,.47)*(.92+.1*grano-.11*junta+.19*step(d,3.68));
 	}
+	// La berma y la tierra comparten con el asfalto la misma cobertura de borde.
+	if(ruta.y>.02 && ruta.x<3.8+ruta.y){
+		float desde=ruta.x-3.4;
+		float grava=ruido(p*2.86)+.45*grano;
+		vec3 arcen=mix(vec3(.35,.336,.311),tierra_rgb,.17+.36*smoothstep(0.,ruta.y,desde));
+		arcen*=.88+.19*grava;
+		float fuera=smoothstep(ruta.y-.27,ruta.y+.24,desde+.23*(barro-.7));
+		c=mix(arcen,c,fuera);
+	}
+	if(ripio<4.){
+		float carril=mix(1.62,1.7,ruta.w);
+		float rodado=1.-smoothstep(.18,.5,abs(abs(ripio-carril)-.82));
+		float borde=smoothstep(2.95,3.8,ripio+.31*(barro-.6));
+		c=mix(tierra_rgb*(1.20-.26*rodado+.12*grano),c,borde);
+	}
 	d=pavimento;
 	if(d<3.8){
-		float huella=abs(abs(d-1.69)-.89);
+		float centro=ruta.x<min(rural,UV2.x) ? 1.69-.08*ruta.y : 1.69;
+		float huella=abs(abs(d-centro)-.89);
 		float parches=ruido(p*vec2(.4,.69)+barro*.19);
 		float corte=abs(ruido(metros*vec2(.58,1.25)+barro*.24)-.5);
 		float fisura=(1.-smoothstep(.004,.037,corte))*step(.63,parches)*step(.62,barro);
 		float valor=.26+.036*barro+.028*(grano-.5)+.013*floor(ruido(p*.25)*4.)
 			-.037*(1.-smoothstep(.04,.42,huella))-.048*step(.68,parches)-.078*fisura;
 		vec3 asfalto=vec3(valor,valor*.988,valor*.98);
-		float raya=(1.-smoothstep(.064,.134,d))*step(.24,ruta.x<rural ? ruta.y : UV.y)*smoothstep(.14,.53,barro+grano*.23);
-		if(min(UV2.x,ripio)<5. || max(rural,ruta.x)<5.) raya=0.;
+		float raya=marcas_viales(d,ruta.x);
+		if(rural<1. && min(min(UV2.x,ripio),ruta.x)>5.)
+			raya=(1.-smoothstep(.064,.134,rural))*step(.24,UV.y);
+		raya*=smoothstep(.14,.53,barro+grano*.23);
 		asfalto=mix(asfalto,vec3(.775,.754,.682),raya*(.43+grano*.35));
 		c=mix(asfalto,c,smoothstep(3.32,3.5,d+.19*(barro-.7)+.095*(grano-.5)));
 	}
-	if(ripio<4.){
-		d=ripio;
-		float rodado=1.-smoothstep(.18,.5,abs(abs(d-1.62)-.82));
-		float borde=smoothstep(2.95,3.8,d+.31*(barro-.6));
-		c=mix(c,tierra_rgb*(1.20-.26*rodado+.12*grano),smoothstep(3.4,3.82,pavimento)*(1.-borde));
-	}
+
 	if(reticula){
 		vec2 celda=abs(fract(metros+.5)-.5)/max(fwidth(metros),vec2(.001));
 		c=mix(c,vec3(.78,.85,.72),.36*(1.-smoothstep(.18,.84,min(celda.x,celda.y))));

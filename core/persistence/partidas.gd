@@ -1,6 +1,7 @@
 extends RefCounted
 ## Cada escritura produce una generación nueva. Nunca se reemplaza un archivo abierto.
 const Mundo = preload("res://core/persistence/mundo.gd")
+const Fechas = preload("res://core/persistence/fechas_locales.gd")
 const MAX_BYTES := 16777216
 const FIRMA := "UNS1"
 var raiz := "user://saves/"
@@ -115,41 +116,142 @@ func _rotar(id: String,clase: String,limite: int) -> void:
 		if nombre==ultimo or not nombre.contains("_"+id+"_"+clase+"_"):
 			continue
 		var s := _leer(nombre)
-		if s.is_empty() or s.id!=id:
+		if s.is_empty() or s.id!=id or not nombre.begins_with("%016d_"%s.fecha):
 			continue
 		n += 1
 		if n>limite:
 			var ruta := ProjectSettings.globalize_path(raiz+nombre)
 			if DirAccess.remove_absolute(ruta)!=OK:
 				push_warning("No se pudo rotar la copia "+nombre)
+				continue
+			for ext: String in [".png",".nombre"]:
+				if FileAccess.file_exists(ruta+ext):
+					DirAccess.remove_absolute(ruta+ext)
 
-func listar() -> Array:
+# Los nombres de archivo no son autoritativos. Una copia renombrada en Windows
+# sigue agrupada con su mundo y conserva la fecha y el nombre de origen.
+func listar(con_hora := true) -> Array:
 	var filas := []
-	var manual := {}
+	var marcas := []
+	var cantidades := {}
 	for archivo: String in _archivos():
 		var s := _leer(archivo)
 		if s.is_empty():
-			filas.append({archivo=archivo,valido=false,texto="No disponible · "+archivo.left(16)+" · "+error})
+			filas.append({archivo=archivo,valido=false,fecha=0,texto="No disponible · "+archivo.left(16)+" · "+error})
 			continue
-		var clase := "Auto" if archivo.contains("_auto_") else "Manual"
-		if clase=="Manual":
-			if manual.has(s.id):
-				clase = "Respaldo"
-			manual[s.id] = true
 		var edificios := 0
 		for o in s.objetos:
 			if o is Dictionary and Mundo.Ciudad.MODELOS.has(o.get("tipo")):
 				edificios += 1
-		var fecha := Time.get_datetime_string_from_unix_time(s.fecha/1000,true)
-		var texto := "%s · %s · %s UTC · %s · %d edificios · #%d"%[s.nombre,clase,fecha,s.juego,edificios,s.mundo.semilla]
-		filas.append({archivo=archivo,valido=true,texto=texto,id=s.id,clase=clase})
+		var etiqueta := ""
+		var ruta := raiz+archivo+".nombre"
+		if FileAccess.file_exists(ruta):
+			var f := FileAccess.open(ruta,FileAccess.READ)
+			if f and f.get_length()<=256:
+				etiqueta = f.get_line().strip_edges().left(64)
+		marcas.append(s.fecha)
+		cantidades[s.id] = cantidades.get(s.id,0)+1
+		filas.append({archivo=archivo,valido=true,id=s.id,nombre=s.nombre,etiqueta=etiqueta,fecha=s.fecha,
+			edificios=edificios,semilla=s.mundo.semilla,version=s.juego,auto=archivo.contains("_auto_")})
+	filas.sort_custom(func(a: Dictionary,b: Dictionary) -> bool:
+		if a.valido!=b.valido:
+			return a.valido
+		return a.fecha>b.fecha if a.fecha!=b.fecha else a.archivo>b.archivo
+	)
+	var horas := Fechas.convertir(marcas) if con_hora else {}
+	var manual := {}
+	for i in filas.size():
+		var fila: Dictionary = filas[i]
+		if not fila.valido:
+			continue
+		fila.ultima = i==0
+		fila.copias = cantidades[fila.id]
+		fila.clase = "Auto" if fila.auto else ("Respaldo" if manual.has(fila.id) else "Manual")
+		if not fila.auto:
+			manual[fila.id] = true
+		fila.hora = horas.get(fila.fecha,"")
+		fila.texto = "%s · %s · %s"%[fila.nombre,fila.clase,fila.hora]
 	error = ""
 	return filas
 
+static func agrupar(filas: Array,grupo := "") -> Array:
+	var visibles := []
+	var vistos := {}
+	for f: Dictionary in filas:
+		if grupo:
+			if f.valido and f.id==grupo:
+				visibles.append(f)
+		elif not f.valido or not vistos.has(f.id):
+			visibles.append(f)
+			if f.valido:
+				vistos[f.id] = true
+	return visibles
+
 func ultima() -> Dictionary:
-	for archivo: String in _archivos():
-		var candidato := cargar(archivo)
-		if not candidato.is_empty():
-			return candidato
+	for fila: Dictionary in listar(false):
+		if fila.valido:
+			var candidato := cargar(fila.archivo)
+			if not candidato.is_empty():
+				return candidato
 	error = "No hay partidas válidas disponibles"
 	return {}
+
+func _vigente(fila: Dictionary) -> bool:
+	var datos := _leer(fila.archivo)
+	if datos.is_empty() or datos.id!=fila.id or datos.fecha!=fila.fecha:
+		error = "La copia cambió. Abre el listado de nuevo."
+		return false
+	return true
+
+# La etiqueta de una generación es local. No reescribe el mundo ni su fecha.
+func renombrar(fila: Dictionary,etiqueta: String) -> bool:
+	if not _vigente(fila):
+		return false
+	etiqueta = etiqueta.strip_edges()
+	error = "Usa entre 1 y 64 caracteres para el nombre."
+	if etiqueta.is_empty() or etiqueta.length()>64 or etiqueta.contains("\n") or etiqueta.contains("\r"):
+		return false
+	error = "No se pudo escribir el nombre de la copia."
+	var ruta := ProjectSettings.globalize_path(raiz+fila.archivo+".nombre")
+	var f := FileAccess.open(ruta+".tmp",FileAccess.WRITE)
+	if not f:
+		return false
+	f.store_string(etiqueta)
+	f.flush()
+	var ok := f.get_error()==OK
+	f.close()
+	if not ok or DirAccess.rename_absolute(ruta+".tmp",ruta)!=OK:
+		return false
+	error = ""
+	return true
+
+# Solo se retiran las generaciones visibles en la confirmación y sus adjuntos.
+# Ante un fallo se intenta restaurar el grupo. Nunca se borra definitivamente.
+func retirar(seleccion: Array) -> bool:
+	if seleccion.is_empty():
+		return false
+	for fila: Dictionary in seleccion:
+		if not fila.valido or fila.id!=seleccion[0].id or not _vigente(fila):
+			return false
+	var dir := ProjectSettings.globalize_path(raiz)
+	var papelera := dir.path_join("papelera").path_join(identificador())
+	error = "No se pudo crear la papelera local."
+	if DirAccess.make_dir_recursive_absolute(papelera)!=OK:
+		return false
+	var movidos := []
+	for fila: Dictionary in seleccion:
+		for ext: String in ["",".png",".nombre"]:
+			var archivo: String = fila.archivo+ext
+			if ext and not FileAccess.file_exists(dir.path_join(archivo)):
+				continue
+			if DirAccess.rename_absolute(dir.path_join(archivo),papelera.path_join(archivo))!=OK:
+				error = "No se pudo retirar la selección."
+				for n: String in movidos:
+					if DirAccess.rename_absolute(papelera.path_join(n),dir.path_join(n))!=OK:
+						error = "Retirada parcial. Revisa "+papelera
+				return false
+			movidos.append(archivo)
+	if ultimo in movidos:
+		ultimo = ""
+	error = ""
+	return true

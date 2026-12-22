@@ -1,5 +1,11 @@
 # Continuidad
 
+## Sprint 02B.1 · Circulación y ampliación vial
+
+Base `baf63c7`. Ejecutar `.\tools\Sprint-02B1.ps1 Barrio` para explorar el circuito dirigido y `.\tools\Sprint-02B1.ps1 Validar` para la regresión. Se mantuvieron la escena rural de inicio y los modelos propios. Las partidas 02B se leen con sus anchos originales. El menú permite explorar versiones y crear mundos independientes.
+
+Se reprodujeron dos atascos persistentes y se comprobaron la recuperación durante 60 minutos simulados por caso y la continuidad en otro proceso. Pendientes de exploración manual quedan redes saturadas con múltiples accesos muy cercanos, todas las variantes de empalmes oblicuos, escalado de Windows y sesiones largas de renderizado. La elección de pista ocurre en los conectores. No se simulan adelantamientos.
+
 ## Sprint 02B · Red vial dinámica y partidas
 
 Rama `sprint/02b-dynamic-road-network` sobre `fix/bloquear-demolicion-via-ocupada` (ee0a190). Entrada rural conservada. Probar con `.\tools\Sprint-02B.ps1 Barrio` y validar con `.\tools\Sprint-02B.ps1 Validar`. El escenario tiene dos accesos, un circuito, un enlace de 7,2 m y obras simultáneas.

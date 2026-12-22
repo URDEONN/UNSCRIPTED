@@ -13,7 +13,7 @@ func _initialize() -> void:
 	if args.size()!=2 or args[1].length()!=32 or not args[1].is_valid_hex_number():
 		quit(2)
 		return
-	raiz = "user://pruebas_02b/"+args[1]+"/"
+	raiz = "res://.local/pruebas_02b/"+args[1]+"/"
 	probar.call_deferred(args[0])
 
 func exigir(ok: bool,etiqueta: String) -> void:
@@ -32,6 +32,8 @@ func firma() -> Array:
 func probar(fase: String) -> void:
 	j = load("res://scenes/main/rural.tscn").instantiate()
 	j.menu.almacen.raiz = raiz
+	j.menu.preferencias = raiz+"opciones.cfg"
+	j.lab.archivo = raiz+"comparaciones.cfg"
 	root.add_child(j)
 	current_scene = j
 	j.controlado = true
@@ -141,7 +143,7 @@ func recuperacion(original: String) -> void:
 	exigir(not menu.cargar("../fuera.uns") and firma()==intacta,"rechazo de ruta")
 	s.formato = 99
 	exigir(not a.guardar(s) and firma()==intacta,"versión incompatible")
-	s.formato = 1
+	s.formato = a.mundo.VERSION
 	var camara: Vector3 = s.camara.foco
 	s.camara.foco = Vector3.INF
 	exigir(not a.mundo.cabecera(s),"rechazar foco no finito")

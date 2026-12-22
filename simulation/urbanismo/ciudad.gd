@@ -1,5 +1,5 @@
 extends RefCounted
-## XZ en metros. El historial guarda solo altas y bajas. Las aristas se derivan de las vías.
+## XZ en metros. El historial guarda altas, bajas y conversiones por trazado. Las aristas se derivan de las vías.
 signal cambio(objeto: Dictionary, alta: bool)
 signal etapa(obra: Dictionary)
 
@@ -24,7 +24,12 @@ var vias := {}
 var nodos := {}
 var red := preload("res://simulation/urbanismo/red.gd").new()
 var ocupacion: Callable
-const PERFILES := {"Calle":[9.8,30,2.0],"Ruta":[6.8,64,2.6],"Tierra":[6.8,22,1.25]}
+var puede_convertir: Callable
+# Anchura total, velocidad de diseño y muestreo longitudinal de nivelación.
+const PERFILES := {"Calle":[9.8,30,2.0],"Ruta":[11.4,64,2.6],"Tierra":[6.8,22,1.25]}
+const ACERA := 1.5
+const BERMA := 2.0
+const OCUPADA := "No se puede invertir el sentido mientras haya vehículos circulando por esta vía."
 var historial: Array = []
 var futuros: Array = []
 var siguiente := 1
@@ -42,19 +47,49 @@ func _init(m: Mapa) -> void:
 		var p := m.eje(i)
 		linea.add_point(Vector2(p.x,p.z))
 	linea.add_point(linea.get_point_position(0))
-	vias[0] = dict_via(linea,"Ruta",0)
+	vias[0] = dict_via(linea,"Ruta",0,"clasica")
 	_dividir(vias[0])
 	red.reconstruir(vias,mapa)
 
-func dict_via(c: Curve2D, tipo: String, id: int) -> Dictionary:
+## La ruta rural y las rutas de 02B conservan su huella. El signo se refiere
+## al orden de los puntos. Los desplazamientos son positivos hacia la derecha
+## de cada conductor, también cuando se invierte el trazado.
+static func perfil_vial(tipo: String,perfil := "doble",inversa := false) -> Dictionary:
+	if not PERFILES.has(tipo) or perfil not in ["doble","par","unica","clasica"]:
+		return {}
+	if (perfil=="clasica" and tipo!="Ruta") or (perfil=="unica" and tipo=="Ruta"):
+		return {}
+	var unico := perfil in ["unica","par"]
+	if not unico and inversa:
+		return {}
+	var signo := -1 if inversa else 1
+	var fraccion := .5 if perfil=="unica" else 1.
+	var ancho: float = PERFILES["Tierra" if perfil=="clasica" else tipo][0]*fraccion
+	var vereda := ACERA*fraccion if tipo=="Calle" else 0.
+	var berma := BERMA if tipo=="Ruta" and perfil!="clasica" else 0.
+	var calzada := ancho-2.*(vereda+berma)
+	var centro := calzada*.25
+	# Conservar el eje exacto de las rutas guardadas antes de esta versión.
+	if perfil=="clasica" or (perfil=="doble" and tipo!="Ruta"):
+		centro = 1.63
+	var direcciones := [signo] if perfil=="unica" else ([signo,signo] if unico else [-1,1])
+	var laterales := [0.] if perfil=="unica" else [centro,-centro if unico else centro]
+	return {tipo=tipo,perfil=perfil,inversa=inversa,ancho=ancho,calzada=calzada,
+		vereda=vereda,berma=berma,kmh=PERFILES[tipo][1],carriles=direcciones.size(),
+		sentidos=direcciones,laterales=laterales,camiones=tipo=="Ruta"}
+
+func dict_via(c: Curve2D,tipo: String,id: int,perfil := "doble",inversa := false) -> Dictionary:
 	var puntos := c.get_baked_points()
 	var caja := Rect2(puntos[0],Vector2.ZERO)
 	for p in puntos:
 		caja = caja.expand(p)
-	return {id=id,tipo=tipo,clase="via",curva=c,largo=c.get_baked_length(),caja=caja.grow(7),
-		ancho=PERFILES[tipo][0],carriles=2,kmh=PERFILES[tipo][1],control=Vector2.INF,
-		media=0.,nivelacion=0.,conexiones=0,
-		cortes={},pendiente=0.0,error="",revision=revision,tramos=[],sentidos=[-1,1],estado="Abierta"}
+	var v := perfil_vial(tipo,perfil,inversa)
+	if v.is_empty():
+		return {error="Perfil incompatible con la superficie o el sentido"}
+	v.merge({id=id,clase="via",curva=c,largo=c.get_baked_length(),caja=caja.grow(maxf(7.,v.ancho*.5+2.)),
+		control=Vector2.INF,media=0.,nivelacion=0.,conexiones=0,cortes={},pendiente=0.,
+		error="",aviso="",revision=revision,tramos=[],estado="Abierta"})
+	return v
 
 func cerca(p: Vector2) -> Dictionary:
 	var mejor := {d=INF,id=-1}
@@ -72,7 +107,7 @@ func cerca(p: Vector2) -> Dictionary:
 func altura(p: Vector2) -> float:
 	return mapa.altura(p.x,p.y)
 
-func trazar(a: Vector2,b: Vector2,tipo := "Calle",control := Vector2.INF,recuperando := false) -> Dictionary:
+func trazar(a: Vector2,b: Vector2,tipo := "Calle",control := Vector2.INF,recuperando := false,perfil := "doble",inversa := false) -> Dictionary:
 	if not PERFILES.has(tipo) or not a.is_finite() or not b.is_finite() or (control!=Vector2.INF and not control.is_finite()):
 		return {error="Geometría inválida"}
 	var c := Curve2D.new()
@@ -82,7 +117,9 @@ func trazar(a: Vector2,b: Vector2,tipo := "Calle",control := Vector2.INF,recuper
 	if control!=Vector2.INF:
 		c.set_point_out(0,(control-a)*2/3)
 		c.set_point_in(1,(control-b)*2/3)
-	var v := dict_via(c,tipo,siguiente)
+	var v := dict_via(c,tipo,siguiente,perfil,inversa)
+	if v.error:
+		return v
 	v.control = control
 	var largo := a.distance_to(b)
 	for extremo: Vector2 in [a,b]:
@@ -115,7 +152,7 @@ func trazar(a: Vector2,b: Vector2,tipo := "Calle",control := Vector2.INF,recuper
 				v.error = "Parcela o edificio ocupado"
 		if i>=3 and i<=v.largo-3:
 			var ref := cerca(p)
-			if ref.d<4. and absf(ref.t.dot((p-q).normalized()))>.86 and not (ref.id>0 and (ref.s<.05 or ref.s>vias[ref.id].largo-.05) and ref.d>2.8):
+			if ref.d<minf(4.,(vias[ref.id].ancho+v.ancho)*.5-.01) and absf(ref.t.dot((p-q).normalized()))>.86 and not (ref.id>0 and (ref.s<.05 or ref.s>vias[ref.id].largo-.05) and ref.d>2.8):
 				v.error = "Calzada superpuesta"
 		if i>=3 and i<v.largo-3:
 			var u := p-c.sample_baked(i-3)
@@ -124,7 +161,7 @@ func trazar(a: Vector2,b: Vector2,tipo := "Calle",control := Vector2.INF,recuper
 				v.error = "Curva demasiado cerrada"
 	for extremo: Vector2 in [a,b]:
 		var r := cerca(extremo)
-		if not recuperando and r.d>.35 and r.d<5:
+		if not recuperando and r.d>.35 and r.d<minf(5.,(vias[r.id].ancho+v.ancho)*.5-.01):
 			v.error = "Une el extremo al eje de la vía"
 	if not v.error and not recuperando:
 		v.error = _validar_cortes(v)
@@ -175,7 +212,7 @@ func proponer(tipo: String,p: Vector2,giro: float,ajuste := true,tam := Vector2(
 			n = -n
 		giro += objetos[dueno].giro if dueno else (-n).angle()-PI/2
 		if not dueno:
-			p = ref.p+n*(tam.y*.5+(5.6 if parcela else 9.5))
+			p = ref.p+n*(tam.y*.5+(maxf(5.6,vias[ref.id].ancho*.5+.7) if parcela else 9.5))
 	var o := {id=siguiente,clase="solar" if parcela else "obra",tipo=tipo,p=p,giro=giro,tam=tam,
 		revision=revision,solar=dueno,via=ref.id,frente=ref.p,acceso=p+Vector2(0,tam.y*.5).rotated(giro),
 		pol=PackedVector2Array(),error="",minimo=INF,maximo=-INF,tiempo=0.0,etapa=1,edificio=0}
@@ -250,8 +287,100 @@ func separado(a: Dictionary,b: Dictionary,e: Vector2) -> bool:
 		radio += e.rotated(-o.giro).abs().dot(o.tam)*.5
 	return absf(e.dot(a.p-b.p))>radio
 
+## La propuesta comparte el eje, pero no las colecciones de cortes e intervalos
+## modificables. Ni la previsualización ni el rechazo tocan el estado en juego.
+func convertir(id: int,tipo: String,perfil: String,inversa := false) -> Dictionary:
+	if id<=0 or not vias.has(id):
+		return {error="Selecciona una vía construida"}
+	var base: Dictionary = vias[id]
+	var nueva := dict_via(base.curva,tipo,id,perfil,inversa)
+	if nueva.error:
+		return nueva
+	for dato: String in ["control","media","nivelacion","conexiones","pendiente"]:
+		nueva[dato] = base[dato]
+	nueva.cortes = base.cortes.duplicate()
+	nueva.tramos = base.tramos.duplicate()
+	nueva.conversion = true
+	if tipo==base.tipo and perfil==base.perfil and inversa==base.inversa:
+		nueva.error = "Esta vía ya tiene ese perfil"
+	elif ocupacion.is_valid() and ocupacion.call(id):
+		nueva.error = OCUPADA
+	elif nueva.ancho>base.ancho:
+		nueva.error = _validar_ampliacion(nueva)
+	if not nueva.error:
+		nueva.error = _validar_red(nueva)
+	return nueva
+
+func _validar_ampliacion(v: Dictionary) -> String:
+	if v.pendiente>max_pendiente:
+		return "La pendiente no permite ampliar la vía"
+	var c: Curve2D = v.curva
+	for o: Dictionary in objetos.values():
+		if o.id==v.id:
+			continue
+		if o.clase!="via":
+			if not v.caja.grow(o.tam.length()).has_point(o.p):
+				continue
+			for i in ceili(v.largo*2)+1:
+				if distancia(o,c.sample_baked(i*.5))<v.ancho*.5+.25:
+					return "La ampliación invade %s #%d"%["la parcela" if o.clase=="solar" else "el edificio",o.id]
+		elif o.caja.intersects(v.caja) and _paralelas_solapadas(v,o):
+			return "La ampliación invade la vía #%d"%o.id
+	return ""
+
+func _paralelas_solapadas(v: Dictionary,o: Dictionary) -> bool:
+	var c: Curve2D = v.curva
+	var otra: Curve2D = o.curva
+	var espacio: float = (v.ancho+o.ancho)*.5
+	for i in ceili(v.largo)+1:
+		var p := c.sample_baked(i)
+		var s := otra.get_closest_offset(p)
+		var q := otra.sample_baked(s)
+		if p.distance_to(q)>=espacio-.01 or s<.05 or s>o.largo-.05:
+			continue
+		var tangente := (c.sample_baked(i+.5)-c.sample_baked(i-.5)).normalized()
+		var direccion := (otra.sample_baked(s+.5)-otra.sample_baked(s-.5)).normalized()
+		if absf(tangente.dot(direccion))<.9:
+			continue
+		var cruce := false
+		for n: Vector2i in v.cortes:
+			if o.cortes.has(n) and absf(v.cortes[n]-i)<espacio:
+				cruce = true
+				break
+		if not cruce:
+			return true
+	return false
+
+func _validar_red(v: Dictionary) -> String:
+	var temporal := vias.duplicate()
+	temporal[v.id] = v
+	var futura := red.duplicar_base()
+	futura.reconstruir(temporal,mapa)
+	if not futura.errores.is_empty():
+		return futura.errores.front()
+	if puede_convertir.is_valid() and not puede_convertir.call(futura):
+		return "Un vehículo perdería su salida. Cierra el acceso y espera a que salga."
+	v.aviso = futura.avisos.get(v.id,"")
+	for o: Dictionary in objetos.values():
+		if o.clase=="obra" and futura.avisos.has(o.via) and not red.avisos.has(o.via):
+			v.aviso = "El edificio #%d perderá acceso de retorno."%o.id
+			break
+	return ""
+
 func confirmar(o: Dictionary) -> bool:
-	if o.is_empty() or o.error!="" or o.id!=siguiente or o.revision!=revision:
+	if o.is_empty() or o.error!="" or o.revision!=revision:
+		return false
+	if o.get("conversion",false):
+		# La flota puede haberse movido desde la propuesta.
+		if ocupacion.is_valid() and ocupacion.call(o.id):
+			o.error = OCUPADA
+			return false
+		o.error = _validar_red(o)
+		if o.error:
+			return false
+		_registrar(o,true,vias[o.id])
+		return true
+	if o.id!=siguiente:
 		return false
 	siguiente += 1
 	_registrar(o,true)
@@ -263,23 +392,47 @@ func demoler(id: int) -> void:
 	if objetos.has(id) and not objetos[id].get("edificio",0):
 		_registrar(objetos[id],false)
 
-func _registrar(o: Dictionary,alta: bool) -> void:
+func _registrar(o: Dictionary,alta: bool,anterior := {}) -> void:
 	futuros.clear()
-	historial.append([o,alta])
+	historial.append([o,alta] if anterior.is_empty() else [o,alta,anterior])
 	if historial.size()>30:
 		historial.pop_front()
-	_aplicar(o,alta)
+	if anterior.is_empty():
+		_aplicar(o,alta)
+	else:
+		_reemplazar(o)
+
+func _reemplazar(v: Dictionary) -> void:
+	var anterior: Dictionary = vias[v.id]
+	revision += 1
+	vias[v.id] = v
+	objetos[v.id] = v
+	red.reconstruir(vias,mapa)
+	# Las contribuciones de terreno requieren retirar la capa anterior. Los
+	# observadores reciben en ambas notificaciones una red ya consistente.
+	cambio.emit(anterior,false)
+	cambio.emit(v,true)
+	for o: Dictionary in objetos.values():
+		if o.clase=="obra" and o.via==v.id:
+			acceso_modificado.emit(o)
 
 func revertir(rehacer := false) -> void:
 	var origen := futuros if rehacer else historial
 	var destino := historial if rehacer else futuros
 	if not origen.is_empty():
 		var paso: Array = origen.back()
-		if bool(paso[1])!=rehacer and ocupacion.is_valid() and ocupacion.call(paso[0].id):
+		var conversion := paso.size()==3
+		if (conversion or bool(paso[1])!=rehacer) and ocupacion.is_valid() and ocupacion.call(paso[0].id):
+			return
+		var objeto: Dictionary = paso[2] if conversion and not rehacer else paso[0]
+		if conversion and not _validar_red(objeto).is_empty():
 			return
 		origen.pop_back()
 		destino.append(paso)
-		_aplicar(paso[0],paso[1] if rehacer else not paso[1])
+		if conversion:
+			_reemplazar(objeto)
+		else:
+			_aplicar(objeto,paso[1] if rehacer else not paso[1])
 
 func _aplicar(o: Dictionary,alta: bool) -> void:
 	revision += 1
