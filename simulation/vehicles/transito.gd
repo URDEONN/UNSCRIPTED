@@ -116,6 +116,8 @@ func _paso() -> void:
 		if desvio and desvio.urbanos.has(v.id):
 			continue
 		v.velocidad = clampf(v.velocidad+v.aceleracion*PASO,0,maxf(0,v.separacion-1.6)/PASO)
+		if desvio and not desvio.reservas.is_empty():
+			v.velocidad = minf(v.velocidad,desvio.margen_rural(v)/PASO)
 		v.avance = PASO*v.velocidad
 		v.recorrido += v.avance
 		v.s = fposmod(v.s+v.sentido*v.avance,mapa.longitud)

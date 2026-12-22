@@ -72,7 +72,7 @@ func cerca(p: Vector2) -> Dictionary:
 func altura(p: Vector2) -> float:
 	return mapa.altura(p.x,p.y)
 
-func trazar(a: Vector2,b: Vector2,tipo := "Calle",control := Vector2.INF) -> Dictionary:
+func trazar(a: Vector2,b: Vector2,tipo := "Calle",control := Vector2.INF,recuperando := false) -> Dictionary:
 	if not PERFILES.has(tipo) or not a.is_finite() or not b.is_finite() or (control!=Vector2.INF and not control.is_finite()):
 		return {error="Geometría inválida"}
 	var c := Curve2D.new()
@@ -90,7 +90,7 @@ func trazar(a: Vector2,b: Vector2,tipo := "Calle",control := Vector2.INF) -> Dic
 			v.conexiones += 1
 	if largo<.05:
 		v.error = "Los extremos coinciden"
-	elif largo<6. or (largo<9. and (v.conexiones!=2 or control.is_finite())):
+	elif largo<6. or (largo<9. and ((not recuperando and v.conexiones!=2) or control.is_finite())):
 		v.error = "Entre 6 y 9 m une dos ejes con una recta" if largo>=6. else "Sin espacio para el giro (mínimo 6 m)"
 	elif control.is_finite() and (a-control).angle_to(b-control) ** 2 < .7:
 		v.error = "Separa el control de los extremos de la curva"
@@ -108,7 +108,7 @@ func trazar(a: Vector2,b: Vector2,tipo := "Calle",control := Vector2.INF) -> Dic
 		var q := c.sample_baked(i-5)
 		v.nivelacion = maxf(v.nivelacion,absf(altura(p)-.5*(altura(c.sample_baked(i-4))+altura(c.sample_baked(i+4)))))
 		v.pendiente = maxf(v.pendiente,absf(altura(q)-altura(p))/5)
-		if v.pendiente>max_pendiente:
+		if not recuperando and v.pendiente>max_pendiente:
 			v.error = "Pendiente excesiva · requiere otra estructura"
 		for o: Dictionary in vecinos:
 			if distancia(o,p)<v.ancho*.5+.25:
@@ -124,9 +124,31 @@ func trazar(a: Vector2,b: Vector2,tipo := "Calle",control := Vector2.INF) -> Dic
 				v.error = "Curva demasiado cerrada"
 	for extremo: Vector2 in [a,b]:
 		var r := cerca(extremo)
-		if r.d>.35 and r.d<5:
+		if not recuperando and r.d>.35 and r.d<5:
 			v.error = "Une el extremo al eje de la vía"
+	if not v.error and not recuperando:
+		v.error = _validar_cortes(v)
 	return v
+
+func _validar_cortes(v: Dictionary) -> String:
+	var estaciones := [0.,v.largo]
+	for otra: Dictionary in vias.values():
+		if not v.caja.intersects(otra.caja):
+			continue
+		for punto: Vector2 in _encuentros(v,otra):
+			var s: float = v.curva.get_closest_offset(punto)
+			var d: float = otra.curva.get_closest_offset(punto)
+			for existente: float in estaciones:
+				if absf(s-existente)>.6 and absf(s-existente)<3.:
+					return "Cruces demasiado próximos · deja 3 m entre ejes"
+			estaciones.append(s)
+			var previos: Array = otra.cortes.values()
+			if otra.id:
+				previos.append_array([0.,otra.largo])
+			for existente: float in previos:
+				if absf(d-existente)>.6 and absf(d-existente)<3.:
+					return "Ajusta al cruce existente o sepárate 3 m"
+	return ""
 
 func distancia(o: Dictionary,p: Vector2) -> float:
 	var d: Vector2 = (p-o.p).rotated(-o.giro).abs()-o.tam*.5
@@ -328,7 +350,22 @@ func _dividir(v: Dictionary) -> void:
 			cotas=Vector2(altura(inicio),altura(fin))})
 
 func _conectar(a: Dictionary,b: Dictionary) -> void:
-	# Cada corte divide el recorrido en intervalos sin perder la identidad de la vía.
+	for q: Vector2 in _encuentros(a,b):
+		var k := Vector2i(q.round())
+		for curva: Curve2D in [a.curva,b.curva]:
+			for extremo: Vector2 in [curva.sample_baked(0),curva.sample_baked(curva.get_baked_length())]:
+				if extremo.distance_to(q)<.6:
+					k = Vector2i(extremo.round())
+		if not nodos.has(k):
+			nodos[k] = {}
+		for v: Dictionary in [a,b]:
+			var d: float = v.curva.get_closest_offset(q)
+			var corte: float = 0 if d<.6 else (v.largo if d>v.largo-.6 else d)
+			nodos[k][v.id] = corte
+			v.cortes[k] = corte
+
+func _encuentros(a: Dictionary,b: Dictionary) -> PackedVector2Array:
+	var puntos := PackedVector2Array()
 	var ca: Curve2D = a.curva
 	var cb: Curve2D = b.curva
 	var antes := INF
@@ -344,18 +381,8 @@ func _conectar(a: Dictionary,b: Dictionary) -> void:
 		# Refinar también el punto de cruce de dos curvas entre muestras.
 		for j in 5:
 			q = cb.get_closest_point(ca.get_closest_point(q))
-		var k := Vector2i(q.round())
-		for curva: Curve2D in [ca,cb]:
-			for extremo: Vector2 in [curva.sample_baked(0),curva.sample_baked(curva.get_baked_length())]:
-				if extremo.distance_to(q)<.6:
-					k = Vector2i(extremo.round())
-		if not nodos.has(k):
-			nodos[k] = {}
-		for v: Dictionary in [a,b]:
-			var d: float = v.curva.get_closest_offset(q)
-			var corte: float = 0 if d<.6 else (v.largo if d>v.largo-.6 else d)
-			nodos[k][v.id] = corte
-			v.cortes[k] = corte
+		puntos.append(q)
+	return puntos
 
 func avanzar(dt: float) -> void:
 	reloj += dt

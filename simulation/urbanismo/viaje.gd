@@ -25,6 +25,9 @@ func _init(id: int,secuencia: Array,red: RefCounted,mapa: RefCounted,longitud: f
 	largo = longitud
 	batalla = ejes
 	revision = red.revision
+	if ids.is_empty():
+		detenido = true
+		return
 	destino = red.carriles[ids[-1]].inicio
 	ruta.bake_interval = .25
 	for i in ids.size()-1:
@@ -55,6 +58,21 @@ func actualizar() -> void:
 		indice += 1
 	punto = ruta.sample_baked(distancia)
 	direccion = (ruta.sample_baked(distancia+batalla*.5)-ruta.sample_baked(distancia-batalla*.5)).normalized()
+
+func inmovilizar(pos: Vector2,dir: Vector2,carril: Dictionary) -> void:
+	detenido = true
+	reservado = false
+	retenido = false
+	ids = []
+	punto = pos
+	direccion = dir
+	indice = 0
+	tramos = [{id=carril.id,via=carril.via}]
+	destino = carril.fin
+	ruta.clear_points()
+	ruta.add_point(punto-dir*batalla*.5)
+	ruta.add_point(punto+dir*batalla*.5)
+	distancia = batalla*.5
 
 func pose(mapa: RefCounted) -> Transform3D:
 	var a := ruta.sample_baked(distancia-batalla*.5)

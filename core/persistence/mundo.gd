@@ -35,7 +35,10 @@ func capturar(j: Node,id: String,nombre: String,creado: int) -> Dictionary:
 		var v := extraer(u,MOVIL)
 		if d.urbanos.has(u.id):
 			var viaje: RefCounted = d.urbanos[u.id]
-			v.urbano = extraer(viaje,["ids","distancia","espera","reservado","retenido","cedentes"])
+			if viaje.detenido:
+				v.aislado = {p=viaje.punto,dir=viaje.direccion,carril=viaje.tramos[0].id}
+			else:
+				v.urbano = extraer(viaje,["ids","distancia","espera","reservado","retenido","cedentes"])
 		s.vehiculos.append(v)
 	return s.duplicate(true)
 
@@ -46,14 +49,14 @@ func entero(n: Variant,a: int,b: int) -> bool:
 	return n is int and n>=a and n<=b
 
 func punto(p: Variant) -> bool:
-	return p is Vector2 and p.is_finite() and p.abs().max_axis_index()>=0 and absf(p.x)<=512 and absf(p.y)<=512
+	return p is Vector2 and p.is_finite() and absf(p.x)<=512 and absf(p.y)<=512
 
 func cabecera(s: Dictionary) -> bool:
 	error = "Formato o generador incompatible"
 	if s.get("formato")!=VERSION or s.get("generador")!=GENERADOR or s.get("dimension")!=512 or s.get("juego")!="0.2B":
 		return false
 	error = "Metadatos incompletos"
-	if not (s.get("id") is String and s.id.length()==32 and s.id.is_valid_hex_number() and s.get("nombre") is String and s.nombre.length() in range(1,65)):
+	if not (s.get("id") is String and s.id.length()==32 and s.id.is_valid_hex_number() and s.get("nombre") is String and s.nombre.length()>=1 and s.nombre.length()<=64):
 		return false
 	if not (s.get("creado") is int and s.get("fecha") is int and s.get("pausa") is bool and s.get("objetos") is Array and s.objetos.size()<=8192 and s.get("vehiculos") is Array):
 		return false
@@ -92,10 +95,7 @@ func preparar(s: Dictionary) -> Dictionary:
 			if not (punto(o.get("a")) and punto(o.get("b")) and o.has("control") and (o.control==null or punto(o.control)) and numero(o.get("pendiente"),0,1) and numero(o.get("media"),0,1)):
 				return {}
 			c.siguiente = o.id
-			var via := c.trazar(o.a,o.b,o.tipo,Vector2.INF if o.control==null else o.control)
-			# El relieve de la propuesta original pudo incluir vías ya demolidas.
-			if via.error.begins_with("Pendiente excesiva"):
-				via.error = ""
+			var via := c.trazar(o.a,o.b,o.tipo,Vector2.INF if o.control==null else o.control,true)
 			if not c.confirmar(via):
 				error += " · "+via.error
 				return {}
@@ -182,6 +182,15 @@ func _trafico(s: Dictionary,t: Transito,c: Ciudad) -> bool:
 			return false
 		for k: String in MOVIL:
 			u[k] = o[k]
+		if o.has("aislado"):
+			var a: Variant = o.aislado
+			if not (a is Dictionary and punto(a.get("p")) and punto(a.get("dir")) and is_equal_approx(a.dir.length(),1.) and a.get("carril") is String and c.red.carriles.has(a.carril)):
+				return false
+			if c.cerca(a.p).d>4 or o.has("urbano") or u.velocidad!=0:
+				return false
+			var detenido := d.nuevo(i,[])
+			detenido.inmovilizar(a.p,a.dir,c.red.carriles[a.carril])
+			d.urbanos[i] = detenido
 		if not o.has("urbano"):
 			continue
 		var r: Variant = o.urbano

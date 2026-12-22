@@ -12,7 +12,9 @@ var coste_us := 0
 func reconstruir(vias: Dictionary,mapa: RefCounted) -> void:
 	var inicio := Time.get_ticks_usec()
 	revision += 1
-	for tabla: Dictionary in [carriles,cruces,conectores,accesos,alcanzables]:
+	var anterior := carriles
+	carriles = {}
+	for tabla: Dictionary in [cruces,conectores,accesos,alcanzables]:
 		tabla.clear()
 	errores.clear()
 	for via: Dictionary in vias.values():
@@ -24,7 +26,9 @@ func reconstruir(vias: Dictionary,mapa: RefCounted) -> void:
 				var id := clave(tramo.id,sentido)
 				var a: Vector2i = tramo.inicio if sentido==1 else tramo.fin
 				var b: Vector2i = tramo.fin if sentido==1 else tramo.inicio
-				var linea := _carril(via,tramo,sentido,mapa)
+				var previo: Dictionary = anterior.get(id,{})
+				var reutilizar: bool = not previo.is_empty() and previo.desde==tramo.desde and previo.hasta==tramo.hasta
+				var linea: Curve2D = previo.eje if reutilizar else _carril(via,tramo,sentido,mapa)
 				if carriles.has(id) or linea.get_baked_length()<.01:
 					errores.append("Carril duplicado o vacío "+id)
 					continue
@@ -125,13 +129,11 @@ func caminos(origen: String,tipo: int,signo: int) -> Array:
 				id = k
 		pendientes.erase(id)
 		var a: Dictionary = carriles[id]
-		if id!=origen and (a.via==0 or a.salidas==[a.inverso]):
+		if id!=origen and a.salidas==[a.inverso]:
 			var camino := [id]
 			while camino.front()!=origen:
 				camino.push_front(padre[camino.front()])
-			if a.via==0:
-				rutas.append(camino)
-			elif tipo!=5 and carriles[origen].via==0:
+			if tipo!=5 and carriles[origen].via==0:
 				for i in range(camino.size()-1,0,-1):
 					camino.append(carriles[camino[i]].inverso)
 				camino.append(rural(carriles[origen].fin,false,signo))
@@ -144,9 +146,13 @@ func caminos(origen: String,tipo: int,signo: int) -> Array:
 			var giro: Dictionary = conectores[id+">"+siguiente]
 			if tipo==5 and giro.giro>1.15:
 				continue
-			var total: float = coste[id]+b.largo/b.vel+giro.giro*1.6
 			if b.via==0:
-				total = coste[id]+giro.giro
+				var circuito := [id,siguiente]
+				while circuito.front()!=origen:
+					circuito.push_front(padre[circuito.front()])
+				rutas.append(circuito)
+				continue
+			var total: float = coste[id]+b.largo/b.vel+giro.giro*1.6
 			if total<coste.get(siguiente,INF):
 				padre[siguiente] = id
 				coste[siguiente] = total

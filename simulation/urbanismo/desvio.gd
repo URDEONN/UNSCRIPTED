@@ -7,6 +7,10 @@ var urbanos := {}
 var planes := {}
 var cierres := {}
 var conflictos := {}
+var reservas := {}
+const DETENCION := 13.
+# El vehículo detenido en la línea deja libre el cruce para la siguiente salida.
+const RADIO_LIBRE := DETENCION-.05
 var flota: Array
 var largos: Array
 var batallas: Array
@@ -89,7 +93,17 @@ func _recalcular(v: Viaje) -> void:
 	if elegido:
 		urbanos[v.coche] = elegido
 	else:
-		v.detenido = true
+		# Por ejemplo, se ha demolido el único acceso de una isla.
+		var cercano := INF
+		var carril := {}
+		for c: Dictionary in red.carriles.values():
+			var distancia := v.punto.distance_to(c.eje.get_closest_point(v.punto))
+			if distancia<cercano:
+				cercano = distancia
+				carril = c
+		v.inmovilizar(v.punto,v.direccion,carril)
+		unidad.velocidad = 0.
+		unidad.estado = "sin ruta"
 		sin_ruta += 1
 
 func ocupada(id: int) -> bool:
@@ -116,7 +130,7 @@ func _ingresar(n: Vector2i,s: float) -> bool:
 		if urbanos.has(v.id):
 			continue
 		var d := fposmod((s-v.s)*v.sentido,l)
-		if d<4.45 or d>5.1 or not libre(s,12.,v.id):
+		if d<4.45 or d>5.1 or not libre(s,RADIO_LIBRE,v.id):
 			continue
 		var posibles := _opciones(ciudad.red.rural(n,true,v.sentido),v.tipo,v.sentido)
 		if posibles.is_empty():
@@ -124,15 +138,26 @@ func _ingresar(n: Vector2i,s: float) -> bool:
 		for otro: Viaje in urbanos.values():
 			if otro.punto.distance_to(Vector2(n))<12. or (otro.reservado and otro.tramos.back().g.nodo==n):
 				return false
-		var ids: Array = posibles[viajes%posibles.size()]
-		for id: String in ids:
-			if cierres.has(ciudad.red.carriles[id].via):
-				return false
+		var ids := _disponible(posibles)
+		if ids.is_empty():
+			continue
 		var viaje := nuevo(v.id,ids)
 		urbanos[v.id] = viaje
 		viajes += 1
 		return true
 	return false
+
+func _disponible(posibles: Array) -> Array:
+	for offset in posibles.size():
+		var ids: Array = posibles[(viajes+offset)%posibles.size()]
+		var abierta := true
+		for id: String in ids:
+			if cierres.has(ciudad.red.carriles[id].via):
+				abierta = false
+				break
+		if abierta:
+			return ids
+	return []
 
 func _conflicto(a: Dictionary,b: Dictionary) -> bool:
 	if a.nodo!=b.nodo:
@@ -142,8 +167,10 @@ func _conflicto(a: Dictionary,b: Dictionary) -> bool:
 	var key: String = a.id+"|"+b.id
 	if not conflictos.has(key):
 		conflictos[key] = false
+		# Una carrocería larga barre más ancho que su eje al doblar.
+		var ancho := 4.2 if maxf(a.giro,b.giro)>.45 else 2.55
 		for p: Vector2 in a.eje.get_baked_points():
-			if p.distance_to(b.eje.get_closest_point(p))<2.55:
+			if p.distance_to(b.eje.get_closest_point(p))<ancho:
 				conflictos[key] = true
 				break
 	return conflictos[key]
@@ -153,6 +180,10 @@ func _paso_libre(v: Viaje,k: int) -> bool:
 	var salida: Vector2 = v.ruta.sample_baked(v.tramos[k].hasta)
 	for otro: Viaje in urbanos.values():
 		if otro==v or otro.punto.distance_squared_to(Vector2(giro.nodo))>400:
+			continue
+		if otro.detenido:
+			if otro.punto.distance_to(salida)<otro.largo+2:
+				return false
 			continue
 		var j := otro.siguiente_giro()
 		var t: Dictionary = otro.tramos[j]
@@ -169,20 +200,20 @@ func _paso_libre(v: Viaje,k: int) -> bool:
 	return true
 
 func _limite(v: Viaje,dt: float) -> float:
-	if v.detenido:
-		return 0.
 	var margen := INF
 	var i := v.siguiente_giro()
 	var t: Dictionary = v.tramos[i]
 	var d: float = t.desde-v.distancia
+	var parada := v.largo*.5+(2.1 if i==v.tramos.size()-1 else .45)
 	if d>0 and d<22 and not v.retenido:
 		if i==v.tramos.size()-1 and not v.reservado and d<9:
-			v.reservado = libre(v.regreso,18. if v.espera<2 else 10.,v.coche)
+			var centro: float = ciudad.red.accesos[t.g.nodo]
+			v.reservado = libre(centro,RADIO_LIBRE,v.coche)
 		var permiso: bool = i!=v.tramos.size()-1 or v.reservado
-		if permiso and d<=5.5 and _paso_libre(v,i):
+		if permiso and d<=parada+3.5 and _paso_libre(v,i):
 			v.retenido = true
 		if not v.retenido:
-			margen = maxf(0.,d-1.)
+			margen = maxf(0.,d-parada)
 	for otro: Viaje in urbanos.values():
 		if v==otro or otro.punto.distance_squared_to(v.punto)>625:
 			continue
@@ -207,6 +238,9 @@ func paso(unidades: Array,dt: float) -> bool:
 			cambio = true
 	for v: Viaje in urbanos.values():
 		var u = flota[v.coche]
+		if v.detenido:
+			u.frenando = true
+			continue
 		var espacio := _limite(v,dt)
 		var meta := minf(v.objetivo(),sqrt(7.*espacio))
 		if v.reservado:
@@ -232,20 +266,39 @@ func paso(unidades: Array,dt: float) -> bool:
 			urbanos.erase(v.coche)
 			completos += 1
 			cambio = true
+	reservas.clear()
+	for v: Viaje in urbanos.values():
+		if v.detenido:
+			continue
+		if v.distancia<v.tramos[0].hasta+4.:
+			reservas[v.tramos[0].g.nodo] = v
+		if v.reservado or (v.indice>=v.tramos.size()-2 and v.espera>1.):
+			var n: Vector2i = v.tramos.back().g.nodo
+			if v.reservado or not reservas.has(n):
+				reservas[n] = v
 	return cambio
 
 func limite_cruce(v: RefCounted) -> float:
 	var limite := INF
-	for viaje: Viaje in urbanos.values():
-		if not viaje.reservado and (viaje.indice<viaje.tramos.size()-2 or viaje.espera<2.):
-			continue
-		# Una cola por acceso, incluso si dos vehículos esperan salidas opuestas.
-		var centro: float = ciudad.red.accesos.get(viaje.tramos.back().g.nodo,viaje.regreso)
-		var d := fposmod((centro-v.s)*v.sentido,ciudad.mapa.longitud)
+	for n: Vector2i in reservas:
+		var viaje: Viaje = reservas[n]
+		var d := fposmod((ciudad.red.accesos[n]-v.s)*v.sentido,ciudad.mapa.longitud)
 		if d>85:
 			continue
-		if not viaje.cedentes.has(v.id):
-			viaje.cedentes[v.id] = d>21.+v.velocidad*v.velocidad/(2.*v.freno)
-		if viaje.cedentes[v.id]:
-			limite = minf(limite,sqrt(5.*maxf(0,d-20.)))
+		if viaje.reservado or viaje.indice<2:
+			limite = minf(limite,sqrt(6.*maxf(0,d-DETENCION)))
+		else:
+			if not viaje.cedentes.has(v.id):
+				viaje.cedentes[v.id] = d>18.+v.velocidad*v.velocidad/(2.*v.freno)
+			if viaje.cedentes[v.id]:
+				limite = minf(limite,sqrt(6.*maxf(0,d-17.)))
 	return limite
+
+func margen_rural(v: RefCounted) -> float:
+	var margen := INF
+	for n: Vector2i in reservas:
+		var viaje: Viaje = reservas[n]
+		if viaje.reservado or viaje.indice<2 or viaje.cedentes.get(v.id,false):
+			var d := fposmod((ciudad.red.accesos[n]-v.s)*v.sentido,ciudad.mapa.longitud)
+			margen = minf(margen,maxf(0,d-(DETENCION if viaje.reservado or viaje.indice<2 else 17.)))
+	return margen
