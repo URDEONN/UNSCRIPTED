@@ -9,6 +9,9 @@ func _initialize() -> void:
 func probar() -> void:
 	await cargar()
 	var args := OS.get_cmdline_user_args()
+	if args.size()!=2 or not args[1].is_valid_identifier():
+		quit(2)
+		return
 	j.menu.almacen.raiz = args[0].get_base_dir()+"/"
 	if not j.menu.cargar(args[0].get_file()):
 		push_error(j.menu.almacen.error)

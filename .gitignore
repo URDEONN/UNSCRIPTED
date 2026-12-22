@@ -6,6 +6,7 @@ override.cfg
 build/
 dist/
 *.pck
+*.uns
 *.translation
 *.tmp
 *.bak

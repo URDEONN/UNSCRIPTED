@@ -6,6 +6,10 @@ var inicial := {}
 var pruebas := []
 func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
+	if args.size()<2 or not args[1].is_valid_int() or int(args[1])<1:
+		push_error("Indica archivo .uns y segundos de simulación")
+		quit(1)
+		return
 	var p := Partidas.new(args[0].get_base_dir()+"/")
 	var mundo := p.cargar(args[0].get_file())
 	if mundo.is_empty():
@@ -13,20 +17,32 @@ func _initialize() -> void:
 		quit(1)
 		return
 	t = mundo.trafico
+	if t.flota.is_empty():
+		push_error("La prueba requiere vehículos")
+		quit(1)
+		return
 	d = t.desvio
 	var s: Dictionary = mundo.datos
 	print("MUNDO ",s.mundo," objetos ",s.objetos.size()," accesos ",mundo.ciudad.red.accesos," carga_ms ",p.carga_ms)
 	for u in t.flota:
 		inicial[u.id] = u.recorrido
 	pruebas = d.urbanos.keys()
-	var inicio := Time.get_ticks_usec()
+	var observar := preload("res://tests/vigilancia_02b1.gd").new(t)
+	if args.size()>2 and args[2]=="B" and inicial.has(49) and not pruebas.has(49):
+		pruebas.append(49)
 	var duracion := int(args[1])
 	for i in duracion+1:
 		if i>0:
-			t.avanzar(1.)
+			observar.segundo()
 		if i in [0,1,5,10,30,60,120,duracion] or i%600==0:
 			medir(i)
-	print("PASO_US ",(Time.get_ticks_usec()-inicio)/float(duracion*30))
+	for id in pruebas:
+		print("PROGRESO ",id," primer_m_s ",observar.primero.get(id,-1))
+	if not observar.resultado():
+		push_error("Regresión de circulación o integridad")
+		quit(1)
+		return
+	print("RECUPERACION_OK")
 	quit()
 
 func medir(i: int) -> void:

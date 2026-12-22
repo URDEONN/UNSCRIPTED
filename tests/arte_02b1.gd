@@ -120,4 +120,3 @@ func probar() -> void:
 	if not fallos:
 		print("ARTE_02B1_OK ",CARPETA)
 	quit(int(fallos>0))
-
