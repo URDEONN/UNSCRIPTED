@@ -36,6 +36,7 @@ func _initialize() -> void:
 	c.revertir()
 	exigir(c.vias[2].tramos.size()==1 and c.red.errores.is_empty(),"deshacer X")
 	pendientes(mapa)
+	trafico(mapa)
 	if not fallos:
 		print("RED_02B_OK")
 	quit(int(fallos>0))
@@ -54,3 +55,44 @@ func pendientes(m: RefCounted) -> void:
 				muestra = {inicio=a,max5=v.pendiente,media=v.media}
 	print("PENDIENTE ",muestra)
 	exigir(not muestra.is_empty() and muestra.max5>=muestra.media,"máxima y media")
+
+func trafico(m: RefCounted) -> void:
+	var c := Ciudad.new(m)
+	var t := Transito.new(m)
+	t.desvio = Transito.Desvio.new(c)
+	var d := t.desvio
+	exigir(c.confirmar(c.trazar(Vector2(0,3),Vector2(0,43))),"calle 40")
+	var ampliada := false
+	var superada := false
+	var maximo := 0
+	var esperado := -1
+	for i in 2700:
+		t.avanzar(1./30)
+		if not ampliada and d.activo and d.urbanos[d.coche].distancia>16:
+			esperado = d.coche
+			var p := t.pose(t.flota[esperado]).origin
+			c.demoler(1)
+			c.revertir()
+			exigir(c.vias.has(1) and c.historial.size()==1 and c.futuros.is_empty(),"demoler y deshacer ocupado")
+			exigir(c.confirmar(c.trazar(Vector2(0,43),Vector2(0,83))),"prolongar a 80")
+			exigir(t.pose(t.flota[esperado]).origin.distance_to(p)<.15,"sin salto")
+			ampliada = true
+		if d.urbanos.has(esperado) and d.urbanos[esperado].punto.y>65:
+			superada = true
+		maximo = maxi(maximo,d.urbanos.size())
+	exigir(superada and d.recalculos>0 and d.completos>0,"recálculo y retorno")
+	print("TRAFICO recta ",maximo," retornos ",d.completos," recalculos ",d.recalculos)
+	c = Ciudad.new(m)
+	Barrio.calles(c)
+	t = Transito.new(m)
+	t.desvio = Transito.Desvio.new(c)
+	d = t.desvio
+	var peor := 0.
+	maximo = 0
+	for i in 600:
+		t.avanzar(1)
+		maximo = maxi(maximo,d.urbanos.size())
+		peor = maxf(peor,d.demora)
+	exigir(peor<12,"espera máxima al regresar %.2f"%peor)
+	print("TRAFICO barrio ",maximo," retornos ",d.completos," espera ",peor," planes_us ",d.plan_us)
+	exigir(maximo>=5 and d.completos>0 and t.flota.size()==56,"concurrencia")

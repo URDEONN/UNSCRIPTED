@@ -1,192 +1,251 @@
 extends RefCounted
-## Genera un itinerario de ida y regreso por intervalos entre cruces.
+## Coordinación local de los viajes entre accesos del circuito rural.
 const Ciudad = preload("res://simulation/urbanismo/ciudad.gd")
+const Viaje = preload("res://simulation/urbanismo/viaje.gd")
 var ciudad: Ciudad
-var ruta := Curve2D.new()
-var usados: Array[int] = []
-var salida := 0.
-var regreso := 0.
-var distancia := 0.
-var activo := false
+var urbanos := {}
+var planes := {}
+var cierres := {}
+var conflictos := {}
+var flota: Array
+var largos: Array
+var batallas: Array
 var viajes := 0
-var coche := -1
-var espera := false
-var giros: Array[float] = []
-var fin_espera := 0.
-var reservado := false
-var demora := 0.
-var cedentes := {}
-var longitud_recorrida := 0.
 var completos := 0
+var longitud_recorrida := 0.
+var recalculos := 0
+var sin_ruta := 0
+var revision := -1
+var plan_us := 0
+var activo: bool:
+	get: return not urbanos.is_empty()
+var coche: int:
+	get: return urbanos.keys()[0] if activo else -1
+var demora: float:
+	get:
+		var mayor := 0.
+		for viaje: Viaje in urbanos.values():
+			if viaje.indice>=viaje.tramos.size()-2:
+				mayor = maxf(mayor,viaje.espera)
+		return mayor
 
 func _init(c: Ciudad) -> void:
 	ciudad = c
+	c.ocupacion = ocupada
+	c.cambio.connect(_cambio)
 
-func preparar(n: Vector2i) -> void:
-	var actual := n
-	var ida: Array = []
-	var recorridos := {}
-	usados.clear()
-	giros.clear()
-	ruta.clear_points()
-	reservado = false
-	demora = 0
-	cedentes.clear()
-	espera = false
-	for paso in 8:
-		var opciones: Array = []
-		for id: int in ciudad.nodos[actual]:
-			if id==0:
-				continue
-			for t: Dictionary in ciudad.vias[id].tramos:
-				if recorridos.has(t.id) or t.largo<8:
-					continue
-				if t.inicio==actual or t.fin==actual:
-					opciones.append(t)
-		if opciones.is_empty():
-			break
-		var tramo: Dictionary = opciones[(viajes+paso)%opciones.size()]
-		var sentido: bool = tramo.inicio==actual
-		var v: Dictionary = ciudad.vias[tramo.via]
-		recorridos[tramo.id] = true
-		usados.append(v.id)
-		ida.append([v.curva,tramo.desde if sentido else tramo.hasta,tramo.hasta if sentido else tramo.desde])
-		actual = tramo.fin if sentido else tramo.inicio
-		if not ciudad.nodos.has(actual) or ciudad.nodos[actual].has(0):
-			break
-	if ida.is_empty():
+func _cambio(o: Dictionary,_alta: bool) -> void:
+	if o.clase=="via":
+		if not _alta:
+			cierres.erase(o.id)
+		revisar()
+
+func revisar() -> void:
+	if revision==ciudad.red.revision:
 		return
-	var centro := ciudad.mapa.via.get_closest_offset(Vector3(n.x,0,n.y))
-	salida = fposmod(centro-5,ciudad.mapa.longitud)
-	regreso = fposmod(centro+5,ciudad.mapa.longitud)
-	for i in 3:
-		_rural(salida+i)
-	for tramo: Array in ida:
-		_carril(tramo[0],tramo[1],tramo[2])
-	# Media vuelta tangente entre ambos carriles, dentro del remate de la calzada.
-	var ultimo: Array = ida.back()
-	var eje: Curve2D = ultimo[0]
-	var dir := (eje.sample_baked(ultimo[2])-eje.sample_baked(ultimo[1])).normalized()
-	var tang := (eje.sample_baked(ultimo[2])-eje.sample_baked(ultimo[2]-signf(ultimo[2]-ultimo[1]))).normalized()
-	if tang.is_finite() and tang.length()>.9:
-		dir = tang
-	var centro_giro := eje.sample_baked(ultimo[2])-dir*1.8
-	giros.append(ruta.get_baked_length())
-	for j in 9:
-		ruta.add_point(centro_giro-dir.orthogonal().rotated(-PI*j/8)*1.63)
-	ida.reverse()
-	for tramo: Array in ida:
-		_carril(tramo[0],tramo[2],tramo[1])
-	for i in 3:
-		_rural(regreso-2+i)
-	for i in range(1,ruta.point_count-1):
-		var a := ruta.get_point_position(i)-ruta.get_point_position(i-1)
-		var b := ruta.get_point_position(i+1)-ruta.get_point_position(i)
-		var t := (a.normalized()+b.normalized()).normalized()*.34*minf(a.length(),b.length())
-		ruta.set_point_in(i,-t)
-		ruta.set_point_out(i,t)
-	distancia = 0.
-	fin_espera = ruta.get_baked_length()-10.
+	revision = ciudad.red.revision
+	planes.clear()
+	conflictos.clear()
+	for v: Viaje in urbanos.values():
+		if v.vigente(ciudad.red):
+			continue
+		_recalcular(v)
 
-func _rural(s: float) -> void:
-	var p := ciudad.mapa.carril(s,1)
-	ruta.add_point(Vector2(p.x,p.z))
+func _opciones(id: String,tipo: int,signo: int) -> Array:
+	var clave := id+str(tipo==5)+str(signo)
+	if not planes.has(clave):
+		var t := Time.get_ticks_usec()
+		planes[clave] = ciudad.red.caminos(id,tipo,signo)
+		plan_us += Time.get_ticks_usec()-t
+	return planes[clave]
 
-func _carril(c: Curve2D,a: float,b: float) -> void:
-	giros.append(ruta.get_baked_length())
-	var signo := signf(b-a)
-	for i in range(4,floori(absf(b-a))-2):
-		var s := a+i*signo
-		var t := (c.sample_baked(s+.5)-c.sample_baked(s-.5)).normalized()
-		ruta.add_point(c.sample_baked(s)-t.orthogonal()*1.63*signo)
+func nuevo(id: int,ids: Array) -> Viaje:
+	var tipo: int = flota[id].tipo
+	return Viaje.new(id,ids,ciudad.red,ciudad.mapa,largos[tipo],batallas[tipo])
 
-func punto(s: float) -> Vector3:
-	var p := ruta.sample_baked(s)
-	return ciudad.mapa.lugar(p.x,p.y)
+func _recalcular(v: Viaje) -> void:
+	var unidad = flota[v.coche]
+	var red := ciudad.red
+	var mejor := INF
+	var elegido: Viaje
+	# Proyectar en el mismo sentido. El carril opuesto puede quedar a sólo 3 m.
+	for n: Vector2i in red.accesos:
+		var inicio := red.rural(n,true,unidad.sentido)
+		for ids: Array in _opciones(inicio,unidad.tipo,unidad.sentido):
+			var candidato := nuevo(v.coche,ids)
+			var s := candidato.ruta.get_closest_offset(v.punto)
+			candidato.distancia = s
+			candidato.actualizar()
+			var d := v.punto.distance_to(candidato.punto)
+			if d>1.6 or candidato.direccion.dot(v.direccion)<.1:
+				continue
+			var coste := d+1.-candidato.direccion.dot(v.direccion)
+			if candidato.destino!=v.destino:
+				coste += .25
+			if coste<mejor:
+				mejor = coste
+				elegido = candidato
+	recalculos += 1
+	if elegido:
+		urbanos[v.coche] = elegido
+	else:
+		v.detenido = true
+		sin_ruta += 1
 
-func pose() -> Transform3D:
-	var t := punto(distancia+1.3)-punto(distancia-1.3)
-	return Transform3D(Basis.looking_at(t.normalized(),Vector3.UP),punto(distancia))
+func ocupada(id: int) -> bool:
+	if id<=0 or not ciudad.vias.has(id):
+		return false
+	var via: Dictionary = ciudad.vias[id]
+	for v: Viaje in urbanos.values():
+		for i in range(-2,3):
+			var p := v.punto+v.direccion*(i*v.largo*.25)
+			if p.distance_to(via.curva.get_closest_point(p))<=via.ancho*.5+1.05:
+				return true
+	return false
 
-func libre(flota: Array,abscisa: float,radio: float) -> bool:
+func libre(s: float,radio: float,propio: int) -> bool:
+	var l := ciudad.mapa.longitud
 	for v in flota:
-		if v.id!=coche and absf(wrapf(v.s-abscisa,-ciudad.mapa.longitud*.5,ciudad.mapa.longitud*.5))<radio:
+		if v.id!=propio and not urbanos.has(v.id) and absf(wrapf(v.s-s,-l*.5,l*.5))<radio:
 			return false
 	return true
 
-func paso(flota: Array,dt: float) -> bool:
-	if not activo:
-		for n: Vector2i in ciudad.vias[0].cortes:
-			var s := ciudad.mapa.via.get_closest_offset(Vector3(n.x,0,n.y))
-			for v in flota:
-				if v.sentido<0 or v.tipo>2 or fposmod(s-v.s,ciudad.mapa.longitud)<5 or fposmod(s-v.s,ciudad.mapa.longitud)>5.7:
-					continue
-				coche = v.id
-				if not libre(flota,s,13):
-					continue
-				preparar(n)
-				if ruta.point_count>0:
-					activo = true
-					viajes += 1
-					return true
-		return false
-	var unidad = flota[coche]
-	var restante := ruta.get_baked_length()-distancia
-	var velocidad := 7.5
-	for giro in giros:
-		if absf(giro-distancia)<7:
-			velocidad = 3.2
-	if restante<20 and not reservado:
-		velocidad = minf(velocidad,sqrt(maxf(0,7.*(fin_espera-distancia))))
-		if restante<=13:
-			demora += dt
-			reservado = libre(flota,regreso,19) or (demora>=2. and libre(flota,regreso,11))
-			if reservado:
-				velocidad = 4.
-	espera = not reservado and distancia>=fin_espera-.05
-	if reservado:
-		velocidad = 4.6
-	var previa: float = unidad.velocidad
-	unidad.velocidad = move_toward(previa,velocidad,dt*(6. if previa>velocidad else 2.5))
-	unidad.aceleracion = (unidad.velocidad-previa)/dt
-	unidad.frenando = unidad.aceleracion<-.55 or espera
-	unidad.estado = "ceda el paso" if espera else "desvío"
-	var paso_m: float = minf(restante,unidad.velocidad*dt)
-	if not reservado:
-		paso_m = clampf(paso_m,0,fin_espera-distancia)
-	distancia += paso_m
-	unidad.recorrido += paso_m
-	longitud_recorrida += paso_m
-	unidad.orientacion = -pose().basis.z
-	for id in usados:
-		if not ciudad.vias.has(id):
-			return reincorporar(flota,true)
-	if distancia>=ruta.get_baked_length():
-		return reincorporar(flota,false)
+func _ingresar(n: Vector2i,s: float) -> bool:
+	var l := ciudad.mapa.longitud
+	for v in flota:
+		if urbanos.has(v.id):
+			continue
+		var d := fposmod((s-v.s)*v.sentido,l)
+		if d<4.45 or d>5.1 or not libre(s,12.,v.id):
+			continue
+		var posibles := _opciones(ciudad.red.rural(n,true,v.sentido),v.tipo,v.sentido)
+		if posibles.is_empty():
+			continue
+		for otro: Viaje in urbanos.values():
+			if otro.punto.distance_to(Vector2(n))<12. or (otro.reservado and otro.tramos.back().g.nodo==n):
+				return false
+		var ids: Array = posibles[viajes%posibles.size()]
+		for id: String in ids:
+			if cierres.has(ciudad.red.carriles[id].via):
+				return false
+		var viaje := nuevo(v.id,ids)
+		urbanos[v.id] = viaje
+		viajes += 1
+		return true
 	return false
 
-func limite_cruce(v: RefCounted) -> float:
-	if not activo or (not reservado and demora<2.):
-		return INF
-	var d := fposmod((regreso-v.s)*v.sentido,ciudad.mapa.longitud)
-	if d>72:
-		return INF
-	# Al pedir paso, dejar salir a quien ya no podría frenar antes del cruce.
-	if not cedentes.has(v.id):
-		cedentes[v.id] = d>16.+v.velocidad*v.velocidad/(2.*v.freno)
-	if not cedentes[v.id]:
-		return INF
-	return sqrt(4.2*maxf(0,d-16.))
-
-func reincorporar(flota: Array,emergencia: bool) -> bool:
-	if emergencia:
-		for i in ceili(ciudad.mapa.longitud):
-			if libre(flota,regreso,10):
+func _conflicto(a: Dictionary,b: Dictionary) -> bool:
+	if a.nodo!=b.nodo:
+		return false
+	if a.hasta==b.hasta or a.desde==b.desde:
+		return true
+	var key: String = a.id+"|"+b.id
+	if not conflictos.has(key):
+		conflictos[key] = false
+		for p: Vector2 in a.eje.get_baked_points():
+			if p.distance_to(b.eje.get_closest_point(p))<2.55:
+				conflictos[key] = true
 				break
-			regreso = fposmod(regreso+1,ciudad.mapa.longitud)
-	if not emergencia:
-		completos += 1
-	flota[coche].s = regreso
-	flota[coche].avance = 0.
-	activo = false
+	return conflictos[key]
+
+func _paso_libre(v: Viaje,k: int) -> bool:
+	var giro: Dictionary = v.tramos[k].g
+	var salida: Vector2 = v.ruta.sample_baked(v.tramos[k].hasta)
+	for otro: Viaje in urbanos.values():
+		if otro==v or otro.punto.distance_squared_to(Vector2(giro.nodo))>400:
+			continue
+		var j := otro.siguiente_giro()
+		var t: Dictionary = otro.tramos[j]
+		if otro.tramos[otro.indice].id==giro.hasta and otro.punto.distance_to(salida)<otro.largo+2:
+			return false
+		if not _conflicto(giro,t.g):
+			continue
+		if otro.indice==j or otro.retenido:
+			return false
+		if t.desde-otro.distancia<5:
+			var ventaja: float = otro.espera-v.espera+float(t.g.prioridad-giro.prioridad)*1.5
+			if ventaja>.01 or (absf(ventaja)<=.01 and otro.coche<v.coche):
+				return false
 	return true
+
+func _limite(v: Viaje,dt: float) -> float:
+	if v.detenido:
+		return 0.
+	var margen := INF
+	var i := v.siguiente_giro()
+	var t: Dictionary = v.tramos[i]
+	var d: float = t.desde-v.distancia
+	if d>0 and d<22 and not v.retenido:
+		if i==v.tramos.size()-1 and not v.reservado and d<9:
+			v.reservado = libre(v.regreso,18. if v.espera<2 else 10.,v.coche)
+		var permiso: bool = i!=v.tramos.size()-1 or v.reservado
+		if permiso and d<=5.5 and _paso_libre(v,i):
+			v.retenido = true
+		if not v.retenido:
+			margen = maxf(0.,d-1.)
+	for otro: Viaje in urbanos.values():
+		if v==otro or otro.punto.distance_squared_to(v.punto)>625:
+			continue
+		var delta := otro.punto-v.punto
+		var delante := delta.dot(v.direccion)
+		if delante<=0 or absf(delta.cross(v.direccion))>2.35:
+			continue
+		if otro.direccion.dot(v.direccion)>.45:
+			margen = minf(margen,maxf(0,delante-(v.largo+otro.largo)*.5-1.25))
+	if margen<.5:
+		v.espera += dt
+	else:
+		v.espera = 0
+	return margen
+
+func paso(unidades: Array,dt: float) -> bool:
+	flota = unidades
+	revisar()
+	var cambio := false
+	for n: Vector2i in ciudad.red.accesos:
+		if _ingresar(n,ciudad.red.accesos[n]):
+			cambio = true
+	for v: Viaje in urbanos.values():
+		var u = flota[v.coche]
+		var espacio := _limite(v,dt)
+		var meta := minf(v.objetivo(),sqrt(7.*espacio))
+		if v.reservado:
+			meta = minf(meta,4.6)
+		var antes: float = u.velocidad
+		u.velocidad = minf(espacio/dt,move_toward(antes,meta,dt*(6. if antes>meta else 2.25)))
+		u.separacion = minf(espacio,ciudad.mapa.longitud)
+		u.aceleracion = (u.velocidad-antes)/dt
+		u.frenando = u.aceleracion<-.55 or v.espera>0
+		u.estado = "sin ruta" if v.detenido else ("ceda el paso" if v.espera>0 else "desvío")
+		var avance := minf(v.ruta.get_baked_length()-v.distancia,u.velocidad*dt)
+		v.distancia += avance
+		u.recorrido += avance
+		longitud_recorrida += avance
+		var anterior := v.indice
+		v.actualizar()
+		if anterior!=v.indice and v.tramos[v.indice].g.is_empty():
+			v.retenido = false
+		u.orientacion = -v.pose(ciudad.mapa).basis.z
+		if v.distancia>=v.ruta.get_baked_length()-.0001:
+			u.s = v.regreso
+			u.avance = 0.
+			urbanos.erase(v.coche)
+			completos += 1
+			cambio = true
+	return cambio
+
+func limite_cruce(v: RefCounted) -> float:
+	var limite := INF
+	for viaje: Viaje in urbanos.values():
+		if not viaje.reservado and (viaje.indice<viaje.tramos.size()-2 or viaje.espera<2.):
+			continue
+		# Una cola por acceso, incluso si dos vehículos esperan salidas opuestas.
+		var centro: float = ciudad.red.accesos.get(viaje.tramos.back().g.nodo,viaje.regreso)
+		var d := fposmod((centro-v.s)*v.sentido,ciudad.mapa.longitud)
+		if d>85:
+			continue
+		if not viaje.cedentes.has(v.id):
+			viaje.cedentes[v.id] = d>21.+v.velocidad*v.velocidad/(2.*v.freno)
+		if viaje.cedentes[v.id]:
+			limite = minf(limite,sqrt(5.*maxf(0,d-20.)))
+	return limite

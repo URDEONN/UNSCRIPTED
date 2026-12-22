@@ -68,6 +68,12 @@ func _initialize() -> void:
 	verificar(not c.confirmar(c.proponer("R01",Vector2(-255,255),0,false)),"fuera del mapa")
 	verificar(not c.confirmar(c.proponer("R01",Vector2(35,40),PI,false)),"acceso invertido")
 	verificar(c.confirmar(c.proponer("R01",Vector2(35,40),.23,false)),"rotación libre")
+	t.desvio.cierres[2] = true
+	for paso in 3600:
+		if not t.desvio.ocupada(2):
+			break
+		t.avanzar(1./30)
+	verificar(not t.desvio.ocupada(2),"vía liberada tras el cierre")
 	c.demoler(2)
 	verificar(o.via<0,"pérdida de acceso")
 	c.revertir()

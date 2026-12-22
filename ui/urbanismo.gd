@@ -284,19 +284,9 @@ func terminar() -> void:
 var aviso_vial_hasta := 0
 
 func via_ocupada(id: int) -> bool:
-	if id <= 0 or not ciudad.vias.has(id):
-		return false
-	var desvio = juego.trafico.desvio
-	if desvio == null or not desvio.activo:
-		return false
-	var via: Dictionary = ciudad.vias[id]
-	var eje: Curve2D = via.curva
-	# Comprobar el coche actual, no todo su itinerario reservado.
-	for offset in [-2.0, 0.0, 2.0]:
-		var pos: Vector2 = desvio.ruta.sample_baked(desvio.distancia + offset)
-		if pos.distance_to(eje.get_closest_point(pos)) <= via.ancho * 0.5 + 0.9:
-			aviso_vial_hasta = Time.get_ticks_msec() + 3000
-			return true
+	if juego.trafico.desvio.ocupada(id):
+		aviso_vial_hasta = Time.get_ticks_msec()+3000
+		return true
 	return false
 
 func borrar() -> void:
@@ -595,11 +585,6 @@ func cambio(o: Dictionary,alta: bool) -> void:
 	if o.clase=="via":
 		if not alta and seleccion==o.id:
 			seleccion = -1
-		var transito = juego.trafico
-		if not alta and transito.desvio.activo and o.id in transito.desvio.usados:
-			transito.desvio.reincorporar(transito.flota,true)
-			transito.ordenar()
-			juego.flota.actualizar(transito)
 		return
 	if not alta:
 		if seleccion==o.id:
