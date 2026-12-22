@@ -33,6 +33,14 @@ class Vehiculo:
 	var cruce := INF
 	var cediendo := -1
 
+	# Hueco entre parachoques. Reacción, reserva creciente con la velocidad
+	# y diferencia de frenado sólo al aproximarse al líder.
+	func distancia_objetivo(vel_lider: float) -> float:
+		var base := 5.8 if tipo==5 else 4.45
+		var reaccion := .68+clampf(margen-1.35,-.25,.25)*.35
+		var cierre := maxf(0.,velocidad-vel_lider)*velocidad/(2.*freno)
+		return base+velocidad*(reaccion+.045*velocidad)+cierre
+
 var flota: Array[Vehiculo] = []
 var mapa: Mapa
 var resto := 0.0
@@ -122,7 +130,7 @@ func _paso() -> void:
 			objetivo = minf(objetivo,desvio.limite_cruce(v))
 		else:
 			v.cediendo = -1
-		var seguro := 2.7+v.velocidad*v.margen+maxf(0,v.velocidad*(v.velocidad-otro.velocidad)*.22)
+		var seguro := v.distancia_objetivo(otro.velocidad)+minf(curva,1.)*v.velocidad*.12
 		v.objetivo_libre = seguro
 		var seguir := otro.velocidad+(libre-seguro)*.49
 		v.estado = "seguimiento" if seguir<objetivo else ("curva" if objetivo<v.deseada else "crucero")

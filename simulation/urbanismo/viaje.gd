@@ -30,6 +30,9 @@ func _init(id: int,secuencia: Array,red: RefCounted,mapa: RefCounted,longitud: f
 		return
 	destino = red.carriles[ids[-1]].inicio
 	ruta.bake_interval = .25
+	var primero: Dictionary = red.carriles[ids.front()]
+	if primero.via:
+		_agregar(primero.eje,primero,{},primero.vel)
 	for i in ids.size()-1:
 		var a: Dictionary = red.carriles[ids[i]]
 		var b: Dictionary = red.carriles[ids[i+1]]
@@ -51,7 +54,7 @@ func _agregar(linea: Curve2D,c: Dictionary,g: Dictionary,velocidad: float) -> vo
 			ruta.set_point_out(ruta.point_count-1,linea.get_point_out(i))
 		else:
 			ruta.add_point(p,linea.get_point_in(i),linea.get_point_out(i))
-	tramos.append({desde=desde,hasta=ruta.get_baked_length(),via=c.via,id=c.id,signo=c.signo,g=g,vel=velocidad})
+	tramos.append({eje=linea,desde=desde,hasta=ruta.get_baked_length(),via=c.via,id=c.id,signo=c.signo,g=g,vel=velocidad})
 
 func actualizar() -> void:
 	while indice+1<tramos.size() and distancia>=tramos[indice].hasta:
@@ -84,7 +87,12 @@ func vigente(red: RefCounted) -> bool:
 	for i in ids.size()-1:
 		if not red.conectores.has(ids[i]+">"+ids[i+1]):
 			return false
-	return not detenido
+	if detenido:
+		return false
+	for t: Dictionary in tramos:
+		if t.g.is_empty() and (red.carriles[t.id].vel!=t.vel or red.carriles[t.id].eje!=t.eje):
+			return false
+	return true
 
 func siguiente_giro() -> int:
 	return indice if not tramos[indice].g.is_empty() else indice+1
