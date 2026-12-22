@@ -65,3 +65,21 @@ static func poblar(c: Ciudad) -> void:
 			i += 1
 			o.tiempo = c.duracion if i%7 else c.duracion*.55
 			c.actualizar(o)
+
+static func integrar(c: Ciudad) -> void:
+	calles(c)
+	var acceso: Vector2 = c.vias[0].curva.get_closest_point(Vector2(-68,7))
+	var oeste: Vector2 = c.vias[1].curva.get_closest_point(Vector2(4,100))
+	for par: Array in [
+		[Vector2(-68,55),acceso,"Calle"],
+		[Vector2(42,55),Vector2(42,72),"Calle"],
+		[Vector2(42,79.2),Vector2(42,100),"Calle"],
+		[Vector2(42,72),Vector2(42,79.2),"Calle"],
+		[Vector2(42,100),oeste,"Calle"],
+		[Vector2(-38,55),Vector2(-38,103),"Tierra"],
+		[Vector2(111,55),Vector2(137,31),"Ruta"],
+		[Vector2(111,55),Vector2(139,76),"Calle"]]:
+		var v := c.trazar(par[0],par[1],par[2])
+		if not c.confirmar(v):
+			push_error("Barrio 02B %s · %s"%[par,v.error])
+	poblar(c)

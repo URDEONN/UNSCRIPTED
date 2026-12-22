@@ -107,15 +107,31 @@ func montar(rural: Node) -> void:
 func centrar() -> void:
 	position = Vector2((get_viewport_rect().size.x-size.x)*.5,get_viewport_rect().size.y-size.y-10)
 
-func reiniciar() -> void:
-	ciudad = Ciudad.new(juego.mapa)
-	juego.trafico.desvio = preload("res://simulation/urbanismo/desvio.gd").new(ciudad)
+func reiniciar(preparada: Ciudad = null) -> void:
+	for nodo: Node in modelos.values():
+		nodo.free()
+	modelos.clear()
+	solares.clear()
+	guias.hide()
+	ciudad = preparada if preparada else Ciudad.new(juego.mapa)
+	if not preparada:
+		juego.trafico.desvio = preload("res://simulation/urbanismo/desvio.gd").new(ciudad)
 	obras = Obras.new(ciudad,juego.terreno,juego.bosque)
 	ciudad.cambio.connect(cambio)
 	ciudad.etapa.connect(mostrar)
 	ciudad.acceso_modificado.connect(_actualizar_acceso)
 	seleccion = -1
 	limpiar()
+	if is_inside_tree() and visible:
+		elegir(0)
+
+func reconstruir() -> void:
+	for o: Dictionary in ciudad.objetos.values():
+		obras.aplicar(o,true)
+	obras.refrescar()
+	for o: Dictionary in ciudad.objetos.values():
+		if o.clase!="via":
+			cambio(o,true)
 
 func boton(fila: HBoxContainer,texto: String,accion: Callable) -> Button:
 	var b := Button.new()
