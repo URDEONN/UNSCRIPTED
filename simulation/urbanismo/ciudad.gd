@@ -33,6 +33,7 @@ var max_desnivel := 2.4
 var max_pendiente := 0.32
 var margen := 1.0
 var reloj := 0.0
+var avance_obras := 0.
 
 func _init(m: Mapa) -> void:
 	mapa = m
@@ -363,6 +364,7 @@ func avanzar(dt: float) -> void:
 		for o: Dictionary in objetos.values():
 			if o.clase=="obra" and o.etapa<5:
 				o.tiempo += 1./30
+				avance_obras += 1./30
 				actualizar(o)
 
 func actualizar(o: Dictionary) -> void:
@@ -370,6 +372,7 @@ func actualizar(o: Dictionary) -> void:
 	var nivel := mini(5,1+floori(4*o.tiempo/duracion+1e-6))
 	if nivel!=o.etapa:
 		o.etapa = nivel
+		avance_obras += 1
 		etapa.emit(o)
 
 func seleccionar(p: Vector2) -> int:
