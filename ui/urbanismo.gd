@@ -36,6 +36,12 @@ var ancho := 20.
 var automatico := false
 var guias := MeshInstance3D.new()
 var acento := Color("a3d8c5")
+var miniaturas := {}
+var prolongacion := Vector2.INF
+var candidato := -1
+var cierre: Button
+var resultado := ""
+var mostrar_hasta := 0
 const ICONOS := [
 	[3,2,14,9,9,10,13,15,10,16,7,11,3,15,3,2],
 	[2,16,6,2,12,2,16,16,-1,-1,9,4,9,7,-1,-1,9,11,9,15],
@@ -154,6 +160,32 @@ func boton(fila: HBoxContainer,texto: String,accion: Callable) -> Button:
 	fila.add_child(b)
 	return b
 
+func muestra_vial(nombre: String,arqueada: bool) -> ImageTexture:
+	var clave := nombre+str(arqueada)
+	if miniaturas.has(clave):
+		return miniaturas[clave]
+	var im := Image.create(64,38,false,Image.FORMAT_RGB8)
+	var linea := Curve2D.new()
+	linea.add_point(Vector2(-3,30),Vector2.ZERO,Vector2(46,0) if arqueada else Vector2.ZERO)
+	linea.add_point(Vector2(68,7),Vector2(-21,2) if arqueada else Vector2.ZERO)
+	for y in 38:
+		for x in 64:
+			var p := Vector2(x,y)
+			var s := linea.get_closest_offset(p)
+			var d := p.distance_to(linea.sample_baked(s))*.39
+			var color := Color("61683d")
+			if d<ciudad.PERFILES[nombre][0]*.5:
+				match nombre:
+					"Calle":
+						color = Color("555353") if d<3.4 else Color("c1bbae")
+					"Ruta":
+						color = Color("ddd6b8") if d<.35 and fmod(s,11.)<6. else Color("484745")
+					"Tierra":
+						color = Color("977447") if absf(d-1.6)<.55 else Color("bb996a")
+			im.set_pixel(x,y,color.lightened((hash(Vector2i(x,y))%9)*.009))
+	miniaturas[clave] = ImageTexture.create_from_image(im)
+	return miniaturas[clave]
+
 func miniatura(b: Button,codigo: String) -> void:
 	var vista := SubViewport.new()
 	vista.size = Vector2i(96,64)
@@ -193,6 +225,7 @@ func abrir() -> void:
 
 func limpiar() -> void:
 	inicio = Vector2.INF
+	candidato = -1
 	control = Vector2.INF
 	cursor = Vector2.INF
 	propuesta = {}
@@ -219,14 +252,14 @@ func elegir(i: int) -> void:
 		curva = false
 		for nombre: String in ["Calle","Ruta","Tierra"]:
 			for curva_activa: bool in [false,true]:
-				boton(panel,nombre+(" curva" if curva_activa else " recta"),vial.bind(nombre,curva_activa))
+				var b := boton(panel,nombre+(" curva" if curva_activa else " recta"),vial.bind(nombre,curva_activa))
+				b.icon = muestra_vial(nombre,curva_activa)
 	elif i==2:
 		detalle.text = "Selecciona una vía con 1 antes de parcelar o poblar"
 		tipo = "Solar"
 		for metros: int in [14,20,25]:
 			boton(panel,"%d × 20 m"%metros,dimension.bind(metros))
-		boton(panel,"Parcelar vía",distribuir.bind(false))
-		boton(panel,"Poblar vía",distribuir.bind(true))
+		acciones_solar()
 		boton(panel,"M · Cuadrícula",cuadricula)
 	elif i in [3,4,5]:
 		var tipos: Array = [["R01","R02","R03","R04"],["C01"],["P01","P02"]][i-3]
@@ -238,10 +271,41 @@ func elegir(i: int) -> void:
 			b.tooltip_text = "%s · %s · %d m² · %d planta(s) · requiere acceso vial"%[ciudad.CLASES[codigo],info[5],ciudad.AREAS[codigo],info[2]]
 			miniatura(b,codigo)
 	elif i==0:
-		boton(panel,"Terminar obra",terminar)
+		if seleccion>0 and ciudad.vias.has(seleccion):
+			acciones_solar()
+			boton(panel,"Prolongar vía",prolongar)
+			boton(panel,"Inspeccionar",inspeccionar)
+			cierre = boton(panel,"Cerrar al tráfico",cerrar_via)
+		else:
+			boton(panel,"Terminar obra",terminar)
 		boton(panel,"Demoler selección",borrar)
 	indicar()
 	reset_size.call_deferred()
+
+func acciones_solar() -> void:
+	boton(panel,"Parcelar vía",distribuir.bind(false)).tooltip_text = "Divide los terrenos disponibles junto a esta vía en parcelas vacías."
+	boton(panel,"Poblar vía",distribuir.bind(true)).tooltip_text = "Genera parcelas y construye viviendas automáticamente."
+
+func prolongar() -> void:
+	if not ciudad.vias.has(seleccion):
+		return
+	var v: Dictionary = ciudad.vias[seleccion]
+	elegir(1)
+	vial(v.tipo,false)
+	inicio = prolongacion if prolongacion.is_finite() else v.curva.sample_baked(v.largo)
+
+func inspeccionar() -> void:
+	juego.capa(0 if juego.guias.modo==4 else 4)
+
+func cerrar_via() -> void:
+	var d = juego.trafico.desvio
+	if not ciudad.vias.has(seleccion):
+		return
+	if d.cierres.has(seleccion):
+		d.cierres.erase(seleccion)
+	else:
+		d.cierres[seleccion] = true
+	juego.menu.cambios = true
 
 func indicar() -> void:
 	for b: Button in panel.get_children():
@@ -251,6 +315,9 @@ func indicar() -> void:
 		if modo==2:
 			activa = b.text.begins_with("%d ×"%ancho)
 		b.modulate = acento if activa else Color.WHITE
+		if modo==1:
+			b.toggle_mode = true
+			b.set_pressed_no_signal(activa)
 
 func modelo(codigo: String) -> void:
 	limpiar()
@@ -287,7 +354,9 @@ func distribuir(casas: bool) -> void:
 		var n := Barrio.ocupar(ciudad,seleccion,tipos) if casas else 0
 		if n==0:
 			n = Barrio.repartir(ciudad,seleccion,tipos if casas else ["Solar"])
-		detalle.text = ("%d viviendas en obra" if casas else "%d parcelas nuevas")%n
+		resultado = ("%d viviendas en obra" if casas else "%d parcelas nuevas")%n
+		mostrar_hasta = Time.get_ticks_msec()+2500
+		detalle.text = resultado
 	else:
 		detalle.text = "Selecciona una vía con 1 y vuelve a Parcelas"
 
@@ -409,6 +478,14 @@ func confirmar(p: Vector2) -> void:
 		seleccion = ciudad.seleccionar(p)
 		if modo==6:
 			borrar()
+		else:
+			prolongacion = Vector2.INF
+			if seleccion>0 and ciudad.vias.has(seleccion):
+				var v: Dictionary = ciudad.vias[seleccion]
+				var a: Vector2 = v.curva.sample_baked(0)
+				var b: Vector2 = v.curva.sample_baked(v.largo)
+				prolongacion = a if p.distance_to(a)<p.distance_to(b) else b
+			elegir(0)
 		return
 	cursor = Vector2.INF
 	prever(p)
@@ -434,6 +511,8 @@ func _process(_dt: float) -> void:
 		cursor = Vector2.INF
 		return
 	resumen()
+	if Time.get_ticks_msec()<mostrar_hasta:
+		detalle.text = resultado
 	if Time.get_ticks_msec() < aviso_vial_hasta:
 		estado.text = "No se puede demoler. Hay un vehículo circulando por esta vía. Espera a que quede libre."
 	if automatico:
@@ -470,7 +549,12 @@ func resumen() -> void:
 			return
 		var o: Dictionary = ciudad.objetos.get(seleccion,ciudad.vias[0])
 		if o.clase=="via":
-			detalle.text = "%s · %.1f m × %.1f m · 2 carriles · %d cruces · %.1f %% pendiente"%[o.tipo,o.largo,o.ancho,o.cortes.size(),100*o.pendiente]
+			detalle.text = "%s · %.1f m × %.1f m · 2 carriles · %d cruces · máx. 5 m %.1f %%"%[o.tipo,o.largo,o.ancho,o.cortes.size(),100*o.pendiente]
+			if is_instance_valid(cierre) and cierre.is_inside_tree():
+				var d = juego.trafico.desvio
+				cierre.text = "Reabrir" if d.cierres.has(o.id) else "Cerrar al tráfico"
+				if d.cierres.has(o.id):
+					detalle.text += " · Cerrada, en uso" if d.ocupada(o.id) else " · Cerrada, despejada"
 		elif o.clase=="solar":
 			var estado_solar := "Disponible" if not o.edificio else ("Construida" if ciudad.objetos[o.edificio].etapa==5 else "En construcción")
 			var disponibles := PackedStringArray()
@@ -512,6 +596,12 @@ func prever(p: Vector2) -> void:
 		return
 	if modo==1:
 		var r := ciudad.cerca(p)
+		if ajuste and ciudad.vias.has(candidato) and candidato!=r.id:
+			var anterior: Curve2D = ciudad.vias[candidato].curva
+			var q := anterior.get_closest_point(p)
+			if q.distance_to(p)<minf(4,r.d+.42):
+				r = {id=candidato,p=q,d=q.distance_to(p),s=anterior.get_closest_offset(p)}
+		candidato = r.id if ajuste and r.d<4 else -1
 		if ajuste and r.d<4:
 			cursor = r.p
 			var v: Dictionary = ciudad.vias[r.id]
@@ -532,7 +622,7 @@ func prever(p: Vector2) -> void:
 				for lado: int in [-1,1]:
 					var n := (b-a).normalized().orthogonal()*lado*float(propuesta.ancho)*.5
 					linea(g,a+n,b+n,.11)
-			detalle.text = "%s · %s · %.1f m · %.1f %%"%[tipo,"Control" if curva and not control.is_finite() else "Final",propuesta.largo,100*propuesta.pendiente]
+			detalle.text = "%s · %s · %.1f × %.1f m · 2 carriles · máx. %.1f %% · media %.1f %% · ajuste vertical ≈ %.2f m · %d enlaces"%[tipo,"Control" if curva and not control.is_finite() else ("tierra" if tipo=="Tierra" else "asfalto"),propuesta.largo,propuesta.ancho,100*propuesta.pendiente,100*propuesta.media,propuesta.nivelacion,propuesta.conexiones]
 	else:
 		propuesta = ciudad.proponer(tipo,p,giro,ajuste,Vector2(ancho,20))
 		error = propuesta.error
@@ -551,7 +641,7 @@ func prever(p: Vector2) -> void:
 			fantasma.show()
 	tinta.albedo_color = Color("da7666") if error else (Color("e2b564") if aviso else Color("6bb695"))
 	if error:
-		detalle.text += "   /   "+error
+		detalle.text = error+"   /   "+detalle.text if modo!=1 else "%s · %.1f m   /   %s"%[tipo,propuesta.largo,error]
 	marcas.mesh = g.malla()
 	marcas.show()
 
