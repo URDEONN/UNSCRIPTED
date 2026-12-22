@@ -8,7 +8,7 @@ var original: PackedFloat32Array
 var capas := {}
 var regiones := {}
 var tiempos := {"nivelacion_us":0,"via_us":0,"regiones_us":0}
-var marcas := {}
+const RADIO_BASE := 3.4 # Coordenada común del borde de calzada en el material.
 
 func _init(c: Ciudad,t: Node3D,b: Node3D) -> void:
 	ciudad = c
@@ -33,24 +33,20 @@ func aplicar(o: Dictionary,alta: bool) -> void:
 			var p := Vector2(x,z)
 			var k := (z+256)*513+x+256
 			if alta:
-				var capa := Vector4.ZERO # altura, peso, distancia, perfil
+				var capa := Vector4.ZERO # altura, peso, distancia al eje, estación o clase de obra
 				if via:
 					var c: Curve2D = o.curva
 					var s := c.get_closest_offset(p)
 					var d := p.distance_to(c.sample_baked(s))
-					if d>7:
+					var limite := maxf(7.,o.ancho*.5+2.)
+					if d>limite:
 						continue
 					for i in [-4,-2,0,2,4]:
 						var q := c.sample_baked(s+i*float(ciudad.PERFILES[o.tipo][2])*.5)
 						capa.x += ciudad.mapa._muestra(original,q.x,q.y)*.2
-					capa.y = (1.-smoothstep(3.6,7.,d))*smoothstep(3.,8.,ciudad.mapa.distancias[k])
+					capa.y = (1.-smoothstep(o.calzada*.5+.2,limite,d))*smoothstep(3.,8.,ciudad.mapa.distancias[k])
 					capa.z = d
-					capa.w = 1 if o.tipo=="Calle" else (-3 if o.tipo=="Tierra" else 0)
-					if o.tipo=="Ruta" and s>4 and s<o.largo-4 and d<2:
-						var tangente := c.sample_baked(s+.5)-c.sample_baked(s-.5)
-						if not marcas.has(k):
-							marcas[k] = {}
-						marcas[k][o.id] = Vector2(d*signf(tangente.cross(p-c.sample_baked(s))),cos(s*TAU/6.2))
+					capa.w = s
 				else:
 					var d := ciudad.distancia(o,p)
 					var acceso: bool = o.via>=0 and p.distance_to(Geometry2D.get_closest_point_to_segment(p,o.acceso,o.frente))<1.65
@@ -71,10 +67,6 @@ func aplicar(o: Dictionary,alta: bool) -> void:
 				capas[k][o.id] = capa
 			elif capas.has(k) and capas[k].has(o.id):
 				capas[k].erase(o.id)
-				if marcas.has(k):
-					marcas[k].erase(o.id)
-					if marcas[k].is_empty():
-						marcas.erase(k)
 			else:
 				continue
 			_combinar(k)
@@ -92,43 +84,85 @@ func _combinar(k: int) -> void:
 	var suma := 0.
 	var perfil := Vector2(8,8)
 	var ruta := 8.
+	var berma := 0.
+	var vereda := 0.
+	var tierra_unica := 0.
+	var limite_acera := 8.
 	var calzadas := 0
 	var apoyo := INF
+	var p := Vector2((k%513)-256,floori(k/513.)-256)
+	var marca := Vector4.ZERO
 	bosque.exclusion.erase(k)
-	for capa: Vector4 in capas[k].values():
-		if capa.z<5:
-			calzadas += 1
-		if capa.w==-1 and capa.y>.999:
-			apoyo = capa.x
+	for id: int in capas[k]:
+		var capa: Vector4 = capas[k][id]
 		peso += capa.y
 		suma += capa.x*capa.y
-		if capa.w==1:
-			# Unión suave de calzadas. El contorno exterior genera el bordillo común.
-			var radio := 1.65
-			var mezcla := maxf(0,radio-absf(perfil.x-capa.z))
-			perfil.x = minf(perfil.x,capa.z)-mezcla*mezcla/(4*radio)
-		elif capa.w==-3:
-			perfil.y = minf(perfil.y,capa.z)
-		elif capa.w==0:
-			ruta = minf(ruta,capa.z)
-		if capa.z<5.7 or capa.w==-1:
+		if capa.w<0:
+			if capa.w==-1:
+				bosque.exclusion[k] = true
+				if capa.y>.999:
+					apoyo = capa.x
+			continue
+		if not ciudad.vias.has(id):
+			continue
+		var v: Dictionary = ciudad.vias[id]
+		var d: float = capa.z+RADIO_BASE-v.calzada*.5
+		if capa.z<v.ancho*.5+.8:
+			calzadas += 1
+		if capa.z<maxf(v.ancho*.5+.8,v.calzada*.5+2.3):
 			bosque.exclusion[k] = true
+		if v.tipo=="Calle":
+			if d<perfil.x:
+				vereda = v.vereda
+			# Unión suave de calzadas de distinto ancho.
+			const RADIO := 1.65
+			var mezcla := maxf(0,RADIO-absf(perfil.x-d))
+			perfil.x = minf(perfil.x,d)-mezcla*mezcla/(4*RADIO)
+		else:
+			# La distancia radial al extremo no debe abrir la vereda opuesta.
+			# Al salir del intervalo se suma la proyección más allá de la boca.
+			var extra := 0.
+			if capa.w<.01 or capa.w>v.largo-.01:
+				var q: Vector2 = v.curva.sample_baked(capa.w)
+				var eje := q.direction_to(v.curva.sample_baked(.5 if capa.w<.01 else v.largo-.5))
+				extra = maxf(0.,(q-p).dot(eje))
+			limite_acera = minf(limite_acera,d+extra)
+			if v.tipo=="Tierra" and d<perfil.y:
+				perfil.y = d
+				tierra_unica = float(v.carriles==1)
+			elif v.tipo=="Ruta" and d<ruta:
+				ruta = d
+				berma = v.berma
+		if calzadas==1 and capa.z<v.ancho*.5+.8 and (v.tipo=="Ruta" or (v.tipo=="Calle" and v.perfil in ["par","unica"])):
+			marca = _pintura(v,p,capa.w)
 	if peso>0:
 		h = lerpf(h,suma/peso,minf(1,peso))
-	terreno.pintura.erase(k)
-	if calzadas==1 and marcas.has(k) and ciudad.mapa.distancias[k]>5:
-		terreno.pintura[k] = marcas[k].values()[0]
-	ciudad.mapa.altitudes[k] = apoyo if is_finite(apoyo) else h
-	if ruta<8:
-		terreno.rutas[k] = ruta
+	if calzadas==1 and marca.w>0. and ciudad.mapa.distancias[k]>5.:
+		terreno.pintura[k] = marca
 	else:
-		terreno.rutas.erase(k)
+		terreno.pintura.erase(k)
+	ciudad.mapa.altitudes[k] = apoyo if is_finite(apoyo) else h
 	if perfil.x<8 or perfil.y<8 or ruta<8:
 		terreno.urbana[k] = perfil
+		terreno.rutas[k] = Vector4(ruta,berma,vereda*smoothstep(3.5,5.55,limite_acera),tierra_unica)
 	else:
+		terreno.rutas.erase(k)
 		terreno.urbana.erase(k)
 	if capas[k].is_empty():
 		capas.erase(k)
+
+func _pintura(v: Dictionary,p: Vector2,s: float) -> Vector4:
+	if s<2.5 or s>v.largo-2.5:
+		return Vector4.ZERO
+	var c: Curve2D = v.curva
+	var avance := c.sample_baked(s-.4).direction_to(c.sample_baked(s+.4))
+	var lateral := avance.cross(p-c.sample_baked(s))
+	# Coordenada continua a lo largo de la curva. El shader repite cada 32 m.
+	var fase: float = (s-v.largo*.5)*(-1 if v.inversa else 1)
+	if floori(maxf(0.,v.largo-16.)/32.)%2:
+		fase += 16.
+	var pista: float = v.laterales[0] if v.perfil in ["par","unica"] else -1.
+	return Vector4(lateral,fase,pista,1.)
 
 func refrescar() -> void:
 	var inicio := Time.get_ticks_usec()
