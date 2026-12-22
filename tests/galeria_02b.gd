@@ -33,7 +33,7 @@ func tecla(k: Key,ctrl := false,mayus := false) -> void:
 
 func probar() -> void:
 	await cargar("main/Barrio02B")
-	j.menu.almacen.raiz = "user://pruebas_02b/"+j.menu.almacen.identificador()+"/"
+	j.menu.almacen.raiz = "res://.local/pruebas_02b/"+j.menu.almacen.identificador()+"/"
 	j.menu.aviso.hide()
 	enfocar(Vector2(12,57),112,-12)
 	for paso in 90:
@@ -65,7 +65,13 @@ func probar() -> void:
 	j.capa(0)
 	tecla(KEY_B)
 	tecla(KEY_2)
-	exigir(e.panel.get_child_count()==6 and e.miniaturas.size()==6,"miniaturas")
+	exigir(e.panel.get_child_count()>=6 and e.miniaturas.size()>=3,"superficies y selectores")
+	for curvo: bool in [true,false]:
+		e.panel.get_child(3).pressed.emit()
+		exigir(e.curva==curvo,"alternar trazado")
+		for indice in 3:
+			exigir(e.panel.get_child(indice).icon!=null,"miniatura de superficie")
+	exigir(e.miniaturas.size()>=6,"tres superficies en ambos trazados")
 	for tam: Vector2i in [Vector2i(1280,720),Vector2i(1366,768),Vector2i(1920,1080)]:
 		for borde: bool in [true,false]:
 			root.borderless = borde

@@ -5,7 +5,7 @@ const TECLAS := {
 	"izquierda":KEY_Q,"derecha":KEY_E,"restaurar":KEY_R,"pausa":KEY_SPACE,
 	"seguir":KEY_TAB,"datos":KEY_F1,"ocultar":KEY_F2,"regenerar":KEY_F3,
 	"pixel":KEY_F4,"foto":KEY_F5,"hora":KEY_F6,"rutas":KEY_F7,
-	"laboratorio":KEY_F8,"cuadrado":KEY_F9,"salir":KEY_ESCAPE
+	"laboratorio":KEY_F8,"cuadrado":KEY_F9,"salir":KEY_ESCAPE,"invertir_via":KEY_I
 }
 
 
