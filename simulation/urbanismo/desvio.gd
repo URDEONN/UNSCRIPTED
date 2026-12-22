@@ -20,9 +20,11 @@ var arbitraje_us := 0
 var diagnostico_us := 0
 var pasos := 0
 var suspendidos := {}
-var invalidas := 0
 var verificando := {}
 var sentidos := {}
+var zonas := {}
+var ocupantes := {}
+var finalizadas: Array[Vector2i] = []
 var flota: Array
 var largos: Array
 var batallas: Array
@@ -102,6 +104,7 @@ func revisar() -> void:
 	conflictos.clear()
 	reservas.clear()
 	sentidos.clear()
+	_agrupar()
 	for v: Viaje in urbanos.values():
 		if v.vigente(ciudad.red):
 			v.revision = revision
@@ -122,6 +125,8 @@ func nuevo(id: int,ids: Array) -> Viaje:
 
 func _recalcular(v: Viaje) -> void:
 	var unidad = flota[v.coche]
+	if ocupantes.get(v.zona)==v.coche:
+		ocupantes.erase(v.zona)
 	var red := ciudad.red
 	var mejor := INF
 	var elegido: Viaje
@@ -163,6 +168,7 @@ func _recalcular(v: Viaje) -> void:
 		elegido.retenido = not elegido.tramos[elegido.indice].g.is_empty()
 		elegido.reservado = elegido.indice==elegido.tramos.size()-1
 		urbanos[v.coche] = elegido
+		_restaurar_zona(elegido)
 		unidad.estado = "desvío"
 	else:
 		# Por ejemplo, se ha demolido el único acceso de una isla.
@@ -225,7 +231,16 @@ func _obstaculo(s: float,g: Dictionary,propio: int) -> int:
 			continue
 		var d := _distancia(u.s,s)
 		# Radio medido hasta los parachoques. Dejar pasar al que ya no puede frenar.
-		if d<LINEA and _interfiere(g,u.sentido) and d<10.+largos[u.tipo]*.5:
+		if d>=LINEA or not _interfiere(g,u.sentido):
+			continue
+		var umbral: float = 10.+largos[u.tipo]*.5
+		if not urbanos.has(propio) and u.sentido!=flota[propio].sentido:
+			# Para entrar al barrio basta que la cola opuesta haya despejado
+			# el barrido del giro. No se ocupa su carril de salida.
+			var pasado := wrapf((u.s-s)*u.sentido,-ciudad.mapa.longitud*.5,ciudad.mapa.longitud*.5)
+			if pasado>0:
+				umbral = 5.5+largos[u.tipo]*.5
+		if d<umbral:
 			return u.id
 	return -1
 
@@ -301,8 +316,79 @@ func _conflicto(a: Dictionary,b: Dictionary) -> bool:
 				break
 	return conflictos[key]
 
+# Si entre las bocas recortadas no caben un vehículo y su resguardo,
+# nadie debe esperar allí. Las bocas contiguas comparten un permiso.
+func _agrupar() -> void:
+	zonas.clear()
+	ocupantes.clear()
+	var red := ciudad.red
+	for n: Vector2i in red.cruces:
+		if zonas.has(n) or red.accesos.has(n):
+			continue
+		var cola := [n]
+		var vistos := {}
+		while not cola.is_empty():
+			var actual: Vector2i = cola.pop_back()
+			if vistos.has(actual):
+				continue
+			vistos[actual] = true
+			var cruce: Dictionary = red.cruces[actual]
+			for id: String in cruce.entradas+cruce.salidas:
+				var c: Dictionary = red.carriles[id]
+				var vecino: Vector2i = c.inicio if c.fin==actual else c.fin
+				if c.via and c.largo<10. and not red.accesos.has(vecino):
+					cola.append(vecino)
+		if vistos.size()>1:
+			for vecino: Vector2i in vistos:
+				zonas[vecino] = n
+	for v: Viaje in urbanos.values():
+		if not v.detenido and v.vigente(ciudad.red):
+			_restaurar_zona(v)
+
+func _restaurar_zona(v: Viaje) -> void:
+	v.fin_zona = -1.
+	for k in v.tramos.size():
+		var t: Dictionary = v.tramos[k]
+		if t.desde>v.distancia:
+			break
+		if not t.g.is_empty() and zonas.has(t.g.nodo) and t.hasta+v.largo*.5>=v.distancia:
+			_tomar_zona(v,k,zonas[t.g.nodo])
+			return
+		if t.g.is_empty() and k>0 and k+1<v.tramos.size() and t.hasta>=v.distancia:
+			var inicio: Vector2i = v.tramos[k-1].g.nodo
+			if zonas.has(inicio) and zonas[inicio]==zonas.get(v.tramos[k+1].g.nodo):
+				_tomar_zona(v,k+1,zonas[inicio])
+				return
+
+func _fin_zona(v: Viaje,k: int,zona: Vector2i) -> int:
+	while k+2<v.tramos.size() and zonas.get(v.tramos[k+2].g.nodo)==zona:
+		k += 2
+	return k
+
+func _tomar_zona(v: Viaje,k: int,zona: Vector2i) -> void:
+	v.fin_zona = v.tramos[_fin_zona(v,k,zona)].hasta+v.largo*.5+.5
+	v.zona = zona
+	ocupantes[zona] = v.coche
+
+func _admitir_zona(v: Viaje,k: int,zona: Vector2i) -> bool:
+	if ocupantes.has(zona):
+		if ocupantes[zona]==v.coche:
+			return true
+		flota[v.coche].bloqueador = ocupantes[zona]
+		return false
+	var t: Dictionary = v.tramos[_fin_zona(v,k,zona)]
+	var salida := v.ruta.sample_baked(t.hasta)
+	for otro: Viaje in urbanos.values():
+		if otro!=v and otro.tramos[otro.indice].id==t.g.hasta and otro.punto.distance_to(salida)<(v.largo+otro.largo)*.5+5.:
+			flota[v.coche].bloqueador = otro.coche
+			return false
+	_tomar_zona(v,k,zona)
+	return true
+
 func _paso_libre(v: Viaje,k: int) -> bool:
 	var giro: Dictionary = v.tramos[k].g
+	if zonas.has(giro.nodo):
+		return _admitir_zona(v,k,zonas[giro.nodo])
 	var salida: Vector2 = v.ruta.sample_baked(v.tramos[k].hasta)
 	for otro: Viaje in urbanos.values():
 		if otro==v or otro.punto.distance_squared_to(Vector2(giro.nodo))>400:
@@ -430,6 +516,10 @@ func paso(unidades: Array,dt: float) -> bool:
 		longitud_recorrida += avance
 		var anterior := v.indice
 		v.actualizar()
+		if v.fin_zona>=0. and v.distancia>=v.fin_zona:
+			if ocupantes.get(v.zona)==v.coche:
+				ocupantes.erase(v.zona)
+			v.fin_zona = -1.
 		if anterior!=v.indice and v.tramos[v.indice].g.is_empty():
 			v.retenido = false
 		u.orientacion = -v.pose(ciudad.mapa).basis.z
@@ -437,6 +527,7 @@ func paso(unidades: Array,dt: float) -> bool:
 			u.s = v.regreso
 			u.avance = 0.
 			urbanos.erase(v.coche)
+			finalizadas.append(v.tramos.back().g.nodo)
 			completos += 1
 			cambio = true
 	return cambio

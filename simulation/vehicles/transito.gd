@@ -153,6 +153,10 @@ func _paso() -> void:
 		v.s = fposmod(v.s+v.sentido*v.avance,mapa.longitud)
 		v.orientacion = direccion(v,v.s)
 		_progreso(v)
+	if desvio and not desvio.finalizadas.is_empty():
+		for n: Vector2i in desvio.finalizadas:
+			desvio.reservas.erase(n)
+		desvio.finalizadas.clear()
 
 
 func _progreso(v: Vehiculo) -> void:

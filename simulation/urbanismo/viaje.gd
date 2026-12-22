@@ -18,6 +18,8 @@ var direccion: Vector2
 var largo: float
 var batalla: float
 var retenido := false
+var fin_zona := -1.
+var zona: Vector2i
 
 func _init(id: int,secuencia: Array,red: RefCounted,mapa: RefCounted,longitud: float,ejes: float) -> void:
 	coche = id
