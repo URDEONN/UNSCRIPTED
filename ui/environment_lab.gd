@@ -7,7 +7,19 @@ signal capa(indice: int)
 
 var archivo := "user://comparaciones.cfg"
 var foco := Vector3.ZERO
-const VISTAS := ["Paisaje","Límites de regiones","Bosque · humedad · suelo","Exclusión vial","Carriles y trayectoria","Árboles generados","Distancias de seguimiento"]
+const VISTAS := ["Paisaje","Límites de regiones","Bosque · humedad · suelo","Exclusión vial","Carriles y trayectoria","Bosque original","Distancias de seguimiento","Vegetación efectiva","Pendiente","Humedad"]
+const LEYENDAS := [
+	"",
+	"Regiones · líneas naranjas cada 32 m",
+	"Suelo · mezcla RGB de 0 a 1\nRojo bosque · verde humedad · azul mancha",
+	"Exclusión vial · franja naranja a < 7 m del eje\nReferencia visual de infraestructura",
+	"Red vial   /   Tab para seguir\n→ sentido   Verde operativo   Azul giro\n◇ amarillo acceso   | extremo   Gris aislado\nNaranja espera o cierre   Rojo sin salida válida\nMorado recorrido seleccionado",
+	"Bosque original · troncos amarillos\nIncluye árboles suprimidos por las obras",
+	"Seguimiento · distancia disponible\nTurquesa suficiente · rojo bajo el objetivo",
+	"Vegetación efectiva · troncos turquesa\nÁrboles tras las exclusiones de obras",
+	"Pendiente del terreno · verde 0 % a naranja 32 % o más",
+	"Humedad relativa del generador · ocre 0 a azul 1"
+]
 var campos := {}
 var columna := VBoxContainer.new()
 var mensaje := Label.new()

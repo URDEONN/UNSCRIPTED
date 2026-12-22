@@ -41,7 +41,7 @@ func aplicar(o: Dictionary,alta: bool) -> void:
 					if d>7:
 						continue
 					for i in [-4,-2,0,2,4]:
-						var q := c.sample_baked(s+i)
+						var q := c.sample_baked(s+i*float(ciudad.PERFILES[o.tipo][2])*.5)
 						capa.x += ciudad.mapa._muestra(original,q.x,q.y)*.2
 					capa.y = (1.-smoothstep(3.6,7.,d))*smoothstep(3.,8.,ciudad.mapa.distancias[k])
 					capa.z = d
@@ -90,7 +90,8 @@ func _combinar(k: int) -> void:
 	var h := original[k]
 	var peso := 0.
 	var suma := 0.
-	var perfil := Vector2(8,0)
+	var perfil := Vector2(8,8)
+	var ruta := 8.
 	var calzadas := 0
 	var apoyo := INF
 	bosque.exclusion.erase(k)
@@ -101,18 +102,28 @@ func _combinar(k: int) -> void:
 			apoyo = capa.x
 		peso += capa.y
 		suma += capa.x*capa.y
-		if capa.z<perfil.x:
-			perfil = Vector2(capa.z,capa.w)
+		if capa.w==1:
+			# Unión suave de calzadas. El contorno exterior genera el bordillo común.
+			var radio := 1.65
+			var mezcla := maxf(0,radio-absf(perfil.x-capa.z))
+			perfil.x = minf(perfil.x,capa.z)-mezcla*mezcla/(4*radio)
+		elif capa.w==-3:
+			perfil.y = minf(perfil.y,capa.z)
+		elif capa.w==0:
+			ruta = minf(ruta,capa.z)
 		if capa.z<5.7 or capa.w==-1:
 			bosque.exclusion[k] = true
 	if peso>0:
 		h = lerpf(h,suma/peso,minf(1,peso))
 	terreno.pintura.erase(k)
 	if calzadas==1 and marcas.has(k) and ciudad.mapa.distancias[k]>5:
-		perfil.y = -1
 		terreno.pintura[k] = marcas[k].values()[0]
 	ciudad.mapa.altitudes[k] = apoyo if is_finite(apoyo) else h
-	if perfil.x<8:
+	if ruta<8:
+		terreno.rutas[k] = ruta
+	else:
+		terreno.rutas.erase(k)
+	if perfil.x<8 or perfil.y<8 or ruta<8:
 		terreno.urbana[k] = perfil
 	else:
 		terreno.urbana.erase(k)

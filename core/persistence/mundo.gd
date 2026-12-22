@@ -1,0 +1,225 @@
+extends RefCounted
+## Contrato de datos puros. No se guardan Resources, referencias a nodos ni índices derivados.
+const Ciudad = preload("res://simulation/urbanismo/ciudad.gd")
+const Transito = preload("res://simulation/vehicles/transito.gd")
+const VERSION := 1
+const GENERADOR := 1
+const MOVIL := ["id","tipo","sentido","s","avance","velocidad","deseada","aceleracion","frenando","estado","recorrido","orientacion","margen","separacion"]
+const TERRENO := ["id","tipo","p","giro","tam","solar","via","frente","acceso","entrada","salida","minimo","maximo","cota","tiempo","edificio"]
+const CAMARA := ["foco","size","objetivo","nivel","angulo","giro","seguimiento"]
+const AMBIENTE := ["semilla","densidad","hora","viento","cantidad","kmh","tiempo"]
+var error := ""
+
+func extraer(o: Variant,campos: Array) -> Dictionary:
+	var r := {}
+	for k: String in campos:
+		r[k] = o[k]
+	return r
+
+func capturar(j: Node,id: String,nombre: String,creado: int) -> Dictionary:
+	var c: Ciudad = j.editor.ciudad
+	var t: Transito = j.trafico
+	var d := t.desvio
+	var s := {formato=VERSION,generador=GENERADOR,juego="0.2B",dimension=512,id=id,nombre=nombre,
+		creado=creado,fecha=int(Time.get_unix_time_from_system()*1000),mundo=extraer(j,AMBIENTE),
+		camara=extraer(j.camara,CAMARA),pausa=j.anterior_pausa if j.menu.visible else j.pausado,
+		reloj=c.reloj,resto=t.resto,duracion=c.duracion,siguiente=c.siguiente,objetos=[],vehiculos=[],
+		viajes=d.viajes,completos=d.completos,distancia=d.longitud_recorrida,cierres=d.cierres.keys()}
+	for o: Dictionary in c.objetos.values():
+		if o.clase=="via":
+			s.objetos.append({id=o.id,tipo=o.tipo,a=o.curva.get_point_position(0),b=o.curva.get_point_position(1),
+				control=o.control if o.control.is_finite() else null,pendiente=o.pendiente,media=o.media})
+		else:
+			s.objetos.append(extraer(o,TERRENO))
+	for u in t.flota:
+		var v := extraer(u,MOVIL)
+		if d.urbanos.has(u.id):
+			var viaje: RefCounted = d.urbanos[u.id]
+			if viaje.detenido:
+				v.aislado = {p=viaje.punto,dir=viaje.direccion,carril=viaje.tramos[0].id}
+			else:
+				v.urbano = extraer(viaje,["ids","distancia","espera","reservado","retenido","cedentes"])
+		s.vehiculos.append(v)
+	return s.duplicate(true)
+
+func numero(n: Variant,a: float,b: float) -> bool:
+	return (n is int or n is float) and is_finite(n) and n>=a and n<=b
+
+func entero(n: Variant,a: int,b: int) -> bool:
+	return n is int and n>=a and n<=b
+
+func punto(p: Variant) -> bool:
+	return p is Vector2 and p.is_finite() and absf(p.x)<=512 and absf(p.y)<=512
+
+func cabecera(s: Dictionary) -> bool:
+	error = "Formato o generador incompatible"
+	if s.get("formato")!=VERSION or s.get("generador")!=GENERADOR or s.get("dimension")!=512 or s.get("juego")!="0.2B":
+		return false
+	error = "Metadatos incompletos"
+	if not (s.get("id") is String and s.id.length()==32 and s.id.is_valid_hex_number() and s.get("nombre") is String and s.nombre.length()>=1 and s.nombre.length()<=64):
+		return false
+	if not (s.get("creado") is int and s.get("fecha") is int and s.get("pausa") is bool and s.get("objetos") is Array and s.objetos.size()<=8192 and s.get("vehiculos") is Array):
+		return false
+	if not (s.get("mundo") is Dictionary and s.mundo.has_all(AMBIENTE) and s.get("camara") is Dictionary and s.camara.has_all(CAMARA)):
+		return false
+	var m: Dictionary = s.mundo
+	var a: Dictionary = s.camara
+	error = "Parámetros del mundo fuera de rango"
+	if not (entero(m.semilla,1,2147483647) and entero(m.cantidad,0,64) and s.vehiculos.size()==m.cantidad*2 and numero(m.kmh,10,95) and numero(m.tiempo,0,1e12) and numero(m.viento,0,2) and entero(m.hora,0,3)):
+		return false
+	if not (m.densidad is Vector3 and m.densidad.is_finite() and m.densidad==m.densidad.clamp(Vector3.ZERO,Vector3.ONE*2)):
+		return false
+	if not (a.foco is Vector3 and a.foco.is_finite() and numero(a.size,4,130) and numero(a.objetivo,4,130) and numero(a.angulo,10,85) and numero(a.giro,-1e10,1e10) and entero(a.nivel,0,3) and entero(a.seguimiento,-1,s.vehiculos.size()-1)):
+		return false
+	if not (numero(s.get("duracion"),.1,1e5) and numero(s.get("reloj"),-1e-6,.034) and numero(s.get("resto"),-1e-6,.034) and entero(s.get("siguiente"),1,2147483647) and s.get("cierres") is Array):
+		return false
+	if not (entero(s.get("viajes"),0,2147483647) and entero(s.get("completos"),0,s.viajes) and numero(s.get("distancia"),0,1e15)):
+		return false
+	error = ""
+	return true
+
+func preparar(s: Dictionary) -> Dictionary:
+	if not cabecera(s):
+		return {}
+	var m: Dictionary = s.mundo
+	var mapa := Ciudad.Mapa.new(m.semilla)
+	var c := Ciudad.new(mapa)
+	c.duracion = s.duracion
+	c.reloj = s.reloj
+	for o in s.objetos:
+		error = "Identificador de construcción inválido o repetido"
+		if not (o is Dictionary and entero(o.get("id"),1,s.siguiente-1) and o.get("tipo") is String) or c.objetos.has(o.id):
+			return {}
+		if Ciudad.PERFILES.has(o.tipo):
+			error = "Geometría vial inválida"
+			if not (punto(o.get("a")) and punto(o.get("b")) and o.has("control") and (o.control==null or punto(o.control)) and numero(o.get("pendiente"),0,1) and numero(o.get("media"),0,1)):
+				return {}
+			c.siguiente = o.id
+			var via := c.trazar(o.a,o.b,o.tipo,Vector2.INF if o.control==null else o.control,true)
+			if not c.confirmar(via):
+				error += " · "+via.error
+				return {}
+			via.pendiente = o.pendiente
+			via.media = o.media
+		else:
+			error = "Parcela o construcción inválida"
+			if not _lote(c,o):
+				return {}
+	error = "Enlaces de infraestructura inconsistentes"
+	if not c.red.errores.is_empty():
+		return {}
+	for o: Dictionary in c.objetos.values():
+		if o.clase=="via":
+			continue
+		if o.via!=-1 and not c.vias.has(o.via):
+			return {}
+		if o.solar and (not c.objetos.has(o.solar) or c.objetos[o.solar].clase!="solar" or c.objetos[o.solar].edificio!=o.id):
+			return {}
+		if o.edificio and (not c.objetos.has(o.edificio) or c.objetos[o.edificio].clase!="obra" or c.objetos[o.edificio].solar!=o.id):
+			return {}
+	c.siguiente = s.siguiente
+	c.historial.clear()
+	c.futuros.clear()
+	var t := Transito.new(mapa,m.cantidad,m.kmh)
+	t.desvio = Transito.Desvio.new(c)
+	t.resto = s.resto
+	error = "Flota o itinerario incompatible"
+	if not _trafico(s,t,c):
+		return {}
+	error = ""
+	return {datos=s,ciudad=c,trafico=t}
+
+func _lote(c: Ciudad,dato: Dictionary) -> bool:
+	if not dato.has_all(TERRENO) or not (dato.tipo=="Solar" or Ciudad.MODELOS.has(dato.tipo)):
+		return false
+	for k: String in ["p","tam","frente","acceso","entrada","salida"]:
+		if not punto(dato[k]):
+			return false
+	if not (numero(dato.giro,-1e6,1e6) and numero(dato.tiempo,0,c.duracion) and numero(dato.minimo,-100,100) and numero(dato.maximo,dato.minimo,100) and numero(dato.cota,dato.minimo,dato.maximo)):
+		return false
+	if not (entero(dato.solar,0,2147483647) and entero(dato.edificio,0,2147483647) and entero(dato.via,-1,2147483647)):
+		return false
+	var o := extraer(dato,TERRENO)
+	var solar: bool = o.tipo=="Solar"
+	if solar and (o.solar or not numero(o.tam.x,4,100) or not numero(o.tam.y,4,100)):
+		return false
+	if not solar and (o.edificio or o.tam!=Ciudad.MODELOS[o.tipo][1]):
+		return false
+	o.clase = "solar" if solar else "obra"
+	o.garaje = o.tipo in ["R02","R03","R04","P01","P02"]
+	o.uso = "Mixto" if solar else Ciudad.CLASES[o.tipo]
+	o.superficie = o.tam.x*o.tam.y if solar else Ciudad.AREAS[o.tipo]
+	o.pendiente = (o.maximo-o.minimo)/o.tam.length()
+	o.etapa = 1
+	o.error = ""
+	o.pol = PackedVector2Array()
+	for signo: Vector2 in [Vector2.ONE,Vector2(-1,1),-Vector2.ONE,Vector2(1,-1)]:
+		var p: Vector2 = o.p+(signo*o.tam*.5).rotated(o.giro)
+		if maxf(absf(p.x),absf(p.y))>254.01:
+			return false
+		o.pol.append(p)
+	c.objetos[o.id] = o
+	c.actualizar(o)
+	return true
+
+func _trafico(s: Dictionary,t: Transito,c: Ciudad) -> bool:
+	var d := t.desvio
+	d.viajes = s.viajes
+	d.completos = s.completos
+	d.longitud_recorrida = s.distancia
+	for id in s.cierres:
+		if not id is int or not c.vias.has(id) or id==0:
+			return false
+		d.cierres[id] = true
+	for i in t.flota.size():
+		var o: Variant = s.vehiculos[i]
+		var u := t.flota[i]
+		if not (o is Dictionary and o.has_all(MOVIL) and o.id==i and o.tipo==u.tipo and o.sentido==u.sentido):
+			return false
+		if not (numero(o.s,0,c.mapa.longitud) and numero(o.avance,0,2) and numero(o.velocidad,0,50) and numero(o.deseada,0,50) and numero(o.aceleracion,-2000,2000) and numero(o.recorrido,0,1e15) and numero(o.margen,0,4) and numero(o.separacion,0,2000)):
+			return false
+		if not (o.frenando is bool and o.estado is String and o.orientacion is Vector3 and o.orientacion.is_finite()):
+			return false
+		for k: String in MOVIL:
+			u[k] = o[k]
+		if o.has("aislado"):
+			var a: Variant = o.aislado
+			if not (a is Dictionary and punto(a.get("p")) and punto(a.get("dir")) and is_equal_approx(a.dir.length(),1.) and a.get("carril") is String and c.red.carriles.has(a.carril)):
+				return false
+			if c.cerca(a.p).d>4 or o.has("urbano") or u.velocidad!=0:
+				return false
+			var detenido := d.nuevo(i,[])
+			detenido.inmovilizar(a.p,a.dir,c.red.carriles[a.carril])
+			d.urbanos[i] = detenido
+		if not o.has("urbano"):
+			continue
+		var r: Variant = o.urbano
+		if not (r is Dictionary and r.get("ids") is Array and r.ids.size()>=3 and r.ids.size()<=c.red.carriles.size()+2 and r.get("reservado") is bool and r.get("retenido") is bool and r.get("cedentes") is Dictionary and numero(r.get("espera"),0,1e12)):
+			return false
+		for k in r.cedentes:
+			if not entero(k,0,t.flota.size()-1) or not r.cedentes[k] is bool:
+				return false
+		for k in r.ids.size():
+			var id: Variant = r.ids[k]
+			if not id is String or not c.red.compatible(id,o.tipo):
+				return false
+			var carril: Dictionary = c.red.carriles[id]
+			if k==0 or k==r.ids.size()-1:
+				if carril.via!=0 or carril.signo!=u.sentido:
+					return false
+			elif not carril.via:
+				return false
+			if k>0 and not c.red.conectores.has(r.ids[k-1]+">"+id):
+				return false
+		var v := d.nuevo(i,r.ids)
+		if not numero(r.get("distancia"),0,v.ruta.get_baked_length()):
+			return false
+		v.distancia = r.distancia
+		v.reservado = r.reservado
+		v.retenido = r.retenido
+		v.cedentes = r.cedentes.duplicate()
+		v.espera = r.espera
+		v.actualizar()
+		d.urbanos[i] = v
+	t.ordenar()
+	return true

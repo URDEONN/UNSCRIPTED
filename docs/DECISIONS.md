@@ -26,3 +26,6 @@
 |09 · Una superficie por tesela|Los cruces superpuestos causan parpadeo y rompen la continuidad.|Combinar perfiles sobre vértices comunes y mantener la topología en intervalos lógicos.|
 |10 · Cambios reversibles|Las restauraciones por copia de la comarca alteran parcelas vecinas y consumen memoria.|Registrar operaciones por ID, recomponer contribuciones desde la base y restaurar sólo los lotes afectados.|
 |11 · Capacidad y ocupación|Construir una casa no demuestra que exista un residente.|Mantener población a cero. El catálogo declara plazas futuras.|
+|12 · Cruces compartidos|La interpolación de códigos de material creaba manchas entre tierra y asfalto.|Usar campos de distancia por perfil sobre la misma triangulación. El asfalto tiene prioridad y la acera se estrecha junto a perfiles sin vereda.|
+|13 · Navegación 02B|La excursión única perdía vigencia al prolongar la calle.|Planificar por carril y tiempo de viaje. Reservar movimientos conflictivos y conservar al vehículo aislado en espera de una conexión.|
+|14 · Partidas locales|Perder un archivo durante una sustitución dañaría el mundo.|Crear generaciones independientes por ID, verificar los bytes y preparar la simulación antes de cambiar la escena. Separar los ensayos de F8.|

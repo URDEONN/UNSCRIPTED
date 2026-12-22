@@ -1,6 +1,6 @@
 # UNSCRIPTED
 
-Simulador de sociedades autónomas para Windows. **Sprint 02A** permite transformar la comarca de 512 × 512 m en un barrio. Pulsa **B** para construir. La partida actual se conserva en memoria hasta cerrar. [Informe urbano](docs/SPRINT_02A_REPORT.md) y [registro rural](docs/SPRINT_01_REPORT.md).
+Simulador de sociedades autónomas para Windows. **Sprint 02B** permite construir y guardar barrios en una comarca de 512 × 512 m. Pulsa **B** para editar y **Esc** para gestionar partidas. [Informe urbano](docs/SPRINT_02A_REPORT.md) y [registro rural](docs/SPRINT_01_REPORT.md).
 
 ## Inicio
 
@@ -23,7 +23,14 @@ También se puede importar project.godot desde el gestor de Godot. La entrada es
 |F3, F4|Siguiente semilla, alternar resolución nativa|
 |F5, F6|Capturar en captures/sprint_01/final, cambiar luz|
 |F7, F8, F9|Ver carriles, abrir o cerrar EnvironmentLab, alternar vista cuadrada|
-|Escape|Cerrar laboratorio o abrir y cerrar el menú de pausa|
+|Escape|Cancelar herramienta, cerrar laboratorio o abrir y cerrar la pausa|
+|Ctrl + S, Ctrl + Mayús + S, Ctrl + O|Guardar rápido, guardar como mundo independiente, abrir partidas|
+
+## Partidas
+
+Al iniciar se abre la comarca rural. **Esc → Continuar última partida** busca la copia válida más reciente por fecha de escritura. **Nuevo mundo** inicia otra comarca. El guardado rápido asigna un nombre inicial si hace falta. Para poner un nombre personalizado usa **Guardar como**. Cada mundo tiene dos copias manuales (actual y respaldo) y hasta tres automáticas. **Opciones** permite desactivar el autoguardado o fijar 5, 10, 15 o 30 minutos. El valor inicial es 10.
+
+El selector muestra fecha UTC, versión, edificios, semilla y tipo de copia. Ante un archivo dañado, elige **Respaldo** o **Auto** y guarda como otra partida. Los archivos están en `user://saves/`. Consulta la ruta de Windows con `.\tools\Sprint-02B.ps1 Ruta`. Una carga reinicia el historial de edición. Los ensayos de F8 siguen separados.
 
 En la ventana del editor F5, F6 y F8 pueden controlar la ejecución de escenas. Probar las teclas en la ventana independiente con foco. En diagnóstico se conservan WASD, Q/E, rueda, espacio para la esfera, F1, F2, F5 en captures/diagnostics y Escape para cerrar.
 
@@ -39,11 +46,16 @@ En la ventana del editor F5, F6 y F8 pueden controlar la ejecución de escenas. 
 |Espacio|Pausar simulación y obras manteniendo la edición. «Terminar obra» permite completarla en pausa|
 |F10, F11, F12, V en UrbanLab|Alternar escala cercana y aérea, forzar etapa y pausar, reiniciar laboratorio, mostrar tramos, frentes y huellas|
 
-Con 2 elige Calle y pulsa sobre el eje de la carretera rural. Marca el extremo. La curva pide inicio, control y final. El último punto permite continuar el trazado. Con 1 selecciona la calle nueva, pulsa 3 y utiliza **Parcelar vía** para dejar solares libres o **Poblar vía** para crear solares con vivienda. Para construir directamente pulsa 4 y acerca el cursor al borde de la calle. La línea hacia la vía indica la entrada. En modo libre orienta esa entrada hacia la calzada. El contorno rojo indica que debes corregir el emplazamiento.
+Con 2 elige Calle y pulsa sobre el eje de la carretera rural. Marca el extremo. La curva pide inicio, control y final. El último punto permite continuar el trazado. Con 1 selecciona la calle nueva y utiliza **Parcelar vía** para dejar solares libres o **Poblar vía** para crear solares con vivienda. Para construir directamente pulsa 4 y acerca el cursor al borde de la calle. La línea hacia la vía indica la entrada. En modo libre orienta esa entrada hacia la calzada. El contorno rojo indica que debes corregir el emplazamiento.
+
+También puedes usar **3** para parcelar. **Prolongar vía** toma el extremo más cercano al clic. **Inspeccionar** alterna F7. **Cerrar al tráfico** impide asignar nuevos viajes que pasen por la vía. Los viajes asignados continúan. Para retirarla espera a que indique despejada y pulsa **Demoler selección**. La selección se conserva si hay ocupación. Los enlaces rectos de 6 a 9 m requieren dos ejes existentes.
 
 F3 y el cambio de semilla en EnvironmentLab quedan bloqueados tras la primera operación para proteger el historial. F6 alterna mañana, mediodía, tarde y nublado. F9 cambia el mundo a 720 × 720 dentro de la ventana. F2 oculta también las guías.
 
 ```powershell
+.\tools\Sprint-02B.ps1 Barrio
+.\tools\Sprint-02B.ps1 Validar
+.\tools\Sprint-02B.ps1 Perfil
 .\tools\Urbano.ps1 Editor
 .\tools\Urbano.ps1 Barrio
 .\tools\Urbano.ps1 Laboratorio

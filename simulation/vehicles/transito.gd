@@ -30,7 +30,13 @@ var resto := 0.0
 var limite: float
 var minima := INF
 const Desvio = preload("res://simulation/urbanismo/desvio.gd")
-var desvio: Desvio
+var desvio: Desvio:
+	set(valor):
+		desvio = valor
+		if desvio:
+			desvio.largos = LARGOS
+			desvio.batallas = BATALLAS
+			desvio.flota = flota
 
 
 func _init(m: Mapa, cantidad := 28, kmh := 64.0) -> void:
@@ -71,8 +77,8 @@ func direccion(v: Vehiculo, s: float) -> Vector3:
 
 
 func pose(v: Vehiculo) -> Transform3D:
-	if desvio and desvio.activo and desvio.coche==v.id:
-		return desvio.pose()
+	if desvio and desvio.urbanos.has(v.id):
+		return desvio.urbanos[v.id].pose(mapa)
 	var s := v.s+v.sentido*v.avance*resto/PASO
 	return Transform3D(Basis.looking_at(direccion(v,s),Vector3.UP),mapa.carril(s,v.sentido))
 
@@ -89,7 +95,7 @@ func _paso() -> void:
 		ordenar()
 	# Leer todos los líderes antes de modificar sus velocidades.
 	for v in flota:
-		if desvio and desvio.activo and v.id==desvio.coche:
+		if desvio and desvio.urbanos.has(v.id):
 			continue
 		var otro := flota[v.lider]
 		var libre := distancia(v)
@@ -107,9 +113,11 @@ func _paso() -> void:
 		v.aceleracion = clampf((minf(objetivo,seguir)-v.velocidad)*1.45,-v.freno,acelerar)
 		v.frenando = v.aceleracion<-.55
 	for v in flota:
-		if desvio and desvio.activo and v.id==desvio.coche:
+		if desvio and desvio.urbanos.has(v.id):
 			continue
 		v.velocidad = clampf(v.velocidad+v.aceleracion*PASO,0,maxf(0,v.separacion-1.6)/PASO)
+		if desvio and not desvio.reservas.is_empty():
+			v.velocidad = minf(v.velocidad,desvio.margen_rural(v)/PASO)
 		v.avance = PASO*v.velocidad
 		v.recorrido += v.avance
 		v.s = fposmod(v.s+v.sentido*v.avance,mapa.longitud)
@@ -117,10 +125,11 @@ func _paso() -> void:
 
 
 func ordenar() -> void:
-	var carril: Array[Vehiculo] = []
-	for v in flota:
-		if v.sentido==1 and not (desvio.activo and v.id==desvio.coche):
-			carril.append(v)
-	carril.sort_custom(func(a: Vehiculo,b: Vehiculo) -> bool: return a.s<b.s)
-	for i in carril.size():
-		carril[i].lider = carril[(i+1)%carril.size()].id
+	for signo: int in [-1,1]:
+		var carril: Array[Vehiculo] = []
+		for v in flota:
+			if v.sentido==signo and not desvio.urbanos.has(v.id):
+				carril.append(v)
+		carril.sort_custom(func(a: Vehiculo,b: Vehiculo) -> bool: return a.s*signo<b.s*signo)
+		for i in carril.size():
+			carril[i].lider = carril[(i+1)%carril.size()].id

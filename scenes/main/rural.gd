@@ -10,13 +10,16 @@ const Captura = preload("res://core/persistence/captura.gd")
 const Barrio = preload("res://simulation/urbanismo/barrio.gd")
 var editor := preload("res://ui/urbanismo.gd").new()
 @export var barrio := false
+@export var integracion := false
 @export var urbano := false
 @export var escala := false
 var patron: Node3D
 @export var abrir_lab := false
 var lab := Lab.new()
 var panel := Label.new()
-var menu := PanelContainer.new()
+var leyenda := Label.new()
+var cambios_capa := -1
+var menu := preload("res://ui/partidas.gd").new()
 var guias := preload("res://rendering/indicadores.gd").new()
 var estelas := preload("res://vfx/estelas.gd").new()
 var intervalo := 0.0
@@ -100,9 +103,13 @@ func _ready() -> void:
 	generar()
 	_herramientas()
 	editor.montar(self)
+	menu.montar(self)
 	if barrio or urbano:
-		Barrio.calles(editor.ciudad)
-		Barrio.poblar(editor.ciudad)
+		if integracion:
+			Barrio.integrar(editor.ciudad)
+		else:
+			Barrio.calles(editor.ciudad)
+			Barrio.poblar(editor.ciudad)
 		editor.obras.refrescar()
 		camara.foco = Vector3(1,0,51)
 		camara.giro = -12
@@ -123,19 +130,42 @@ func _ready() -> void:
 	print("UNSCRIPTED_RURAL_OK ",metricas())
 
 
-func generar() -> void:
+func restaurar(preparado: Dictionary) -> void:
+	var s: Dictionary = preparado.datos
+	for campo: String in menu.almacen.mundo.AMBIENTE:
+		set(campo,s.mundo[campo])
+	generar(preparado)
+	camara.velocidad = Vector2.ZERO
+	camara.arrastrando = false
+	for campo: String in menu.almacen.mundo.CAMARA:
+		camara.set(campo,s.camara[campo])
+	camara.actualizar()
+	iluminar()
+	anterior_pausa = s.pausa
+	pausado = s.pausa
+	bosque.soplar(tiempo,viento,direccion,rapidez)
+	estelas.hide()
+	estadisticas()
+
+func generar(preparado := {}) -> void:
 	if terreno.is_inside_tree():
 		terreno.free()
 		terreno = Terreno.new()
-	mapa = Comarca.new(semilla)
+	mapa = Comarca.new(semilla) if preparado.is_empty() else preparado.ciudad.mapa
+	bosque.exclusion.clear()
 	if editor.is_inside_tree():
-		editor.reiniciar()
+		editor.reiniciar(preparado.get("ciudad"))
 	mundo.add_child(terreno)
 	terreno.construir(mapa)
 	if not bosque.is_inside_tree():
 		mundo.add_child(bosque)
 	plantar()
-	reiniciar()
+	if preparado.is_empty():
+		reiniciar()
+	else:
+		trafico = preparado.trafico
+		editor.reconstruir()
+		flota.montar(trafico)
 	capa(guias.modo)
 
 
@@ -190,6 +220,7 @@ func encuadrar() -> void:
 func _process(dt: float) -> void:
 	if controlado:
 		return
+	menu.reloj(dt)
 	if not pausado:
 		simular(1./60. if paso_fijo else dt)
 	intervalo += dt
@@ -197,8 +228,12 @@ func _process(dt: float) -> void:
 		intervalo = 0.
 		if panel.is_visible_in_tree():
 			estadisticas()
-		if guias.modo==6:
-			capa(6)
+		if interfaz.visible and guias.modo:
+			var modo := guias.modo
+			if modo==6 or (modo==7 and cambios_capa!=editor.ciudad.revision) or (modo==4 and (guias.revision!=editor.ciudad.red.revision or guias.seleccionado!=camara.seguimiento or guias.firma!=guias.estado(trafico))):
+				capa(modo)
+			else:
+				explicar()
 	if paso_fijo or menu.visible or get_viewport().gui_get_focus_owner() is LineEdit:
 		return
 	if camara.seguimiento>=0:
@@ -218,7 +253,14 @@ func simular(dt: float) -> void:
 	bosque.soplar(tiempo,viento,direccion,rapidez)
 
 
+func _notification(what: int) -> void:
+	if what==NOTIFICATION_WM_CLOSE_REQUEST and is_node_ready():
+		menu.solicitar("salir")
+
 func _unhandled_input(e: InputEvent) -> void:
+	if menu.atajo(e):
+		get_viewport().set_input_as_handled()
+		return
 	if menu.visible and not e.is_action_pressed("salir"):
 		return
 	if urbano and e is InputEventKey and e.keycode in [KEY_F10,KEY_F11,KEY_F12]:
@@ -271,6 +313,8 @@ func _unhandled_input(e: InputEvent) -> void:
 			intervalo = -2.
 			return
 		semilla += 1
+		menu.nueva_identidad()
+		menu.cambios = true
 		generar()
 	elif e.is_action_pressed("pixel") or e.is_action_pressed("cuadrado"):
 		var nuevo := 3 if e.is_action_pressed("pixel") else 4
@@ -280,6 +324,7 @@ func _unhandled_input(e: InputEvent) -> void:
 		encuadrar()
 	elif e.is_action_pressed("hora"):
 		hora = (hora+1)%4
+		menu.cambios = true
 		iluminar()
 
 
@@ -319,6 +364,11 @@ func metricas() -> Dictionary:
 
 
 func _herramientas() -> void:
+	interfaz.add_child(leyenda)
+	leyenda.add_theme_stylebox_override("normal",Lab.estilo())
+	leyenda.add_theme_font_size_override("font_size",15)
+	leyenda.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	leyenda.hide()
 	interfaz.add_child(panel)
 	panel.position = Vector2(24,24)
 	panel.add_theme_stylebox_override("normal",Lab.estilo())
@@ -330,36 +380,19 @@ func _herramientas() -> void:
 	lab.restaurar.connect(predeterminado)
 	lab.hide()
 	interfaz.add_child(menu)
-	menu.add_theme_stylebox_override("panel",Lab.estilo())
-	var lista := VBoxContainer.new()
-	menu.add_child(lista)
-	var titulo := Label.new()
-	titulo.text = "UNSCRIPTED    /    PAUSA"
-	lista.add_child(titulo)
-	for texto: String in ["Continuar","Cerrar juego"]:
-		var b := Button.new()
-		b.text = texto
-		b.pressed.connect(alternar_menu if texto=="Continuar" else _salir)
-		lista.add_child(b)
-	menu.set_anchors_and_offsets_preset(Control.PRESET_CENTER,Control.PRESET_MODE_MINSIZE)
 	menu.hide()
 	if abrir_lab:
 		alternar_lab()
 
 
-func _salir() -> void:
-	get_tree().quit()
-
-
 func alternar_menu() -> void:
-	menu.visible = not menu.visible
 	if menu.visible:
-		visibilidad(true)
-		anterior_pausa = pausado
-		pausado = true
+		if menu.pagina=="pausa" or menu.pagina=="cambios":
+			menu.reanudar()
+		else:
+			menu.principal()
 	else:
-		pausado = anterior_pausa
-
+		menu.principal()
 
 func alternar_lab() -> void:
 	visibilidad(true)
@@ -406,9 +439,47 @@ func estadisticas() -> void:
 
 
 func capa(i: int) -> void:
-	guias.mostrar(i,mapa,bosque.posiciones,trafico)
+	guias.seleccionado = camara.seguimiento
+	if editor.ciudad:
+		cambios_capa = editor.ciudad.revision
+	guias.mostrar(i,mapa,bosque.efectivas() if i==7 else bosque.posiciones,trafico)
+	if leyenda.is_inside_tree():
+		explicar()
 	terreno.material.set_shader_parameter("depurar",i if interfaz.visible else 0)
 
+
+func explicar() -> void:
+	var i := guias.modo
+	leyenda.visible = i>0
+	if not i:
+		return
+	var texto: String = Lab.LEYENDAS[i]
+	if i==4 and trafico.desvio:
+		var d := trafico.desvio
+		texto += "\n%d carriles · %d en barrio · %d incidencias"%[d.ciudad.red.carriles.size(),d.urbanos.size(),d.ciudad.red.errores.size()]
+		if camara.seguimiento>=0:
+			var u := trafico.flota[camara.seguimiento]
+			texto += "\n#%d · modelo %d · %.1f km/h · %s"%[u.id,u.tipo,u.velocidad*3.6,u.estado]
+			if d.urbanos.has(u.id):
+				var v = d.urbanos[u.id]
+				texto += "\n%s → %s"%[v.tramos[v.indice].id,v.destino]
+			else:
+				texto += "\nRuta rural · sentido %+d"%u.sentido
+	elif i in [2,8,9] and editor.is_inside_tree():
+		var p := editor.punto(get_viewport().get_mouse_position())
+		if p.is_finite() and p.abs().x<=255 and p.abs().y<=255:
+			var agua := .5+.5*mapa.humedad.get_noise_2d(p.x,p.y)
+			if i==8:
+				var dx := mapa.altura(p.x+1,p.y)-mapa.altura(p.x-1,p.y)
+				var dz := mapa.altura(p.x,p.y+1)-mapa.altura(p.x,p.y-1)
+				texto += "\nCursor · %.1f %%"%(Vector2(dx,dz).length()*50)
+			else:
+				texto += "\nCursor · humedad %.2f"%agua
+				if i==2:
+					texto += " · bosque %.2f · mancha %.2f"%[mapa.bosque(p.x,p.y),.5+.5*mapa.mancha.get_noise_2d(p.x,p.y)]
+	leyenda.text = texto
+	leyenda.reset_size()
+	leyenda.position = Vector2(get_viewport().get_visible_rect().size.x-leyenda.size.x-16,16)
 
 func ajustes() -> Dictionary:
 	return {"foco":camara.foco,"preset":preset,"hora":hora,"calidad":calidad,"capa":guias.modo,"semilla":semilla,
@@ -418,6 +489,7 @@ func ajustes() -> Dictionary:
 
 
 func aplicar(v: Dictionary) -> void:
+	menu.cambios = true
 	camara.foco = v.get("foco",Vector3.ZERO)
 	camara.velocidad = Vector2.ZERO
 	var nuevo := Vector3(v.arboles,v.pasto,v.flores)

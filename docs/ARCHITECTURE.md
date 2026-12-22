@@ -2,7 +2,11 @@
 
 ## Implementado
 
-El [sistema urbano](URBANISMO.md) añade Ciudad, Obras, Desvío y el editor a la entrada rural. Barrio y UrbanLab son configuraciones de ese mismo montaje.
+El [sistema urbano](URBANISMO.md) añade Ciudad, Obras, Desvío y el editor a la entrada rural. Barrio, Barrio02B y UrbanLab son configuraciones de ese mismo montaje.
+
+La ciudad conserva los trazados y sus ID. Red recompone carriles dirigidos y conectores. Desvío administra los viajes y las reservas, y Transito conserva los vehículos. Una vía se retira como una operación aun cuando corte varios ejes. El terreno recompone la contribución de cada trazado y edificio desde las alturas originales.
+
+`core/persistence/mundo.gd` define el formato 1 para generador 1, con datos de mundo, reloj, cámara, trazados, solares, obras, flota e itinerarios. La variante de edificio deriva del ID y la pintura del vehículo, de su modelo. `partidas.gd` usa una cabecera UNS1, suma SHA-256 y variantes binarias sin objetos. Es una comprobación de integridad, sin autenticación. Escribe y relee un temporal, lo renombra a un nombre único, lo comprueba y rota por ID y categoría. No se garantiza atomicidad ante fallo del equipo. Se valida la versión y se construye una ciudad lógica separada antes de reemplazar la vista. Se descartan el historial y las selecciones del editor. El reloj y la pausa pertenecen a la partida. El intervalo de autoguardado y la calidad gráfica son independientes. No hay migración de esquemas desconocidos.
 
 La entrada scenes/main/rural.tscn compone el SubViewport, la cámara, el terreno, la flota visual y las herramientas. scenes/laboratories/EnvironmentLab.tscn hereda esa escena con abrir_lab activo. scenes/diagnostics/diagnostico.tscn se ejecuta aparte con su propia cámara, interfaz, movimiento y retícula. No hay autoload del juego. El puente MCP es opcional.
 

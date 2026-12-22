@@ -1,0 +1,101 @@
+extends RefCounted
+## Una secuencia de carriles. La curva de seguimiento se recompone desde la red.
+var coche: int
+var ids: Array
+var ruta := Curve2D.new()
+var distancia := 0.
+var regreso := 0.
+var tramos: Array[Dictionary] = []
+var indice := 0
+var espera := 0.
+var cedentes := {}
+var reservado := false
+var revision: int
+var detenido := false
+var destino: Vector2i
+var punto: Vector2
+var direccion: Vector2
+var largo: float
+var batalla: float
+var retenido := false
+
+func _init(id: int,secuencia: Array,red: RefCounted,mapa: RefCounted,longitud: float,ejes: float) -> void:
+	coche = id
+	ids = secuencia
+	largo = longitud
+	batalla = ejes
+	revision = red.revision
+	if ids.is_empty():
+		detenido = true
+		return
+	destino = red.carriles[ids[-1]].inicio
+	ruta.bake_interval = .25
+	for i in ids.size()-1:
+		var a: Dictionary = red.carriles[ids[i]]
+		var b: Dictionary = red.carriles[ids[i+1]]
+		var g: Dictionary = red.conectores[a.id+">"+b.id]
+		var velocidad := 2.5 if g.vuelta else clampf(9.-g.giro*3.4,3.5,8.5)
+		if g.vuelta:
+			destino = g.nodo
+		_agregar(g.eje,a,g,velocidad)
+		if b.via:
+			_agregar(b.eje,b,{},b.vel)
+	regreso = mapa.via.get_closest_offset(Vector3(ruta.get_point_position(ruta.point_count-1).x,0,ruta.get_point_position(ruta.point_count-1).y))
+	actualizar()
+
+func _agregar(linea: Curve2D,c: Dictionary,g: Dictionary,velocidad: float) -> void:
+	var desde := ruta.get_baked_length()
+	for i in linea.point_count:
+		var p := linea.get_point_position(i)
+		if ruta.point_count and i==0:
+			ruta.set_point_out(ruta.point_count-1,linea.get_point_out(i))
+		else:
+			ruta.add_point(p,linea.get_point_in(i),linea.get_point_out(i))
+	tramos.append({desde=desde,hasta=ruta.get_baked_length(),via=c.via,id=c.id,signo=c.signo,g=g,vel=velocidad})
+
+func actualizar() -> void:
+	while indice+1<tramos.size() and distancia>=tramos[indice].hasta:
+		indice += 1
+	punto = ruta.sample_baked(distancia)
+	direccion = (ruta.sample_baked(distancia+batalla*.5)-ruta.sample_baked(distancia-batalla*.5)).normalized()
+
+func inmovilizar(pos: Vector2,dir: Vector2,carril: Dictionary) -> void:
+	detenido = true
+	reservado = false
+	retenido = false
+	ids = []
+	punto = pos
+	direccion = dir
+	indice = 0
+	tramos = [{id=carril.id,via=carril.via}]
+	destino = carril.fin
+	ruta.clear_points()
+	ruta.add_point(punto-dir*batalla*.5)
+	ruta.add_point(punto+dir*batalla*.5)
+	distancia = batalla*.5
+
+func pose(mapa: RefCounted) -> Transform3D:
+	var a := ruta.sample_baked(distancia-batalla*.5)
+	var b := ruta.sample_baked(distancia+batalla*.5)
+	var dir: Vector3 = mapa.lugar(b.x,b.y)-mapa.lugar(a.x,a.y)
+	return Transform3D(Basis.looking_at(dir.normalized(),Vector3.UP),mapa.lugar(punto.x,punto.y))
+
+func vigente(red: RefCounted) -> bool:
+	for i in ids.size()-1:
+		if not red.conectores.has(ids[i]+">"+ids[i+1]):
+			return false
+	return not detenido
+
+func siguiente_giro() -> int:
+	return indice if not tramos[indice].g.is_empty() else indice+1
+
+func objetivo() -> float:
+	var t: Dictionary = tramos[indice]
+	var vel: float = t.vel
+	if indice+1<tramos.size():
+		var prox: float = tramos[indice+1].vel
+		vel = minf(vel,sqrt(prox*prox+7.*maxf(0,t.hasta-distancia)))
+	var futuro := ruta.sample_baked(distancia+7.)-punto
+	if futuro.length()>1.:
+		vel = minf(vel,10./(1.+3.*absf(direccion.angle_to(futuro))))
+	return vel

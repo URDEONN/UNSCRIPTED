@@ -2,7 +2,7 @@
 
 ## Operaciones y datos
 
-El proyecto conserva una unidad por metro. La entrada `scenes/main/rural.gd` monta el editor y el mundo en capas distintas. Las escenas Barrio y UrbanLab utilizan los indicadores de esa misma entrada. La semilla de presentación sigue siendo 37127. Los ID son enteros locales de sesión, independientes de los nodos visuales. El ID 0 corresponde al circuito rural protegido. Todavía no hay serialización de partidas.
+El proyecto conserva una unidad por metro. La entrada `scenes/main/rural.gd` monta el editor y el mundo en capas distintas. Las escenas Barrio y UrbanLab utilizan los indicadores de esa misma entrada. La semilla de presentación sigue siendo 37127. Los ID son enteros persistentes por mundo, independientes de los nodos visuales. El ID 0 corresponde al circuito rural protegido.
 
 `ui/urbanismo.gd` convierte la posición de ventana al rectángulo real de la textura y de allí al tamaño del SubViewport. Proyecta el rayo ortográfico y refina la intersección con las alturas de Comarca. Al inspeccionar, comprueba también los volúmenes orientados de las obras. La interfaz consume sus propios clics. El modo, inicio, control y propuesta distinguen los pasos del trazado. Las mallas de previsualización y el contorno pueden descartarse sin tocar el terreno.
 
@@ -10,11 +10,11 @@ El proyecto conserva una unidad por metro. La entrada `scenes/main/rural.gd` mon
 
 ## Red, cortes y retornos
 
-Una Curve2D en XZ representa el eje. Las dos tangentes de una curva cuadrática se convierten en asas cúbicas. Se comprueban longitud mínima de 9 m, contorno del mapa, curvatura, pendiente y ocupación. Las calles tienen dos carriles sobre 6,8 m de calzada y 1,5 m por acera. Las rutas y los caminos de tierra ocupan 6,8 m. Los límites nominales son 30, 64 y 22 km/h respectivamente. El desvío conservador usa su propia velocidad urbana de hasta 7,5 m/s y frena en curvas.
+Una Curve2D en XZ representa el eje. Las dos tangentes de una curva cuadrática se convierten en asas cúbicas. Se comprueban longitud mínima de 9 m para tramos independientes y 6 m para rectas conectadas por ambos extremos, contorno del mapa, curvatura, pendiente y ocupación. Las calles tienen dos carriles sobre 6,8 m de calzada y 1,5 m por acera. Las rutas y los caminos de tierra ocupan 6,8 m. Los límites nominales son 30, 64 y 22 km/h respectivamente. La velocidad efectiva depende del radio, del tráfico y de la prioridad. La pendiente indicada corresponde al máximo en ventanas de 5 m. La media compara las cotas extremas con la longitud horizontal del recorrido.
 
 Cada intersección conserva las estaciones de las vías coincidentes. Los intervalos se identifican mediante vía, inicio y fin. Los cruces se refinan por proyección y las claves de nodo se redondean al metro. Cada tramo referencia su vía para obtener perfil, sentidos, ancho y curva. La eliminación opera sobre el trazado que confirmó el jugador. Los intervalos restantes vuelven a unirse. Las parcelas pierden o recuperan frente según proximidad y orientación.
 
-`simulation/urbanismo/desvio.gd` elige un coche ligero del sentido positivo y reserva un itinerario de hasta ocho intervalos. Las dos trayectorias están desplazadas a la derecha. El coche sigue una media vuelta en el extremo y vuelve al circuito cuando encuentra espacio. La señal de prioridad considera la distancia de frenado. Si se retira una vía ocupada, la flota conserva los ID y el coche afectado reaparece en un hueco rural seguro. Es una recuperación visible. Sólo se reserva una excursión urbana a la vez. Los camiones y la circulación contraria permanecen en la ruta.
+La red derivada de `simulation/urbanismo/red.gd` conecta ambos sentidos del circuito y de cada intervalo urbano con curvas cúbicas. Dijkstra pondera tiempo y giro. Cada viaje conserva su propia distancia. Los cambios invalidan secuencias que perdieron conectores, incluido el retorno de un extremo que se prolongó. Un coche aislado queda detenido hasta que otra edición permita recalcular. La ocupación se comprueba antes de retirar un trazado o mover el historial.
 
 Para añadir un perfil, ampliar `dict_via`, los tipos admitidos por `trazar`, los botones de `elegir`, el canal de superficie en Obras y `suelo.gdshader`. Verificar el coste del perfil, el ancho de exclusión, el giro y la continuidad de las marcas. La superficie del terreno comparte vértices con las vías. La pintura se interrumpe cuando dos calzadas se solapan.
 
