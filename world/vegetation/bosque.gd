@@ -186,3 +186,11 @@ func soplar(t: float, fuerza: float, direccion: Vector2, rapidez: float) -> void
 		mat.set_shader_parameter("intensidad",fuerza)
 		mat.set_shader_parameter("viento",direccion)
 		mat.set_shader_parameter("velocidad",rapidez)
+
+func efectivas() -> PackedVector3Array:
+	var visibles := PackedVector3Array()
+	for p in posiciones:
+		var k := roundi(p.x)+256+(roundi(p.z)+256)*513
+		if not exclusion.has(k):
+			visibles.append(superficie.lugar(p.x,p.z))
+	return visibles

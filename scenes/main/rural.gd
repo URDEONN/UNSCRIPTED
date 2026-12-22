@@ -17,6 +17,8 @@ var patron: Node3D
 @export var abrir_lab := false
 var lab := Lab.new()
 var panel := Label.new()
+var leyenda := Label.new()
+var cambios_capa := -1
 var menu := preload("res://ui/partidas.gd").new()
 var guias := preload("res://rendering/indicadores.gd").new()
 var estelas := preload("res://vfx/estelas.gd").new()
@@ -226,8 +228,12 @@ func _process(dt: float) -> void:
 		intervalo = 0.
 		if panel.is_visible_in_tree():
 			estadisticas()
-		if guias.modo==6:
-			capa(6)
+		if interfaz.visible and guias.modo:
+			var modo := guias.modo
+			if modo==6 or (modo==7 and cambios_capa!=editor.ciudad.revision) or (modo==4 and (guias.revision!=editor.ciudad.red.revision or guias.seleccionado!=camara.seguimiento or guias.firma!=guias.estado(trafico))):
+				capa(modo)
+			else:
+				explicar()
 	if paso_fijo or menu.visible or get_viewport().gui_get_focus_owner() is LineEdit:
 		return
 	if camara.seguimiento>=0:
@@ -358,6 +364,11 @@ func metricas() -> Dictionary:
 
 
 func _herramientas() -> void:
+	interfaz.add_child(leyenda)
+	leyenda.add_theme_stylebox_override("normal",Lab.estilo())
+	leyenda.add_theme_font_size_override("font_size",15)
+	leyenda.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	leyenda.hide()
 	interfaz.add_child(panel)
 	panel.position = Vector2(24,24)
 	panel.add_theme_stylebox_override("normal",Lab.estilo())
@@ -428,9 +439,47 @@ func estadisticas() -> void:
 
 
 func capa(i: int) -> void:
-	guias.mostrar(i,mapa,bosque.posiciones,trafico)
+	guias.seleccionado = camara.seguimiento
+	if editor.ciudad:
+		cambios_capa = editor.ciudad.revision
+	guias.mostrar(i,mapa,bosque.efectivas() if i==7 else bosque.posiciones,trafico)
+	if leyenda.is_inside_tree():
+		explicar()
 	terreno.material.set_shader_parameter("depurar",i if interfaz.visible else 0)
 
+
+func explicar() -> void:
+	var i := guias.modo
+	leyenda.visible = i>0
+	if not i:
+		return
+	var texto: String = Lab.LEYENDAS[i]
+	if i==4 and trafico.desvio:
+		var d := trafico.desvio
+		texto += "\n%d carriles · %d en barrio · %d incidencias"%[d.ciudad.red.carriles.size(),d.urbanos.size(),d.ciudad.red.errores.size()]
+		if camara.seguimiento>=0:
+			var u := trafico.flota[camara.seguimiento]
+			texto += "\n#%d · modelo %d · %.1f km/h · %s"%[u.id,u.tipo,u.velocidad*3.6,u.estado]
+			if d.urbanos.has(u.id):
+				var v = d.urbanos[u.id]
+				texto += "\n%s → %s"%[v.tramos[v.indice].id,v.destino]
+			else:
+				texto += "\nRuta rural · sentido %+d"%u.sentido
+	elif i in [2,8,9] and editor.is_inside_tree():
+		var p := editor.punto(get_viewport().get_mouse_position())
+		if p.is_finite() and p.abs().x<=255 and p.abs().y<=255:
+			var agua := .5+.5*mapa.humedad.get_noise_2d(p.x,p.y)
+			if i==8:
+				var dx := mapa.altura(p.x+1,p.y)-mapa.altura(p.x-1,p.y)
+				var dz := mapa.altura(p.x,p.y+1)-mapa.altura(p.x,p.y-1)
+				texto += "\nCursor · %.1f %%"%(Vector2(dx,dz).length()*50)
+			else:
+				texto += "\nCursor · humedad %.2f"%agua
+				if i==2:
+					texto += " · bosque %.2f · mancha %.2f"%[mapa.bosque(p.x,p.y),.5+.5*mapa.mancha.get_noise_2d(p.x,p.y)]
+	leyenda.text = texto
+	leyenda.reset_size()
+	leyenda.position = Vector2(get_viewport().get_visible_rect().size.x-leyenda.size.x-16,16)
 
 func ajustes() -> Dictionary:
 	return {"foco":camara.foco,"preset":preset,"hora":hora,"calidad":calidad,"capa":guias.modo,"semilla":semilla,
