@@ -1,5 +1,14 @@
 # Validación y regresión
 
+## Sprint 02B
+
+Desde PowerShell en la raíz, `.\tools\Sprint-02B.ps1 Validar` ejecuta Red, Seguridad, Partidas, Galeria y la validación de 02A con ventana. `Pruebas` omite la parte gráfica. `Barrio` abre la integración. `Perfil` y `VSync` miden el mismo recorrido y `Estres` ejecuta la lógica de varias comarcas sin GPU. Los registros, PNG y comparaciones están en `.local/sprint_02b`. El modo `Ruta` imprime el directorio de partidas. Las pruebas usan otra raíz bajo `user://pruebas_02b/<id>/`.
+
+- Red y Seguridad comprueban trazados, cruce, enlaces de 7,2 m, recorrido de diez intervalos por sentido, prolongación de 40 a 80 m, bloqueo e historial. Comparan rectángulos orientados cada 0,1 s durante 600 s en Barrio 02B con 1,8 m de ancho de referencia y largos por modelo.
+- Partidas ejecuta dos procesos, compara firmas de datos, alturas, vegetación, conectividad y nodos del mundo. También comprueba obras a medio terminar, corrupción, referencias, rotación y recuperación.
+- Galeria captura Barrio 02B con cinco o más coches urbanos, F7, capas, selección de vía, guardado, aviso de cierre y recuperación. Verificar visualmente la transición de tierra en (−38, 55), el enlace en (42, 76), la bifurcación en (111, 55) y el acceso rural en (0, 3).
+- Prueba manual complementaria. Pulsar B, 1 y una calle, cerrar al tráfico, intentar Supr con un coche encima y repetir al despejarse. Deshacer, guardar como, cerrar la ventana y continuar en otra ejecución. Revisar la barra de tareas con el escalado de escritorio habitual y comparar los controles con y sin bordes.
+
 ## Validación de 02A
 
 Desde la raíz en Windows PowerShell 5.1, con el ejecutable de Godot 4.8 detectable mediante Comun.ps1, ejecutar los modos por separado. Reservar la GPU para Perfil y cerrar grabaciones antes de medir.

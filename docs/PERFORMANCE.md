@@ -1,5 +1,11 @@
 # Rendimiento
 
+## Sprint 02B
+
+Godot 4.8 estable, Windows, RTX 3050 Laptop, Vulkan Forward+, 1920 × 1080, interna 960 × 540, calidad media, 37127 y 56 vehículos. `Perfil` descarta 60 cuadros y mide 180 por vista, paso visual fijo de 1/60 s y simulación de 30 Hz. Sin VSync la base ee0a190 registró 382,2 FPS rurales y 356,8 con el barrio de comparación. Tres pasadas de 02B dieron 210,1–396,0 y 173,6–343,8 respectivamente. El Barrio 02B con 7 vehículos urbanos al final de la muestra dio 176,0–330,1 FPS. La dispersión impide atribuir un cambio de FPS al código. En una pasada con VSync el barrio de comparación dio 60,0 FPS. Engine.max_fps fue cero. El banco rural independiente de 600 muestras dio 392,3 FPS, 2,55 ms medios y P95 de 2,65 ms.
+
+La prueba de estrés agrega comarcas de hasta 56 vehículos con terreno lógico compartido, 10 s de calentamiento y 300 pasos medidos. Medias de 0,86 / 1,63 / 4,10 / 7,63 / 15,53 ms por paso para 56 / 100 / 250 / 500 / 1000. Las 18 redes del último caso tuvieron P95 de 17,84 ms y pico de 112,98 ms. No mide la capacidad de un cruce único ni del renderizado. Los intervalos intactos reutilizan curvas. El grafo se reconstruye por edición vial. La carga visual y la escritura son síncronas.
+
 ## Sprint 02A · 21 de diciembre de 2026
 
 Sesión gráfica en Windows 11, compilación 26300, Ryzen 5 7535HS y NVIDIA RTX 3050 Laptop, controlador 32.0.16.1091. Godot 4.8, Forward+ Vulkan, VSync desactivada, salida 1920 × 1080, mundo 960 × 540 medio, semilla 37127, mediodía y 56 vehículos. Cada caso descarta 120 cuadros y mide 600 con reloj lógico a 60 Hz. Una pasada por versión, sin grabación durante las medidas. Medias sobre el tiempo total. El 1 % bajo usa la inversa de la duración media de los seis cuadros más lentos. P95 y P99 en ms, rango más próximo. RAM estática del motor y memoria gráfica indicada por Godot, en MiB. Los contadores de escena son del último cuadro.

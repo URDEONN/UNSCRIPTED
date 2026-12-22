@@ -1,6 +1,6 @@
 # UNSCRIPTED · diseño del juego
 
-**Visión a largo plazo.** Sandbox de sociedad autónoma para un jugador en PC, con estrategia y supervivencia. La partida debe funcionar sin conexión ni servicios de IA. En Sprint 01 se puede observar el entorno rural y su circulación. Todavía no hay sociedad ni guardado de partida.
+**Visión a largo plazo.** Sandbox de sociedad autónoma para un jugador en PC, con estrategia y supervivencia. La partida debe funcionar sin conexión ni servicios de IA. En Sprint 01 se puede observar el entorno rural y su circulación. 02B añade persistencia territorial y tráfico concurrente. La sociedad sigue pendiente.
 
 ## Decisiones consolidadas de diseño
 

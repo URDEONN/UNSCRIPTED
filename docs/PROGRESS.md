@@ -1,6 +1,14 @@
 # Continuidad
 
-El registro activo de 02A se encuentra [al final de este documento](#02a0). Se conserva el historial de entregas.
+## Sprint 02B · Red vial dinámica y partidas
+
+Rama `sprint/02b-dynamic-road-network` sobre `fix/bloquear-demolicion-via-ocupada` (ee0a190). Entrada rural conservada. Probar con `.\tools\Sprint-02B.ps1 Barrio` y validar con `.\tools\Sprint-02B.ps1 Validar`. El escenario tiene dos accesos, un circuito, un enlace de 7,2 m y obras simultáneas.
+
+La prueba de Barrio 02B cubrió 600 s simulados, 44 retornos y las doce vías. No se observaron solapes en las muestras de rectángulos orientados. La mayor espera fue 20,83 s. Dos procesos compararon un guardado de 45 objetos con cinco coches urbanos, el terreno, la cobertura vegetal y la cámara. La galería local incluye la selección, el aviso de demolición y la recuperación. Ver [pruebas](TESTING.md) y [mediciones](PERFORMANCE.md).
+
+Pendientes de validación adicional los giros muy cerrados con camiones, el cierre real de Windows con distintos escalados, la pérdida de energía durante escritura y barrios más densos en una sola red. Siguiente comprobación reproducible, repetir el recorrido con otra semilla y colas en accesos oblicuos. El cierre vial filtra nuevos viajes y conserva los ya iniciados. El historial de 30 operaciones es local al mundo cargado. El reparto conserva las altas individuales de solares y edificios. Las partidas de sesiones previas sin guardado son irrecuperables.
+
+Se aplazan el flujo de ensayos F8, la variación de patios, exteriores públicos, inspección sin vegetación, tala, faros nocturnos, rediseño general y velocidad de simulación.
 
 ## Sprint 01 · seguimiento
 
