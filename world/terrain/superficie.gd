@@ -7,6 +7,8 @@ var material := ShaderMaterial.new()
 
 var urbana := {}
 var pintura := {}
+var rutas := {}
+const FORMATO := Mesh.ARRAY_CUSTOM_RG_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
 var piezas := {}
 var superficies := {}
 var rural := PackedVector2Array()
@@ -28,8 +30,7 @@ func refrescar(mapa: Comarca) -> void:
 		var datos: Array = superficies[pos]
 		var puntos: PackedVector3Array = datos[Mesh.ARRAY_VERTEX]
 		var normales: PackedVector3Array = datos[Mesh.ARRAY_NORMAL]
-		var color: PackedColorArray = datos[Mesh.ARRAY_COLOR]
-		var via: PackedVector2Array = datos[Mesh.ARRAY_TEX_UV]
+		var ruta: PackedFloat32Array = datos[Mesh.ARRAY_CUSTOM0]
 		var perfil: PackedVector2Array = datos[Mesh.ARRAY_TEX_UV2]
 		var h := mapa.altitudes
 		for z in range(rect.position.y,rect.end.y):
@@ -40,11 +41,11 @@ func refrescar(mapa: Comarca) -> void:
 				var dx := h[k-int(x>-256)]-h[k+int(x<256)]
 				var dz := h[k-513*int(z>-256)]-h[k+513*int(z<256)]
 				normales[i] = Vector3(dx,2,dz).normalized()
-				perfil[i] = urbana.get(k,Vector2(8,0))
-				via[i] = pintura.get(k,rural[k])
-				color[i].a = 0. if pintura.has(k) else minf(1.,mapa.distancias[k]*.1)
+				perfil[i] = urbana.get(k,Vector2(8,8))
+				ruta[2*i] = rutas.get(k,8.)
+				ruta[2*i+1] = pintura[k].y if pintura.has(k) else -1.
 		var m := ArrayMesh.new()
-		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,datos)
+		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,datos,[],{},FORMATO)
 		piezas[pos].mesh = m
 	pendientes.clear()
 
@@ -69,11 +70,12 @@ func _parcela(mapa: Comarca, ox: int, oz: int) -> void:
 	var datos := PackedColorArray()
 	var perfil := PackedVector2Array()
 	var via := PackedVector2Array()
+	var ruta := PackedFloat32Array()
 	var h := mapa.altitudes
 	for z in range(oz,oz+PASO+1):
 		for x in range(ox,ox+PASO+1):
 			var k := (z+256)*513+x+256
-			perfil.append(urbana.get(k,Vector2(8,0)))
+			perfil.append(urbana.get(k,Vector2(8,8)))
 			puntos.append(Vector3(x,h[k],z))
 			var dx := h[k-int(x>-256)]-h[k+int(x<256)]
 			var dz := h[k-513*int(z>-256)]-h[k+513*int(z<256)]
@@ -83,6 +85,8 @@ func _parcela(mapa: Comarca, ox: int, oz: int) -> void:
 			var fase := TAU*mapa.estaciones[k]/periodo
 			rural[k] = Vector2(mapa.distancias[k]*signf(lado),cos(fase))
 			via.append(rural[k])
+			ruta.append(8.)
+			ruta.append(-1.)
 			datos.append(Color(mapa.bosque(x,z),0.5+0.5*mapa.humedad.get_noise_2d(x,z),
 				0.5+0.5*mapa.mancha.get_noise_2d(x,z), 0. if pintura.has(k) else minf(1.0,mapa.distancias[k]/10.0)))
 	var arrays := []
@@ -92,9 +96,10 @@ func _parcela(mapa: Comarca, ox: int, oz: int) -> void:
 	arrays[Mesh.ARRAY_COLOR] = datos
 	arrays[Mesh.ARRAY_TEX_UV] = via
 	arrays[Mesh.ARRAY_TEX_UV2] = perfil
+	arrays[Mesh.ARRAY_CUSTOM0] = ruta
 	arrays[Mesh.ARRAY_INDEX] = indices
 	var m := ArrayMesh.new()
-	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays,[],{},FORMATO)
 	var pos := Vector2i(ox,oz)
 	superficies[pos] = arrays
 	var trozo := MeshInstance3D.new()
