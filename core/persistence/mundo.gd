@@ -215,11 +215,11 @@ func _trafico(s: Dictionary,t: Transito,c: Ciudad) -> bool:
 		if not numero(r.get("distancia"),0,v.ruta.get_baked_length()):
 			return false
 		v.distancia = r.distancia
-		v.reservado = r.reservado
-		v.retenido = r.retenido
-		v.cedentes = r.cedentes.duplicate()
 		v.espera = r.espera
 		v.actualizar()
+		# Sólo la ocupación física obliga a mantener el paso al reconstruir el mundo.
+		v.reservado = v.indice==v.tramos.size()-1
+		v.retenido = not v.tramos[v.indice].g.is_empty()
 		d.urbanos[i] = v
 	t.ordenar()
 	return true
