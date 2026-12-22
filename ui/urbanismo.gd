@@ -281,12 +281,40 @@ func terminar() -> void:
 		o.tiempo = ciudad.duracion
 		ciudad.actualizar(o)
 
+var aviso_vial_hasta := 0
+
+func via_ocupada(id: int) -> bool:
+	if id <= 0 or not ciudad.vias.has(id):
+		return false
+	var desvio = juego.trafico.desvio
+	if desvio == null or not desvio.activo:
+		return false
+	var via: Dictionary = ciudad.vias[id]
+	var eje: Curve2D = via.curva
+	# Comprobar el coche actual, no todo su itinerario reservado.
+	for offset in [-2.0, 0.0, 2.0]:
+		var pos: Vector2 = desvio.ruta.sample_baked(desvio.distancia + offset)
+		if pos.distance_to(eje.get_closest_point(pos)) <= via.ancho * 0.5 + 0.9:
+			aviso_vial_hasta = Time.get_ticks_msec() + 3000
+			return true
+	return false
+
 func borrar() -> void:
+	if via_ocupada(seleccion):
+		return
+	aviso_vial_hasta = 0
 	ciudad.demoler(seleccion)
 	seleccion = -1
 	limpiar()
 
 func historia(rehacer: bool) -> void:
+	var pila: Array = ciudad.futuros if rehacer else ciudad.historial
+	if not pila.is_empty():
+		var paso: Array = pila.back()
+		var elimina: bool = bool(paso[1]) != rehacer
+		if elimina and via_ocupada(paso[0].id):
+			return
+	aviso_vial_hasta = 0
 	limpiar()
 	ciudad.revertir(rehacer)
 	if not ciudad.objetos.has(seleccion):
@@ -400,6 +428,8 @@ func _process(_dt: float) -> void:
 		cursor = Vector2.INF
 		return
 	resumen()
+	if Time.get_ticks_msec() < aviso_vial_hasta:
+		estado.text = "No se puede demoler. Hay un vehículo circulando por esta vía. Espera a que quede libre."
 	if automatico:
 		return
 	var p := punto(get_viewport().get_mouse_position())
