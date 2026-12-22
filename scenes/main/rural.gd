@@ -11,6 +11,7 @@ const Barrio = preload("res://simulation/urbanismo/barrio.gd")
 var editor := preload("res://ui/urbanismo.gd").new()
 @export var barrio := false
 @export var integracion := false
+@export var expansion := false
 @export var urbano := false
 @export var escala := false
 var patron: Node3D
@@ -38,6 +39,7 @@ const HORAS := [
 	[-27,65,1.22,0.43,"ffcb8e"],[-55,-28,0.42,0.82,"e3e6e7"]
 ]
 const SEMILLA := 37127
+const AVISO_SEMILLA := "Este mundo contiene construcciones. Utiliza Nuevo mundo para generar otro terreno sin sobrescribir tu partida."
 var mundo := SubViewport.new()
 var lienzo := TextureRect.new()
 var interfaz := CanvasLayer.new()
@@ -105,13 +107,15 @@ func _ready() -> void:
 	editor.montar(self)
 	menu.montar(self)
 	if barrio or urbano:
-		if integracion:
+		if expansion:
+			Barrio.expandir(editor.ciudad)
+		elif integracion:
 			Barrio.integrar(editor.ciudad)
 		else:
 			Barrio.calles(editor.ciudad)
 			Barrio.poblar(editor.ciudad)
 		editor.obras.refrescar()
-		camara.foco = Vector3(1,0,51)
+		camara.foco = Vector3(-75,0,-80) if expansion else Vector3(1,0,51)
 		camara.giro = -12
 		camara.size = 87
 		camara.objetivo = 87
@@ -308,11 +312,9 @@ func _unhandled_input(e: InputEvent) -> void:
 			alternar_menu()
 	elif e.is_action_pressed("regenerar"):
 		if editor.ciudad.siguiente!=1:
-			panel.show()
-			panel.text = "Semilla protegida por el historial de construcción"
-			intervalo = -2.
+			_proteger_semilla()
 			return
-		semilla += 1
+		semilla = semilla%99999999+1
 		menu.nueva_identidad()
 		menu.cambios = true
 		generar()
@@ -353,8 +355,9 @@ func configurar_medicion(o: Dictionary) -> bool:
 	interfaz.visible = not o.has("sin_ui")
 	controlado = o.get("modo","foto")=="foto"
 	paso_fijo = not controlado
-	reiniciar()
-	simular(float(o.get("instante",0)))
+	if o.get("modo")!="lab":
+		reiniciar()
+		simular(float(o.get("instante",0)))
 	return true
 
 
@@ -488,7 +491,18 @@ func ajustes() -> Dictionary:
 		"arboles":densidad.x,"pasto":densidad.y,"flores":densidad.z,"viento":viento,"cantidad":cantidad,"kmh":kmh}
 
 
+func _proteger_semilla() -> void:
+	menu.notificar(AVISO_SEMILLA)
+	if lab.visible:
+		lab.campos.semilla.value = semilla
+		lab.mensaje.text = "Semilla protegida · Esc → Nuevo mundo"
+
+
 func aplicar(v: Dictionary) -> void:
+	if semilla!=int(v.semilla) and editor.ciudad.siguiente!=1:
+		_proteger_semilla()
+		return
+	var cantidad_previa := cantidad
 	menu.cambios = true
 	camara.foco = v.get("foco",Vector3.ZERO)
 	camara.velocidad = Vector2.ZERO
@@ -498,10 +512,19 @@ func aplicar(v: Dictionary) -> void:
 	calidad = v.calidad
 	cantidad = int(v.cantidad)
 	kmh = v.kmh
-	if semilla!=int(v.semilla) and editor.ciudad.siguiente==1:
+	if semilla!=int(v.semilla):
 		semilla = int(v.semilla)
+		menu.nueva_identidad()
+		menu.cambios = true
 		generar()
 	else:
+		# Aplicar otro ensayo de luz, cámara o velocidad conserva los viajes.
+		if cantidad!=cantidad_previa:
+			reiniciar()
+		elif not is_equal_approx(trafico.limite,kmh/3.6):
+			for u in trafico.flota:
+				u.deseada *= (kmh/3.6)/trafico.limite
+			trafico.limite = kmh/3.6
 		if repoblar:
 			plantar()
 	sombras = bool(v.sombras)
@@ -515,13 +538,13 @@ func aplicar(v: Dictionary) -> void:
 	configurar_medicion({"modo":"lab","hora":v.hora,"preset":v.preset,"zoom":v.zoom,"angulo":v.angulo,"giro":v.giro})
 	paso_fijo = false
 	capa(v.capa)
-	lab.mensaje.text = "Comparación aplicada" if semilla==int(v.semilla) else "Semilla protegida por el historial"
+	lab.mensaje.text = "Comparación aplicada"
 
 
 func predeterminado() -> void:
 	camara.restaurar()
 	anterior = 2
-	aplicar({"preset":2,"hora":1,"calidad":1,"capa":0,"semilla":SEMILLA,"zoom":54,"giro":0,"angulo":50,
+	aplicar({"preset":2,"hora":1,"calidad":1,"capa":0,"semilla":semilla if editor.ciudad.siguiente!=1 else SEMILLA,"zoom":54,"giro":0,"angulo":50,
 		"sombras":1,"faros":1,"contraste":1.,"saturacion":1.,"arboles":1.,"pasto":1.,"flores":1.,
 		"viento":.52,"cantidad":28,"kmh":64.})
 	lab.sincronizar(ajustes())

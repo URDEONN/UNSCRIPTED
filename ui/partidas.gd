@@ -1,5 +1,7 @@
 extends PanelContainer
 const Almacen = preload("res://core/persistence/partidas.gd")
+const Catalogo = preload("res://ui/catalogo_partidas.gd")
+const Comarca = preload("res://world/generation/comarca.gd")
 const INTERVALOS := [0,5,10,15,30]
 var juego: Node
 var almacen := Almacen.new()
@@ -20,9 +22,34 @@ var cambios := false
 var procesando := false
 var pagina := ""
 var hasta := 0
+var consulta: Almacen
+var lector := Thread.new()
+var grupo_pendiente := ""
+var semilla: LineEdit
+var previa: TextureRect
+var nuevo_nombre := ""
+var nueva_semilla := 0
+var inicio_vista := 0
+var preferencias := "user://autoguardado.cfg"
+
+func _exit_tree() -> void:
+	if lector.is_started():
+		lector.wait_to_finish()
+
+func _process(_dt: float) -> void:
+	if lector.is_alive():
+		return
+	set_process(false)
+	if lector.is_started():
+		var filas: Array = lector.wait_to_finish()
+		consulta = null
+		if visible and pagina=="carga":
+			mostrar_catalogo(filas,grupo_pendiente)
+
 
 func montar(j: Node) -> void:
 	juego = j
+	set_process(false)
 	add_theme_stylebox_override("panel",j.Lab.estilo())
 	add_child(lista)
 	lista.custom_minimum_size.x = 340
@@ -47,13 +74,14 @@ func montar(j: Node) -> void:
 	aviso.hide()
 	hide()
 	var cfg := ConfigFile.new()
-	if cfg.load("user://autoguardado.cfg")==OK and cfg.get_value("partidas","minutos",10) in INTERVALOS:
+	if cfg.load(preferencias)==OK and cfg.get_value("partidas","minutos",10) in INTERVALOS:
 		intervalo = cfg.get_value("partidas","minutos")
 	nueva_identidad()
 	if DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(almacen.raiz)) and not j.abrir_lab:
 		notificar("Esc · Continuar última partida")
 
 func nueva_identidad() -> void:
+	inicio_vista = Engine.get_frames_drawn()
 	id = almacen.identificador()
 	nombre = ""
 	creado = int(Time.get_unix_time_from_system())
@@ -99,12 +127,32 @@ func guardar(nuevo := "",auto := false) -> bool:
 	if not ok:
 		notificar(almacen.error)
 		return false
+	_miniatura()
 	id = destino
 	creado = origen
 	nombre = titulo
 	_limpio()
 	notificar(("Autoguardado · " if auto else "Guardado · ")+nombre)
 	return true
+
+func _miniatura() -> void:
+	if DisplayServer.get_name()=="headless":
+		return
+	var ruta := almacen.raiz+almacen.ultimo
+	if Engine.get_frames_drawn()<=inicio_vista:
+		var mapa: Comarca = juego.mapa
+		await RenderingServer.frame_post_draw
+		if juego.mapa!=mapa or not FileAccess.file_exists(ruta):
+			return
+	var imagen: Image = juego.mundo.get_texture().get_image()
+	if not imagen or imagen.is_empty():
+		return
+	var lado := mini(imagen.get_width(),roundi(imagen.get_height()*16./9.))
+	var alto := roundi(lado*9./16.)
+	imagen = imagen.get_region(Rect2i((imagen.get_width()-lado)/2,(imagen.get_height()-alto)/2,lado,alto))
+	imagen.resize(256,144,Image.INTERPOLATE_BILINEAR)
+	if imagen.save_png(ruta+".png")!=OK:
+		push_warning("Partida guardada sin miniatura")
 
 func _limpio() -> void:
 	revision = juego.editor.ciudad.revision
@@ -121,7 +169,12 @@ func cargar(ruta := "") -> bool:
 		notificar(almacen.error)
 		procesando = false
 		return false
+	_aplicar(mundo)
+	return true
+
+func _aplicar(mundo: Dictionary) -> void:
 	var s: Dictionary = mundo.datos
+	inicio_vista = Engine.get_frames_drawn()
 	juego.restaurar(mundo)
 	id = s.id
 	nombre = s.nombre
@@ -130,7 +183,6 @@ func cargar(ruta := "") -> bool:
 	hide()
 	procesando = false
 	notificar("Partida recuperada · "+nombre)
-	return true
 
 func boton(texto: String,accion: Callable) -> Button:
 	var b := Button.new()
@@ -182,7 +234,7 @@ func principal() -> void:
 	boton("Guardar como…",como)
 	boton("Cargar partida…   ·   Ctrl O",selector)
 	boton("Continuar última partida",solicitar.bind("ultima"))
-	boton("Nuevo mundo",solicitar.bind("nuevo"))
+	boton("Nuevo mundo",nuevo_mundo)
 	boton("Opciones",opciones)
 	boton("Salir",solicitar.bind("salir"))
 
@@ -197,7 +249,7 @@ func como() -> void:
 	entrada.placeholder_text = "Nombre de tu mundo"
 	entrada.max_length = 64
 	lista.add_child(entrada)
-	entrada.grab_focus.call_deferred()
+	entrada.grab_focus()
 	entrada.text_submitted.connect(func(_s: String) -> void: _crear())
 	boton("Guardar",_crear)
 	boton("Cancelar",principal)
@@ -209,27 +261,130 @@ func _crear() -> void:
 	elif guardar(texto):
 		reanudar()
 
-func selector() -> void:
+func selector(grupo := "") -> void:
 	abrir()
-	_pagina("carga","CARGAR   /   Mundos, autoguardados y respaldos")
-	var filas := almacen.listar()
-	var opciones_lista := ItemList.new()
-	opciones_lista.custom_minimum_size = Vector2(820,275)
-	lista.add_child(opciones_lista)
-	for f: Dictionary in filas:
-		var i := opciones_lista.add_item(f.texto)
-		opciones_lista.set_item_tooltip(i,f.texto)
-		opciones_lista.set_item_disabled(i,not f.valido)
-	var elegir := func(i: int) -> void:
-		if i>=0 and filas[i].valido:
-			archivo = filas[i].archivo
-			solicitar("cargar")
-	opciones_lista.item_activated.connect(elegir)
-	boton("Cargar selección" if filas else "Sin partidas",func() -> void:
-		if opciones_lista.is_anything_selected():
-			elegir.call(opciones_lista.get_selected_items()[0])
-	).disabled = filas.is_empty()
+	_pagina("carga","CARGAR   /   Consultando partidas…")
 	boton("Volver",principal)
+	grupo_pendiente = grupo
+	if lector.is_started():
+		return
+	# El trabajador usa su propia instancia. Nunca toca el SceneTree.
+	consulta = Almacen.new(almacen.raiz)
+	if lector.start(consulta.listar)==OK:
+		set_process(true)
+	else:
+		mostrar_catalogo(consulta.listar(),grupo)
+
+func mostrar_catalogo(filas: Array,grupo: String) -> void:
+	_pagina("carga","CARGAR   /   "+("Versiones del mundo" if grupo else "Mundos")+"    ·    Hora local")
+	var catalogo := Catalogo.new()
+	lista.add_child(catalogo)
+	catalogo.montar(self,filas,grupo)
+
+func editar_nombre(fila: Dictionary) -> void:
+	_pagina("renombrar","RENOMBRAR COPIA   /   "+fila.clase+"   ·   "+fila.hora)
+	entrada = LineEdit.new()
+	entrada.max_length = 64
+	entrada.placeholder_text = "Nombre de esta copia"
+	entrada.text = fila.etiqueta
+	lista.add_child(entrada)
+	entrada.grab_focus()
+	var aplicar := func() -> void:
+		if almacen.renombrar(fila,entrada.text):
+			selector(fila.id)
+		else:
+			notificar(almacen.error)
+	entrada.text_submitted.connect(func(_texto: String) -> void: aplicar.call())
+	boton("Aplicar nombre",aplicar)
+	boton("Cancelar",selector.bind(fila.id))
+
+func confirmar_retiro(filas: Array,grupo: String) -> void:
+	var titulo := "Solo esta copia" if grupo else "Mundo y todas sus copias"
+	_pagina("eliminar","ELIMINAR   /   "+titulo)
+	var mensaje := Label.new()
+	mensaje.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	mensaje.custom_minimum_size.x = 745
+	mensaje.text = "%s   ·   %d archivo(s) pasarán a saves/papelera."%[filas[0].nombre,filas.size()]
+	mensaje.text += "\nSe conservan las demás copias." if grupo else "\nIncluye los respaldos y autoguardados de este mundo."
+	mensaje.text += "\nLa sesión abierta seguirá en memoria."
+	lista.add_child(mensaje)
+	var archivos := ItemList.new()
+	archivos.custom_minimum_size.y = 135
+	lista.add_child(archivos)
+	for f: Dictionary in filas:
+		archivos.add_item(f.archivo)
+	boton("Cancelar",selector.bind(grupo))
+	boton("Eliminar esta copia" if grupo else "Eliminar todas las copias del mundo",func() -> void:
+		if almacen.retirar(filas):
+			if filas[0].id==id:
+				cambios = true
+			notificar("Selección trasladada a la papelera local")
+		else:
+			notificar(almacen.error)
+		selector()
+	)
+
+func nuevo_mundo() -> void:
+	abrir()
+	_pagina("nuevo","NUEVO MUNDO   /   Semilla actual %d"%juego.semilla)
+	entrada = LineEdit.new()
+	entrada.max_length = 64
+	entrada.placeholder_text = "Nombre del nuevo mundo"
+	lista.add_child(entrada)
+	entrada.grab_focus()
+	semilla = LineEdit.new()
+	semilla.max_length = 8
+	semilla.placeholder_text = "Semilla entre 1 y 99999999"
+	semilla.text = str(juego.semilla)
+	lista.add_child(semilla)
+	boton("Semilla aleatoria",aleatoria)
+	boton("Previsualizar relieve, bosque y carretera",_previsualizar)
+	previa = TextureRect.new()
+	previa.custom_minimum_size = Vector2(192,192)
+	previa.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	previa.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	lista.add_child(previa)
+	previa.hide()
+	semilla.text_changed.connect(func(_valor: String) -> void: previa.hide())
+	boton("Crear mundo independiente",crear_mundo)
+	boton("Cancelar",reanudar)
+
+func aleatoria() -> void:
+	semilla.text = str(randi_range(1,99999999))
+	previa.hide()
+
+func _semilla_valida() -> bool:
+	var texto := semilla.text.strip_edges()
+	if not texto.is_valid_int() or texto.to_int()<1 or texto.to_int()>99999999:
+		notificar("Escribe una semilla entre 1 y 99999999")
+		return false
+	return true
+
+func _previsualizar() -> void:
+	if not _semilla_valida():
+		return
+	# Muestrear la generación real sin aplicar cambios a la comarca en curso.
+	var mapa := Comarca.new(semilla.text.to_int())
+	var imagen := Image.create(128,128,false,Image.FORMAT_RGB8)
+	for y in 128:
+		var z := y*4-254
+		for x in 128:
+			var p := x*4-254
+			var color := Color("b8b077").lerp(Color("294332"),mapa.bosque(p,z))
+			color *= clampf(1.+mapa.altura(p,z)*.06,.6,1.4)
+			imagen.set_pixel(x,y,Color("ddded3") if mapa.distancia(p,z)<3.4 else color)
+	previa.texture = ImageTexture.create_from_image(imagen)
+	previa.show()
+	reset_size.call_deferred()
+
+func crear_mundo() -> void:
+	if not _semilla_valida():
+		return
+	nueva_semilla = semilla.text.to_int()
+	nuevo_nombre = entrada.text.strip_edges()
+	if nuevo_nombre.is_empty():
+		nuevo_nombre = "Comarca %d"%nueva_semilla
+	solicitar("nuevo")
 
 func opciones() -> void:
 	_pagina("opciones","OPCIONES   /   Autoguardado")
@@ -242,7 +397,7 @@ func opciones() -> void:
 		contador = 0.
 		var cfg := ConfigFile.new()
 		cfg.set_value("partidas","minutos",intervalo)
-		if cfg.save("user://autoguardado.cfg")!=OK:
+		if cfg.save(preferencias)!=OK:
 			notificar("Ajuste temporal. No se pudo guardar la preferencia.")
 	)
 	lista.add_child(eleccion)
@@ -252,7 +407,7 @@ func solicitar(accion: String) -> void:
 	abrir()
 	pendiente = accion
 	if accion=="ultima" and sucio():
-		for fila: Dictionary in almacen.listar():
+		for fila: Dictionary in almacen.listar(false):
 			if fila.valido:
 				archivo = fila.archivo
 				pendiente = "cargar"
@@ -268,16 +423,28 @@ func solicitar(accion: String) -> void:
 
 func _continuar(salvar: bool) -> void:
 	var accion := pendiente
+	# Una escritura puede rotar precisamente el respaldo seleccionado.
+	var destino := {}
+	if salvar and accion=="cargar":
+		destino = almacen.cargar(archivo)
+		if destino.is_empty():
+			notificar(almacen.error)
+			return
 	if salvar and not guardar():
+		return
+	if not destino.is_empty():
+		_aplicar(destino)
 		return
 	match accion:
 		"salir":
 			get_tree().quit()
 		"nuevo":
-			juego.semilla = juego.SEMILLA
+			juego.semilla = nueva_semilla
 			juego.camara.restaurar()
 			juego.generar()
 			nueva_identidad()
+			nombre = nuevo_nombre
+			cambios = true
 			juego.anterior_pausa = false
 			reanudar()
 		"ultima","cargar":
