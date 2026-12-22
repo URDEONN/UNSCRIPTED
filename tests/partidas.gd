@@ -42,6 +42,7 @@ func probar(fase: String) -> void:
 	if fase=="escribir":
 		exigir(menu.guardar("Valle vacío"),"mundo vacío "+almacen.error)
 		exigir(menu.cargar(almacen.ultimo),"recuperar vacío "+almacen.error)
+		perfil_vertical()
 		j.Barrio.integrar(j.editor.ciudad)
 		j.editor.obras.refrescar()
 		var c := j.editor.ciudad
@@ -131,9 +132,30 @@ func recuperacion(original: String) -> void:
 	f.close()
 	exigir(not menu.cargar(segunda) and firma()==intacta,"carga truncada conserva mundo")
 	var s := a._leer(original)
+	var bytes := FileAccess.get_file_as_bytes(raiz+original)
+	bytes[80] = bytes[80]^1
+	f = FileAccess.open(raiz+"corrupto.uns",FileAccess.WRITE)
+	f.store_buffer(bytes)
+	f.close()
+	exigir(not menu.cargar("corrupto.uns") and firma()==intacta,"integridad de bytes alterados")
+	exigir(not menu.cargar("../fuera.uns") and firma()==intacta,"rechazo de ruta")
 	s.formato = 99
 	exigir(not a.guardar(s) and firma()==intacta,"versión incompatible")
 	s.formato = 1
+	var camara: Vector3 = s.camara.foco
+	s.camara.foco = Vector3.INF
+	exigir(not a.mundo.cabecera(s),"rechazar foco no finito")
+	s.camara.foco = camara
+	var viaje: Dictionary = {}
+	for u: Dictionary in s.vehiculos:
+		if u.has("urbano"):
+			viaje = u.urbano
+			break
+	if not viaje.is_empty():
+		var carril: String = viaje.ids[1]
+		viaje.ids[1] = "inexistente"
+		exigir(a.mundo.preparar(s).is_empty(),"rechazar carril ausente")
+		viaje.ids[1] = carril
 	s.objetos.append(s.objetos[0])
 	exigir(a.mundo.preparar(s).is_empty(),"identificador duplicado")
 	exigir(menu.cargar(original) and firma()==inicial,"recuperar copia manual")
@@ -141,4 +163,61 @@ func recuperacion(original: String) -> void:
 		if fila.valido and fila.id!=menu.id:
 			exigir(menu.cargar(fila.archivo) and j.editor.ciudad.objetos.is_empty(),"independencia")
 			break
+	probar_isla()
 	await process_frame
+
+func probar_isla() -> void:
+	var c := j.editor.ciudad
+	var t := j.trafico
+	var d := t.desvio
+	for i in 3:
+		var a := Vector2(0,3+30*i)
+		exigir(c.confirmar(c.trazar(a,a+Vector2(0,30))),"calle de aislamiento")
+	var origen := c.red.rural(Vector2i(0,3),true,1)
+	var opciones := c.red.caminos(origen,t.flota[0].tipo,1)
+	var viaje := d.nuevo(0,opciones[0])
+	d.urbanos[0] = viaje
+	viaje.distancia = 66.
+	viaje.actualizar()
+	var pos := viaje.punto
+	c.demoler(1)
+	exigir(d.urbanos[0].detenido and d.urbanos[0].punto==pos,"aislamiento sin salto")
+	exigir(j.menu.guardar("Camino cortado"),"guardar coche aislado")
+	exigir(j.menu.cargar(j.menu.almacen.ultimo),"cargar coche aislado "+j.menu.almacen.error)
+	c = j.editor.ciudad
+	d = j.trafico.desvio
+	exigir(d.urbanos[0].detenido and d.urbanos[0].punto==pos,"posición en espera")
+	exigir(c.confirmar(c.trazar(Vector2(0,3),Vector2(0,33))),"reconexión")
+	exigir(not d.urbanos[0].detenido and d.urbanos[0].punto.distance_to(pos)<.1,"recuperación tras reconstruir")
+	j.trafico.avanzar(.5)
+	exigir(d.urbanos[0].punto.distance_to(pos)>.01,"reanudación de la marcha")
+
+func perfil_vertical() -> void:
+	var c := j.editor.ciudad
+	var h := j.mapa.altitudes.duplicate()
+	var total := j.bosque.total
+	var origen := Vector2(177,111)
+	var destino := origen+Vector2(40.3,0)
+	var perfil := []
+	for i in 4:
+		var alturas := PackedFloat32Array()
+		var maximo := 0.
+		var variacion := 0.
+		for k in 41:
+			alturas.append(c.altura(origen+Vector2(k,0)))
+			if k:
+				maximo = maxf(maximo,absf(alturas[k]-alturas[k-1]))
+			if k>=2:
+				var cambio := absf(alturas[k]-2*alturas[k-1]+alturas[k-2])
+				variacion = maxf(variacion,cambio)
+		perfil.append([maximo,variacion])
+		if i%2==0:
+			exigir(c.confirmar(c.trazar(origen,destino)),"perfil en pendiente")
+		else:
+			c.demoler(c.siguiente-1)
+		j.editor.obras.refrescar()
+		if i%2:
+			exigir(h==j.mapa.altitudes and total==j.bosque.total,"demolición repetida")
+	print("PENDIENTE max1 y variación por metro ",perfil)
+	exigir(perfil[0]==perfil[2] and perfil[1]==perfil[3],"repetibilidad del perfil")
+	exigir(j.menu.cargar(j.menu.almacen.ultimo),"reinicio desde mundo sin modificaciones")

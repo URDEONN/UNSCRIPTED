@@ -104,6 +104,50 @@ func probar() -> void:
 	j.menu.aviso.hide()
 	j.capa(4)
 	await foto("recuperada")
+	c = e.ciudad
+	d = j.trafico.desvio
+	e.abrir()
+	var ocupado := -1
+	for id: int in c.vias:
+		if d.ocupada(id):
+			ocupado = id
+			break
+	exigir(ocupado>0,"vehículo urbano localizado")
+	if ocupado>0:
+		e.seleccion = ocupado
+		e.elegir(0)
+		var antes := c.revision
+		var h := j.mapa.altitudes.duplicate()
+		tecla(KEY_DELETE)
+		e._process(0.)
+		exigir(e.estado.text=="No se puede demoler. Hay un vehículo circulando por esta vía. Espera a que quede libre.","aviso exacto")
+		exigir(e.seleccion==ocupado and c.revision==antes and j.mapa.altitudes==h and not j.menu.sucio(),"demolición rechazada sin cambios")
+		await foto("ocupada")
+		e.cerrar_via()
+		exigir(d.cierres.has(ocupado) and j.menu.sucio(),"cierre explícito")
+		e.cerrar_via()
+	var via := c.trazar(Vector2(-82,-190),Vector2(75,-190))
+	exigir(c.confirmar(via),"calle para acciones")
+	e.obras.refrescar()
+	var carriles := c.red.carriles.size()
+	e.confirmar(Vector2(0,-190))
+	exigir(e.seleccion==via.id,"seleccionar vía para repartir")
+	e.panel.get_child(0).pressed.emit()
+	var solares := e.solares.size()
+	exigir(solares>1,"parcelar por botón")
+	e.panel.get_child(1).pressed.emit()
+	exigir(e.modelos.size()>solares+16,"poblar por botón")
+	var terreno := c.trazar(Vector2(-82,-226),Vector2(75,-226))
+	exigir(c.confirmar(terreno),"demolición en F7")
+	c.demoler(terreno.id)
+	j.capa(4)
+	exigir(c.red.carriles.size()==carriles and j.guias.revision==c.red.revision,"F7 tras demoler")
+	c.revertir()
+	j.capa(4)
+	exigir(c.red.carriles.size()==carriles+2 and j.guias.revision==c.red.revision,"F7 tras deshacer")
+	j.menu.solicitar("cargar")
+	exigir(j.menu.pagina=="cambios","aviso al intentar cargar")
+	j.menu.reanudar()
 	if not fallos:
 		print("GALERIA_02B_OK")
 	quit(int(fallos>0))

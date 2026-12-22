@@ -34,7 +34,7 @@ func medir(caso: String) -> void:
 			ms.append((ahora-anterior)*.001)
 		anterior = ahora
 	ms.sort()
-	print("MEDIDA ",caso," ",{fps=180e6/(anterior-inicio),media=(anterior-inicio)/180000.,p95=ms[170],maximo=ms.back(),simular_ms=cpu/180000.,ram=OS.get_static_memory_usage()/1048576.,vram=Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED)/1048576.,dibujos=Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),vsync=DisplayServer.window_get_vsync_mode(),tope=Engine.max_fps})
+	print("MEDIDA ",caso," ",{urbanos=j.trafico.desvio.urbanos.size(),fps=180e6/(anterior-inicio),media=(anterior-inicio)/180000.,p95=ms[170],maximo=ms.back(),simular_ms=cpu/180000.,ram=OS.get_static_memory_usage()/1048576.,vram=Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED)/1048576.,dibujos=Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),vsync=DisplayServer.window_get_vsync_mode(),tope=Engine.max_fps})
 
 func ejecutar() -> void:
 	await cargar()
@@ -67,5 +67,13 @@ func ejecutar() -> void:
 	e.abrir()
 	e.elegir(1)
 	await foto("menu")
+	await cargar("main/Barrio02B")
+	for segundo in 120:
+		j.trafico.avanzar(1.)
+		if j.trafico.desvio.urbanos.size()>=5:
+			break
+	await medir("integracion")
+	j.capa(4)
+	await medir("integracion_f7")
 	print("PERFIL_02B_OK")
 	quit()
