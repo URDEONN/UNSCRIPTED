@@ -1,5 +1,22 @@
 # Validación y regresión
 
+## Sprint 02B.1
+
+Ejecutar en Windows PowerShell 5.1 desde la raíz. Los ensayos escriben en `.local/sprint_02b1` y en los directorios de ensayo de 02B. Conservar en privado las carpetas que contienen copias. Cada ejecución de recuperación calcula SHA-256, copia la entrada, comprueba la copia y vuelve a comprobar el original. Se necesitan archivos de esquema 1 con los estados correspondientes para el descubrimiento de A y B.
+
+~~~powershell
+.\tools\Sprint-02B1.ps1 Pruebas
+.\tools\Sprint-02B1.ps1 Validar
+.\tools\Sprint-02B1.ps1 Recuperacion -Segundos 3600 -Fotos
+.\tools\Sprint-02B1.ps1 Trafico -Vehiculos 100 -Kmh 95 -Segundos 1800
+.\tools\Sprint-02B1.ps1 Estres -Segundos 20
+.\tools\Sprint-02B1.ps1 Resistencia -Segundos 5400
+~~~
+
+`Pruebas` reúne tráfico, perfiles y persistencia. `Validar` añade ventanas reales, galerías, importación y controles de regresión. `Geometria`, `Unidireccionales`, `Persistencia` y `Galeria` ejecutan grupos específicos. `Perfil` conserva la comparación con el escenario 02B. `PartidaA` y `PartidaB` ejecutan una sola prueba. `ReproducirTaco` observa las dos entradas con el código instalado. `Recuperacion` comprueba también la escritura de una copia tras 120 s y su lectura en otro proceso durante 120 s. Admite `-Partida` con una ruta a un .uns de tráfico activo con recorridos urbanos. La ejecución prolongada parte de la misma entrada aislada.
+
+La simulación avanza a 30 Hz. El monitor agrupa tres pasos por medida, comprueba posiciones cada 0,1 s y agrega por segundo. El umbral de parada es 0,01 m/s para descartar residuos numéricos. Se comprueban identidad y cantidad de vehículos, progreso, hueco rural, contactos y saltos muestreados. El P95 de espera corresponde a máximos por segundo. La prueba de estrés emplea un circuito conectado de unos 6,97 km y un ramal. Se mide la simulación sin representación gráfica.
+
 ## Sprint 02B
 
 Desde PowerShell en la raíz, `.\tools\Sprint-02B.ps1 Validar` ejecuta Red, Seguridad, Partidas, Galeria y la validación de 02A con ventana. `Pruebas` omite la parte gráfica. `Barrio` abre la integración. `Perfil` y `VSync` miden el mismo recorrido y `Estres` ejecuta la lógica de varias comarcas sin GPU. Los registros, PNG y comparaciones están en `.local/sprint_02b`. El modo `Ruta` imprime el directorio de partidas. Las pruebas usan otra raíz bajo `user://pruebas_02b/<id>/`.

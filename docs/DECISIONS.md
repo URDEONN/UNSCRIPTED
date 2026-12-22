@@ -1,5 +1,11 @@
 # Registro de decisiones
 
+## Sprint 02B.1
+
+- La ocupación física tiene precedencia sobre una petición. Se reconstruyen las reservas desde la trayectoria y la huella al cargar. Una fila debe poder salir antes de cerrar una aproximación.
+- La red mantiene carriles dirigidos independientes. Se elige pista antes de entrar y se conservan ejes y anchos para las partidas anteriores. Una ampliación exige una operación de edición validada.
+- El instante Unix en milisegundos determina el orden de las versiones. Windows aplica las reglas de zona horaria en un proceso local en segundo plano. El nombre de una copia y su miniatura se almacenan aparte para conservar su contenido.
+
 ## Sprint 01
 
 |Decisión|Motivo|Revisión|

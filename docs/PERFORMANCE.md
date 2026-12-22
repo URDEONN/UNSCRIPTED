@@ -1,5 +1,20 @@
 # Rendimiento
 
+## Sprint 02B.1
+
+Comparación consecutiva con el perfil 02B en Godot 4.8, Windows, Vulkan Forward+, RTX 3050 Laptop, 1920 × 1080, interna 960 × 540, semilla 37127, calidad media, 56 vehículos y VSync desactivado. Se descartan 60 cuadros y se miden 180 por vista.
+
+|Vista|02B FPS|02B.1 FPS|02B.1 P95 ms|
+|---|---:|---:|---:|
+|Rural|128,49|125,97|8,78|
+|Barrio|117,76|119,07|8,89|
+|Integración 02B|116,10|120,71|9,07|
+|Integración con F7|120,46|118,55|8,91|
+
+En integración, el tiempo de simulación por cuadro pasó de 1,21 a 1,39 ms. La memoria estática de Godot pasó de 235,97 a 257,27 MiB y la gráfica de 110,63 a 114,95 MiB. Las muestras terminaron con 7 y 5 coches urbanos respectivamente. La variación entre sesiones fue grande. Una pasada aislada de la base alcanzó 349,37 FPS en integración.
+
+Con 1000 vehículos en el circuito ampliado y un ramal, 60 s sin renderizar dieron 11,61 ms por paso de 30 Hz, P95 de 13,73 ms y un solo recorrido urbano completo. Esta carga caracteriza principalmente el seguimiento rural.
+
 ## Sprint 02B
 
 Godot 4.8 estable, Windows, RTX 3050 Laptop, Vulkan Forward+, 1920 × 1080, interna 960 × 540, calidad media, 37127 y 56 vehículos. `Perfil` descarta 60 cuadros y mide 180 por vista, paso visual fijo de 1/60 s y simulación de 30 Hz. Sin VSync la base ee0a190 registró 382,2 FPS rurales y 356,8 con el barrio de comparación. Tres pasadas de 02B dieron 210,1–396,0 y 173,6–343,8 respectivamente. El Barrio 02B con 7 vehículos urbanos al final de la muestra dio 176,0–330,1 FPS. La dispersión impide atribuir un cambio de FPS al código. En una pasada con VSync el barrio de comparación dio 60,0 FPS. Engine.max_fps fue cero. El banco rural independiente de 600 muestras dio 392,3 FPS, 2,55 ms medios y P95 de 2,65 ms.
