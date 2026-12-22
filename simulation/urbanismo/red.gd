@@ -8,13 +8,28 @@ var revision := 0
 var accesos := {}
 var alcanzables := {}
 var coste_us := 0
+var cierres := {}
+var inaccesibles := {}
+var avisos := {}
+var sin_camiones := {}
+
+## Para estudiar conversiones se reutiliza la geometría no afectada. Al
+## reconstruir se asignan índices nuevos, sin vaciar los del mundo activo.
+func duplicar_base() -> RefCounted:
+	var copia = get_script().new()
+	copia.carriles = carriles
+	copia.conectores = conectores
+	copia.cierres = cierres
+	return copia
 
 func reconstruir(vias: Dictionary,mapa: RefCounted) -> void:
 	var inicio := Time.get_ticks_usec()
 	revision += 1
 	var anterior := carriles
+	var giros_previos := conectores
 	carriles = {}
-	for tabla: Dictionary in [cruces,conectores,accesos,alcanzables]:
+	conectores = {}
+	for tabla: Dictionary in [cruces,accesos]:
 		tabla.clear()
 	errores.clear()
 	for via: Dictionary in vias.values():
@@ -22,19 +37,30 @@ func reconstruir(vias: Dictionary,mapa: RefCounted) -> void:
 			if tramo.largo<.05 or not is_finite(tramo.largo) or not vias.has(tramo.via):
 				errores.append("Intervalo inválido "+tramo.id)
 				continue
-			for sentido: int in via.sentidos:
-				var id := clave(tramo.id,sentido)
+			for indice in via.sentidos.size():
+				var sentido: int = via.sentidos[indice]
+				var lateral: float = via.laterales[indice]
+				var dirigido: bool = via.perfil in ["unica","par"]
+				# No cambiar las claves bidireccionales de guardados de 02B.
+				var base: String = tramo.id
+				if dirigido:
+					base += "@%s.%s.%d"%[via.tipo,via.perfil,indice]
+				elif via.berma>0.:
+					base += "@ruta"
+				var id := clave(base,sentido)
 				var a: Vector2i = tramo.inicio if sentido==1 else tramo.fin
 				var b: Vector2i = tramo.fin if sentido==1 else tramo.inicio
 				var previo: Dictionary = anterior.get(id,{})
-				var reutilizar: bool = not previo.is_empty() and previo.desde==tramo.desde and previo.hasta==tramo.hasta
-				var linea: Curve2D = previo.eje if reutilizar else _carril(via,tramo,sentido,mapa)
+				var reutilizar: bool = not previo.is_empty() and previo.desde==tramo.desde and previo.hasta==tramo.hasta and previo.tipo==via.tipo
+				var linea: Curve2D = previo.eje if reutilizar else _carril(via,tramo,sentido,lateral,mapa)
 				if carriles.has(id) or linea.get_baked_length()<.01:
 					errores.append("Carril duplicado o vacío "+id)
 					continue
 				var carril := {id=id,via=via.id,tramo=tramo.id,inicio=a,fin=b,signo=sentido,
 					eje=linea,largo=linea.get_baked_length(),vel=via.kmh/3.6,tipo=via.tipo,
-					inverso=clave(tramo.id,-sentido),salidas=[],desde=tramo.desde,hasta=tramo.hasta}
+					inverso="" if dirigido else clave(base,-sentido),pista=indice if dirigido else 0,
+					perfil=via.perfil,lateral=lateral,camiones=via.camiones,entradas=[],salidas=[],
+					desde=tramo.desde,hasta=tramo.hasta}
 				carriles[id] = carril
 				for n: Vector2i in [a,b]:
 					if not cruces.has(n):
@@ -45,27 +71,29 @@ func reconstruir(vias: Dictionary,mapa: RefCounted) -> void:
 				cruces[b].entradas.append(id)
 	for n: Vector2i in cruces:
 		var cruce: Dictionary = cruces[n]
-		if cruce.rural and cruce.salidas.size()>2:
+		if cruce.rural and (cruce.salidas.size()>2 or cruce.entradas.size()>2):
 			accesos[n] = mapa.via.get_closest_offset(Vector3(n.x,0,n.y))
 		for a: String in cruce.entradas:
 			for b: String in cruce.salidas:
 				if b==carriles[a].inverso and cruce.salidas.size()>1:
 					continue
-				_unir(carriles[a],carriles[b],cruce)
-	var cola: Array = accesos.keys()
-	while not cola.is_empty():
-		var n: Vector2i = cola.pop_back()
-		if alcanzables.has(n):
-			continue
-		alcanzables[n] = true
-		for id: String in cruces[n].salidas:
-			cola.append(carriles[id].fin)
+				var ca: Dictionary = carriles[a]
+				var cb: Dictionary = carriles[b]
+				# Si continúan dos pistas no se cruza de lado dentro del nudo.
+				if ca.perfil=="par" and cb.perfil=="par" and ca.pista!=cb.pista:
+					continue
+				var id := a+">"+b
+				if giros_previos.has(id) and anterior[a].eje==ca.eje and anterior[b].eje==cb.eje:
+					_conectar(ca,cb,cruce,giros_previos[id])
+				else:
+					_unir(ca,cb,cruce)
+	conectividad()
 	coste_us = Time.get_ticks_usec()-inicio
 
 func clave(id: String,sentido: int) -> String:
 	return id+("+" if sentido==1 else "-")
 
-func _carril(v: Dictionary,t: Dictionary,signo: int,mapa: RefCounted) -> Curve2D:
+func _carril(v: Dictionary,t: Dictionary,signo: int,lateral: float,mapa: RefCounted) -> Curve2D:
 	var c := Curve2D.new()
 	c.bake_interval = .25
 	var recorte := minf(4.6,t.largo*.32)
@@ -78,7 +106,7 @@ func _carril(v: Dictionary,t: Dictionary,signo: int,mapa: RefCounted) -> Curve2D
 			c.add_point(Vector2(p.x,p.z))
 		else:
 			var dir := (eje.sample_baked(s+.35)-eje.sample_baked(s-.35)).normalized()
-			c.add_point(eje.sample_baked(s)-dir.orthogonal()*1.63*signo)
+			c.add_point(eje.sample_baked(s)-dir.orthogonal()*lateral*signo)
 	return c
 
 func _unir(a: Dictionary,b: Dictionary,cruce: Dictionary) -> void:
@@ -88,6 +116,8 @@ func _unir(a: Dictionary,b: Dictionary,cruce: Dictionary) -> void:
 	var u: Vector2 = (p-a.eje.sample_baked(a.largo-.5)).normalized()
 	var v: Vector2 = (b.eje.sample_baked(.5)-q).normalized()
 	var vuelta: bool = a.inverso==b.id
+	if (a.inverso=="" or b.inverso=="") and absf(u.angle_to(v))>deg_to_rad(155.):
+		return
 	var radio := 5.4 if vuelta else minf(4.6,p.distance_to(q)*.53)
 	var curva := Curve2D.new()
 	curva.bake_interval = .15
@@ -96,10 +126,14 @@ func _unir(a: Dictionary,b: Dictionary,cruce: Dictionary) -> void:
 	if not p.is_finite() or not q.is_finite() or curva.get_baked_length()<.01 or a.fin!=b.inicio:
 		errores.append("Conector inválido "+id)
 		return
-	conectores[id] = {id=id,desde=a.id,hasta=b.id,nodo=a.fin,eje=curva,
-		giro=absf(u.angle_to(v)),vuelta=vuelta,prioridad=2 if a.via==0 else int(a.tipo=="Ruta")}
+	_conectar(a,b,cruce,{id=id,desde=a.id,hasta=b.id,nodo=a.fin,eje=curva,
+		giro=absf(u.angle_to(v)),vuelta=vuelta,prioridad=2 if a.via==0 else int(a.tipo=="Ruta")})
+
+func _conectar(a: Dictionary,b: Dictionary,cruce: Dictionary,g: Dictionary) -> void:
+	conectores[g.id] = g
 	a.salidas.append(b.id)
-	cruce.giros.append(id)
+	b.entradas.append(a.id)
+	cruce.giros.append(g.id)
 
 func rural(n: Vector2i,entrada: bool,signo: int) -> String:
 	if cruces.has(n):
@@ -112,13 +146,126 @@ func compatible(id: String,tipo: int) -> bool:
 	if not carriles.has(id):
 		return false
 	var c: Dictionary = carriles[id]
-	return tipo<5 or (c.tipo=="Ruta" and c.largo>=8)
+	return c.via==0 or tipo<5 or (c.camiones and c.largo>=8)
 
-## Dijkstra por tiempo. Devuelve alternativas hasta un extremo o una salida rural.
-func caminos(origen: String,tipo: int,signo: int) -> Array:
-	var rutas := []
+func _admite(desde: String,hasta: String,tipo: int) -> bool:
+	var g: Dictionary = conectores[desde+">"+hasta]
+	return tipo!=5 or (not g.vuelta and g.giro<=1.15)
+
+## Un viaje sale del circuito rural y debe volver al mismo sentido. Dos
+## búsquedas lineales por sentido permiten detectar también islas dirigidas
+## y vías con entradas pero sin retorno, sin buscar un plan por vehículo.
+func _alcance(signo: int,tipo: int,inverso: bool) -> Dictionary:
+	var cola: Array[String] = []
+	var vistos := {}
+	for n: Vector2i in accesos:
+		var id := rural(n,not inverso,signo)
+		if id:
+			cola.append(id)
+	while not cola.is_empty():
+		var id: String = cola.pop_back()
+		if vistos.has(id):
+			continue
+		vistos[id] = true
+		var c: Dictionary = carriles[id]
+		for otro: String in (c.entradas if inverso else c.salidas):
+			var proximo: Dictionary = carriles[otro]
+			if proximo.via==0 or cierres.has(proximo.via) or not compatible(otro,tipo):
+				continue
+			if _admite(otro,id,tipo) if inverso else _admite(id,otro,tipo):
+				cola.append(otro)
+	return vistos
+
+func conectividad() -> void:
+	alcanzables.clear()
+	inaccesibles.clear()
+	avisos.clear()
+	sin_camiones.clear()
+	var entrada := {}
+	var salida := {}
+	var recorrido := {}
+	var pesados := {}
+	for tipo: int in [0,5]:
+		for signo: int in [1,-1]:
+			var desde := _alcance(signo,tipo,false)
+			var hasta := _alcance(signo,tipo,true)
+			if tipo==0:
+				entrada.merge(desde)
+				salida.merge(hasta)
+			for id: String in desde:
+				if hasta.has(id):
+					if tipo==0:
+						recorrido[id] = true
+					else:
+						pesados[id] = true
+	for c: Dictionary in carriles.values():
+		if not c.via:
+			continue
+		if entrada.has(c.id):
+			alcanzables[c.inicio] = true
+			alcanzables[c.fin] = true
+		if not pesados.has(c.id):
+			sin_camiones[c.id] = true
+		if recorrido.has(c.id):
+			continue
+		var aviso := "El sentido seleccionado no permite un viaje de retorno."
+		if cierres.has(c.via):
+			aviso = "Cerrada al tráfico."
+		elif c.salidas.is_empty() or (entrada.has(c.id) and not salida.has(c.id)):
+			aviso = "Esta vía todavía no tiene una salida válida."
+		elif c.entradas.is_empty() or salida.has(c.id):
+			aviso = "Esta vía todavía no tiene una entrada válida."
+		elif not entrada.has(c.id):
+			aviso = "Sector aislado. Conecta esta vía al circuito."
+		inaccesibles[c.id] = aviso
+		avisos[c.via] = aviso
+
+func _secuencia(origen: String,id: String,padre: Dictionary) -> Array:
+	var secuencia := [id]
+	while secuencia.front()!=origen:
+		secuencia.push_front(padre[secuencia.front()])
+	return secuencia
+
+## Nunca invertir implícitamente un sentido único al salir de un fondo
+## de saco. Si la vuelta exacta no existe, Dijkstra sigue desde el giro.
+func _retorno(camino: Array,signo: int) -> Array:
+	var vuelta := camino.duplicate()
+	for i in range(camino.size()-1,0,-1):
+		var salida: String = carriles[camino[i]].inverso
+		if not salida or not carriles[vuelta.back()].salidas.has(salida):
+			return []
+		vuelta.append(salida)
+	var final := rural(carriles[camino.front()].fin,false,signo)
+	if not final or not carriles[vuelta.back()].salidas.has(final):
+		return []
+	vuelta.append(final)
+	return vuelta
+
+func desde_carril(id: String,tipo: int,signo: int) -> Array:
+	if not compatible(id,tipo) or not carriles[id].via:
+		return []
+	return caminos(id,tipo,signo)
+
+## La primera pista se elige al entrar. Una segunda exploración permite
+## conservar las dos alternativas aunque más adelante confluyan en una.
+func caminos(origen: String,tipo: int,signo: int,permitir_cierre := false) -> Array:
 	if not carriles.has(origen):
-		return rutas
+		return []
+	var rutas := _buscar(origen,tipo,signo,permitir_cierre,-1)
+	for ruta: Array in rutas:
+		for id: String in ruta:
+			if carriles[id].perfil=="par":
+				var pista: int = 1-carriles[id].pista
+				for otra: Array in _buscar(origen,tipo,signo,permitir_cierre,pista):
+					if otra not in rutas:
+						rutas.append(otra)
+				return rutas
+	return rutas
+
+## Dijkstra por tiempo, sin recorrer un segundo tramo rural. Un cierre
+## impide entrar en la vía, pero permite salir de un segmento ya ocupado.
+func _buscar(origen: String,tipo: int,signo: int,permitir_cierre: bool,pista: int) -> Array:
+	var rutas := []
 	var pendientes := {origen:0.}
 	var coste := {origen:0.}
 	var padre := {}
@@ -129,30 +276,28 @@ func caminos(origen: String,tipo: int,signo: int) -> Array:
 				id = k
 		pendientes.erase(id)
 		var a: Dictionary = carriles[id]
-		if id!=origen and a.salidas==[a.inverso]:
-			var camino := [id]
-			while camino.front()!=origen:
-				camino.push_front(padre[camino.front()])
-			if tipo!=5 and carriles[origen].via==0:
-				for i in range(camino.size()-1,0,-1):
-					camino.append(carriles[camino[i]].inverso)
-				camino.append(rural(carriles[origen].fin,false,signo))
-				rutas.append(camino)
-			continue
+		if id!=origen and a.salidas==[a.inverso] and tipo!=5 and carriles[origen].via==0:
+			var vuelta := _retorno(_secuencia(origen,id,padre),signo)
+			if not vuelta.is_empty():
+				rutas.append(vuelta)
+				continue
 		for siguiente: String in a.salidas:
 			var b: Dictionary = carriles[siguiente]
 			if not compatible(siguiente,tipo) or (b.via==0 and (a.via==0 or b.signo!=signo)):
 				continue
-			var giro: Dictionary = conectores[id+">"+siguiente]
-			if tipo==5 and giro.giro>1.15:
+			if not permitir_cierre and cierres.has(b.via) and b.via!=a.via:
+				continue
+			if not _admite(id,siguiente,tipo):
 				continue
 			if b.via==0:
-				var circuito := [id,siguiente]
-				while circuito.front()!=origen:
-					circuito.push_front(padre[circuito.front()])
+				var circuito := _secuencia(origen,id,padre)
+				circuito.append(siguiente)
 				rutas.append(circuito)
 				continue
+			var giro: Dictionary = conectores[id+">"+siguiente]
 			var total: float = coste[id]+b.largo/b.vel+giro.giro*1.6
+			if pista>=0 and b.perfil=="par" and b.pista!=pista:
+				total += 4.
 			if total<coste.get(siguiente,INF):
 				padre[siguiente] = id
 				coste[siguiente] = total
