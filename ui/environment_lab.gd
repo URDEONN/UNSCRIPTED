@@ -13,7 +13,7 @@ const LEYENDAS := [
 	"Regiones · líneas naranjas cada 32 m",
 	"Suelo · mezcla RGB de 0 a 1\nRojo bosque · verde humedad · azul mancha",
 	"Exclusión vial · franja naranja a < 7 m del eje\nReferencia visual de infraestructura",
-	"Red vial   /   Tab para seguir\n→ sentido   Verde operativo   Azul giro\n◇ amarillo acceso   | extremo   Gris aislado\nNaranja espera o cierre   Rojo sin salida válida\nMorado recorrido seleccionado",
+	"Red vial   /   Tab para seguir\n→ sentido   Verde operativo   Azul giro\n◇ amarillo acceso   | extremo   Gris aislado\nⅡ espera   × cierre   Rojo ciclo o sin salida\nMorado recorrido seleccionado",
 	"Bosque original · troncos amarillos\nIncluye árboles suprimidos por las obras",
 	"Seguimiento · distancia disponible\nTurquesa suficiente · rojo bajo el objetivo",
 	"Vegetación efectiva · troncos turquesa\nÁrboles tras las exclusiones de obras",

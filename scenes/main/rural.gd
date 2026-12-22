@@ -458,16 +458,7 @@ func explicar() -> void:
 		return
 	var texto: String = Lab.LEYENDAS[i]
 	if i==4 and trafico.desvio:
-		var d := trafico.desvio
-		texto += "\n%d carriles · %d en barrio · %d incidencias"%[d.ciudad.red.carriles.size(),d.urbanos.size(),d.ciudad.red.errores.size()]
-		if camara.seguimiento>=0:
-			var u := trafico.flota[camara.seguimiento]
-			texto += "\n#%d · modelo %d · %.1f km/h · %s"%[u.id,u.tipo,u.velocidad*3.6,u.estado]
-			if d.urbanos.has(u.id):
-				var v = d.urbanos[u.id]
-				texto += "\n%s → %s"%[v.tramos[v.indice].id,v.destino]
-			else:
-				texto += "\nRuta rural · sentido %+d"%u.sentido
+		texto += preload("res://ui/informe_trafico.gd").resumen(trafico,camara.seguimiento)
 	elif i in [2,8,9] and editor.is_inside_tree():
 		var p := editor.punto(get_viewport().get_mouse_position())
 		if p.is_finite() and p.abs().x<=255 and p.abs().y<=255:
