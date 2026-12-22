@@ -2,7 +2,8 @@ extends RefCounted
 ## Contrato de datos puros. No se guardan Resources, referencias a nodos ni índices derivados.
 const Ciudad = preload("res://simulation/urbanismo/ciudad.gd")
 const Transito = preload("res://simulation/vehicles/transito.gd")
-const VERSION := 1
+const VERSION := 2
+const PERFIL := ["perfil","inversa","ancho","calzada","vereda","berma","carriles","sentidos","laterales","kmh","camiones"]
 const GENERADOR := 1
 const MOVIL := ["id","tipo","sentido","s","avance","velocidad","deseada","aceleracion","frenando","estado","recorrido","orientacion","margen","separacion"]
 const TERRENO := ["id","tipo","p","giro","tam","solar","via","frente","acceso","entrada","salida","minimo","maximo","cota","tiempo","edificio"]
@@ -20,7 +21,7 @@ func capturar(j: Node,id: String,nombre: String,creado: int) -> Dictionary:
 	var c: Ciudad = j.editor.ciudad
 	var t: Transito = j.trafico
 	var d := t.desvio
-	var s := {formato=VERSION,generador=GENERADOR,juego="0.2B",dimension=512,id=id,nombre=nombre,
+	var s := {formato=VERSION,generador=GENERADOR,juego="0.2B.1",dimension=512,id=id,nombre=nombre,
 		creado=creado,fecha=int(Time.get_unix_time_from_system()*1000),mundo=extraer(j,AMBIENTE),
 		camara=extraer(j.camara,CAMARA),pausa=j.anterior_pausa if j.menu.visible else j.pausado,
 		reloj=c.reloj,resto=t.resto,duracion=c.duracion,siguiente=c.siguiente,objetos=[],vehiculos=[],
@@ -28,7 +29,7 @@ func capturar(j: Node,id: String,nombre: String,creado: int) -> Dictionary:
 	for o: Dictionary in c.objetos.values():
 		if o.clase=="via":
 			s.objetos.append({id=o.id,tipo=o.tipo,a=o.curva.get_point_position(0),b=o.curva.get_point_position(1),
-				control=o.control if o.control.is_finite() else null,pendiente=o.pendiente,media=o.media})
+				control=o.control if o.control.is_finite() else null,pendiente=o.pendiente,media=o.media,vial=extraer(o,PERFIL)})
 		else:
 			s.objetos.append(extraer(o,TERRENO))
 	for u in t.flota:
@@ -38,7 +39,7 @@ func capturar(j: Node,id: String,nombre: String,creado: int) -> Dictionary:
 			if viaje.detenido:
 				v.aislado = {p=viaje.punto,dir=viaje.direccion,carril=viaje.tramos[0].id}
 			else:
-				v.urbano = extraer(viaje,["ids","distancia","espera","reservado","retenido","cedentes"])
+				v.urbano = extraer(viaje,["ids","distancia","espera"])
 		s.vehiculos.append(v)
 	return s.duplicate(true)
 
@@ -53,7 +54,9 @@ func punto(p: Variant) -> bool:
 
 func cabecera(s: Dictionary) -> bool:
 	error = "Formato o generador incompatible"
-	if s.get("formato")!=VERSION or s.get("generador")!=GENERADOR or s.get("dimension")!=512 or s.get("juego")!="0.2B":
+	var antigua: bool = s.get("formato")==1 and s.get("juego")=="0.2B"
+	var actual: bool = s.get("formato")==VERSION and s.get("juego")=="0.2B.1"
+	if not (antigua or actual) or s.get("generador")!=GENERADOR or s.get("dimension")!=512:
 		return false
 	error = "Metadatos incompletos"
 	if not (s.get("id") is String and s.id.length()==32 and s.id.is_valid_hex_number() and s.get("nombre") is String and s.nombre.length()>=1 and s.nombre.length()<=64):
@@ -95,7 +98,20 @@ func preparar(s: Dictionary) -> Dictionary:
 			if not (punto(o.get("a")) and punto(o.get("b")) and o.has("control") and (o.control==null or punto(o.control)) and numero(o.get("pendiente"),0,1) and numero(o.get("media"),0,1)):
 				return {}
 			c.siguiente = o.id
-			var via := c.trazar(o.a,o.b,o.tipo,Vector2.INF if o.control==null else o.control,true)
+			# La ruta sin bermas de 02B conserva su planta, incluso sin edificios.
+			var perfil := "clasica" if o.tipo=="Ruta" else "doble"
+			var inversa := false
+			if s.formato==VERSION:
+				error = "Perfil vial incompleto o incoherente"
+				if not (o.get("vial") is Dictionary and o.vial.has_all(PERFIL) and o.vial.perfil is String and o.vial.inversa is bool):
+					return {}
+				perfil = o.vial.perfil
+				inversa = o.vial.inversa
+				var canon := Ciudad.perfil_vial(o.tipo,perfil,inversa)
+				if canon.is_empty() or extraer(canon,PERFIL)!=o.vial:
+					return {}
+			error = "Geometría vial inválida"
+			var via := c.trazar(o.a,o.b,o.tipo,Vector2.INF if o.control==null else o.control,true,perfil,inversa)
 			if not c.confirmar(via):
 				error += " · "+via.error
 				return {}
@@ -171,6 +187,7 @@ func _trafico(s: Dictionary,t: Transito,c: Ciudad) -> bool:
 		if not id is int or not c.vias.has(id) or id==0:
 			return false
 		d.cierres[id] = true
+	c.red.conectividad()
 	for i in t.flota.size():
 		var o: Variant = s.vehiculos[i]
 		var u := t.flota[i]
@@ -194,23 +211,28 @@ func _trafico(s: Dictionary,t: Transito,c: Ciudad) -> bool:
 		if not o.has("urbano"):
 			continue
 		var r: Variant = o.urbano
-		if not (r is Dictionary and r.get("ids") is Array and r.ids.size()>=3 and r.ids.size()<=c.red.carriles.size()+2 and r.get("reservado") is bool and r.get("retenido") is bool and r.get("cedentes") is Dictionary and numero(r.get("espera"),0,1e12)):
+		if not (r is Dictionary and r.get("ids") is Array and r.ids.size()>=(3 if s.formato==1 else 2) and r.ids.size()<=c.red.carriles.size()+2 and numero(r.get("espera"),0,1e12)):
 			return false
-		for k in r.cedentes:
-			if not entero(k,0,t.flota.size()-1) or not r.cedentes[k] is bool:
+		if s.formato==1:
+			if not (r.get("reservado") is bool and r.get("retenido") is bool and r.get("cedentes") is Dictionary):
 				return false
+			for k in r.cedentes:
+				if not entero(k,0,t.flota.size()-1) or not r.cedentes[k] is bool:
+					return false
 		for k in r.ids.size():
 			var id: Variant = r.ids[k]
 			if not id is String or not c.red.compatible(id,o.tipo):
 				return false
 			var carril: Dictionary = c.red.carriles[id]
-			if k==0 or k==r.ids.size()-1:
+			if k==r.ids.size()-1 or (k==0 and (s.formato==1 or not carril.via)):
 				if carril.via!=0 or carril.signo!=u.sentido:
 					return false
 			elif not carril.via:
 				return false
 			if k>0 and not c.red.conectores.has(r.ids[k-1]+">"+id):
 				return false
+		if r.ids.size()==2 and c.red.carriles[r.ids[0]].via==0:
+			return false
 		var v := d.nuevo(i,r.ids)
 		if not numero(r.get("distancia"),0,v.ruta.get_baked_length()):
 			return false
@@ -222,4 +244,6 @@ func _trafico(s: Dictionary,t: Transito,c: Ciudad) -> bool:
 		v.retenido = not v.tramos[v.indice].g.is_empty()
 		d.urbanos[i] = v
 	t.ordenar()
+	d.revisar()
+	d._arbitrar()
 	return true
