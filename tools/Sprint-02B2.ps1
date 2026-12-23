@@ -28,7 +28,7 @@ function Invoke-EnsayoVial([string]$Nombre,[string]$Marca,[string[]]$Datos=@(),[
         $texto = Ejecutar-Godot -Opciones $opciones -SinPuente -Limite ([Math]::Max(900,$Segundos*2))
         $texto | Set-Content -LiteralPath $registro -Encoding UTF8
         if (!$texto.Contains($Marca)) { throw "No se obtuvo $Marca. Consulta $registro" }
-        $texto -split '\r?\n' | Where-Object { $_ -match '^(T |FINAL |FILAS |ID |HAZ |TIEMPO |SEMILLA |PROGRESO|RESUMEN|TRAFICO|MEDIDA|CARGA|GUARDAR|LEER|RUTA|.*_OK)' } | Select-Object -Unique
+        $texto -split '\r?\n' | Where-Object { $_ -match '^(T |FINAL |FILAS |ID |HAZ |ZOOM |TIEMPO |SEMILLA |PROGRESO|RESUMEN|TRAFICO|MEDIDA|CARGA|GUARDAR|LEER|RUTA|.*_OK)' } | Select-Object -Unique
     } catch {
         $_ | Out-String | Add-Content -LiteralPath $registro -Encoding UTF8
         throw
@@ -109,7 +109,10 @@ if ($Modo -in 'Semillas','Pruebas','Validar') {
 if ($Modo -in 'Tala','Pruebas','Validar') { Invoke-EnsayoVial tala_02b2 TALA_02B2_OK -Ventana }
 if ($Modo -in 'Tiempo','Pruebas','Validar') { Invoke-EnsayoVial tiempo_02b2 TIEMPO_02B2_OK }
 if ($Modo -in 'Interfaz','Galeria','Validar') { Invoke-EnsayoVial interfaz_02b2 INTERFAZ_02B2_OK -Ventana }
-if ($Modo -in 'Faros','Galeria','Validar') { Invoke-EnsayoVial luz_02b2 LUZ_02B2_OK -Ventana }
+if ($Modo -in 'Faros','Galeria','Validar') {
+    Invoke-EnsayoVial luz_02b2 LUZ_02B2_OK -Ventana
+    Invoke-EnsayoVial zoom_02b2 ZOOM_02B2_OK -Ventana
+}
 if ($Modo -eq 'Estres') {
     $flotas = @(56,100,250,500,1000)
     if ($FlotaExplicita) { $flotas = @($Vehiculos) }

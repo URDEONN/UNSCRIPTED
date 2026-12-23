@@ -43,7 +43,8 @@ var kmh := 64.0
 const RES := [Vector2i(480,270),Vector2i(640,360),Vector2i(960,540),Vector2i(1920,1080),Vector2i(720,720)]
 const HORAS := [
 	[-36,-45,1.05,0.52,"ffdda8"],[-56,-34,0.89,0.49,"fff1df"],
-	[-27,65,1.22,0.43,"ffcb8e"],[-55,-28,0.42,0.82,"e3e6e7"]
+	[-27,65,1.22,0.43,"ffcb8e"],[-55,-28,0.42,0.82,"e3e6e7"],
+	[-7,-80,.115,.31,"a0bdea"]
 ]
 const SEMILLA := 37127
 const AVISO_SEMILLA := "Este mundo contiene construcciones. Utiliza Nuevo mundo para generar otro terreno sin sobrescribir tu partida."
@@ -58,6 +59,7 @@ var bosque := preload("res://world/vegetation/bosque.gd").new()
 var mapa: Comarca
 var preset := 2
 var anterior := 2
+const NOCHE := 4
 var hora := 1
 # Preset histórico de la partida, separado de la comparación F6/F8.
 var hora_guardada := 1
@@ -250,6 +252,10 @@ func iluminar() -> void:
 
 	if not ensayo_luz:
 		_solar()
+	elif hora==NOCHE:
+		ambiente.ambient_light_color = Color("869fca")
+		ambiente.background_color = Color("192338")
+		sol.shadow_opacity = .42
 	actualizar_faros()
 
 func ciclo() -> void:
@@ -274,10 +280,11 @@ func _solar() -> void:
 
 func actualizar_faros() -> void:
 	var modo := ensayo_faros if ensayo_faros>=0 else modo_faros
-	faros = modo==1 or (modo==2 and reloj.altura_solar()<.16)
+	var oscuro := hora==NOCHE if ensayo_luz else reloj.altura_solar()<.16
+	faros = modo==1 or (modo==2 and oscuro)
 	flota.material.set_shader_parameter("faros",faros)
 	if trafico:
-		flota.proyectar(trafico,camara.foco,camara.size,faros)
+		flota.proyectar(trafico,camara,faros)
 
 func encuadrar() -> void:
 	mundo.size = RES[preset]
@@ -310,7 +317,7 @@ func _process(dt: float) -> void:
 		camara.foco = flota.coches[camara.seguimiento].position
 	camara.mover(dt)
 	if pausado and faros:
-		flota.proyectar(trafico,camara.foco,camara.size,true)
+		flota.proyectar(trafico,camara,true)
 
 
 func avanzar_cuadro(dt: float) -> void:
@@ -334,7 +341,7 @@ func simular(dt: float) -> void:
 		trafico.avanzar(dt)
 	flota.actualizar(trafico)
 	if faros:
-		flota.proyectar(trafico,camara.foco,camara.size,true)
+		flota.proyectar(trafico,camara,true)
 	estelas.visible = calidad>0
 	if estelas.visible:
 		estelas.actualizar(trafico,flota.coches,camara.foco,tiempo,direccion*viento)
@@ -415,7 +422,7 @@ func _unhandled_input(e: InputEvent) -> void:
 		preset = anterior if preset == nuevo else nuevo
 		encuadrar()
 	elif e.is_action_pressed("hora"):
-		hora = (hora+1)%4
+		hora = (hora+1)%HORAS.size()
 		ensayo_luz = true
 		iluminar()
 
@@ -424,7 +431,7 @@ func configurar_medicion(o: Dictionary) -> bool:
 	var previa := calidad
 	ensayo_luz = true
 	preset = int(o.get("preset",preset))
-	hora = int(o.get("hora",hora))
+	hora = clampi(int(o.get("hora",hora)),0,HORAS.size()-1)
 	calidad = int(o.get("calidad",calidad))
 	cantidad = int(o.get("cantidad",cantidad))
 	if o.has("estres"):

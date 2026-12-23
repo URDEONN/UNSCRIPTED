@@ -25,7 +25,7 @@ func ejecutar() -> void:
 	exigir(j.flota.proyectores.size()>0 and j.flota.proyectores.size()<=j.flota.LIMITE_FAROS,"presupuesto de faros")
 	# Mantener la emisión en la chapa y variar sólo la luz proyectada.
 	var con := root.get_texture().get_image()
-	j.flota.proyectar(j.trafico,j.camara.foco,j.camara.size,false)
+	j.flota.proyectar(j.trafico,j.camara,false)
 	await foto("sin_haz")
 	var sin := root.get_texture().get_image()
 	var iluminados := 0

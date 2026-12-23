@@ -62,7 +62,7 @@ func _ready() -> void:
 	campos.capa.item_selected.connect(func(i: int) -> void: capa.emit(i))
 	_opcion("preset","Resolución",["480 × 270","640 × 360","960 × 540","1920 × 1080","720 × 720"])
 	_opcion("calidad","Calidad",["Baja","Media","Alta"])
-	_opcion("hora","Iluminación",["Mañana","Mediodía","Tarde","Nublado"])
+	_opcion("hora","Iluminación",["Mañana","Mediodía","Tarde","Nublado","Noche"])
 	_numero("angulo","Inclinación",45,70,1)
 	_numero("giro","Giro",-360,360,1)
 	_numero("zoom","Altura de vista",6,94,1)

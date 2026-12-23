@@ -63,45 +63,45 @@ func actualizar(datos: Transito) -> void:
 	instante = datos.reloj
 
 
-# Un haz combinado por vehículo visible. Lejos del foco sólo se conserva
-# la emisión de la chapa. Los proyectores se reutilizan y no generan sombras.
-const LIMITE_FAROS := 10
+# La cámara ortográfica puede mostrar vehículos muy lejos del foco.
+# Incluir también el margen que alcanza el haz fuera del encuadre.
+const ALCANCE := 21.
+const LIMITE_FAROS := 128 # Flota máxima jugable, un proyector sin sombras por coche visible.
 var proyectores: Array[SpotLight3D] = []
 var cercanos: Array[int] = []
-var foco_anterior := Vector3.INF
-var renovar := 0.
 
-func proyectar(datos: Transito,foco: Vector3,radio: float,encendidos: bool) -> void:
+func proyectar(datos: Transito,camara: Camera3D,encendidos: bool) -> void:
+	cercanos.clear()
 	if not encendidos:
 		for luz in proyectores:
 			if luz.visible:
 				luz.hide()
-		cercanos.clear()
 		return
-	if cercanos.is_empty() or foco_anterior.distance_squared_to(foco)>16. or datos.reloj>=renovar:
-		renovar = datos.reloj+.15
-		foco_anterior = foco
-		cercanos.clear()
-		var distancias := {}
-		for v in datos.flota:
-			var d := coches[v.id].position.distance_squared_to(foco)
-			if d<=pow(minf(radio+18.,105.),2):
-				distancias[v.id] = d
-				cercanos.append(v.id)
-		cercanos.sort_custom(func(a: int,b: int) -> bool: return distancias[a]<distancias[b])
-		if cercanos.size()>LIMITE_FAROS:
-			cercanos.resize(LIMITE_FAROS)
-		while proyectores.size()<cercanos.size():
-			var luz := SpotLight3D.new()
-			luz.light_color = Color("ffe0b2")
-			luz.light_energy = 13.5
-			luz.spot_angle = 26.
-			luz.spot_attenuation = .82
-			luz.spot_range = 21.
-			luz.spot_angle_attenuation = 1.5
-			luz.shadow_enabled = false
-			add_child(luz)
-			proyectores.append(luz)
+	var pantalla := camara.get_viewport().get_visible_rect().size
+	var escala := pantalla.y if camara.keep_aspect==Camera3D.KEEP_HEIGHT else pantalla.x
+	var mitad := pantalla*(camara.size*.5/maxf(1.,escala))
+	var vista := camara.get_camera_transform().affine_inverse()
+	for v in datos.flota:
+		var p := vista*coches[v.id].global_position
+		var margen: float = ALCANCE+Transito.LARGOS[v.tipo]*.5+1.
+		if absf(p.x)>mitad.x+margen or absf(p.y)>mitad.y+margen:
+			continue
+		if -p.z<camara.near-margen or -p.z>camara.far+margen:
+			continue
+		cercanos.append(v.id)
+		if cercanos.size()>=LIMITE_FAROS:
+			break
+	while proyectores.size()<cercanos.size():
+		var luz := SpotLight3D.new()
+		luz.light_color = Color("ffe0b2")
+		luz.light_energy = 18.
+		luz.spot_angle = 26.
+		luz.spot_attenuation = .82
+		luz.spot_range = ALCANCE
+		luz.spot_angle_attenuation = 1.5
+		luz.shadow_enabled = false
+		add_child(luz)
+		proyectores.append(luz)
 	for i in proyectores.size():
 		var luz := proyectores[i]
 		luz.visible = i<cercanos.size()
