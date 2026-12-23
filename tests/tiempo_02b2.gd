@@ -90,7 +90,13 @@ func probar() -> void:
 	j.avanzar_cuadro(.05)
 	exigir(j.reloj.texto().begins_with("Día 2") and j.faros,"medianoche")
 	var ahora := j.reloj.segundos
-	j.aplicar(j.ajustes())
+	var ensayo := j.ajustes()
+	ensayo.hora = 3
+	ensayo.faros = 0
+	j.aplicar(ensayo)
+	var temporal := a.mundo.capturar(j,j.menu.id,"Ensayo",1)
+	exigir(j.hora==3 and not j.faros,"comparación del laboratorio")
+	exigir(temporal.mundo.hora==inicial.mundo.hora and temporal.solar.faros==2 and temporal.solar.segundos==ahora,"ensayo aislado de la partida")
 	exigir(ahora==j.reloj.segundos,"ensayo no modifica hora")
 	j.ciclo()
 	j.avanzar_cuadro(1.)

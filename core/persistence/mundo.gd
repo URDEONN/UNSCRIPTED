@@ -27,6 +27,7 @@ func capturar(j: Node,id: String,nombre: String,creado: int) -> Dictionary:
 		solar={segundos=j.reloj.segundos,factor=j.reloj.factor,faros=j.modo_faros},
 		talados=c.talados.keys(),reloj=c.reloj,resto=t.resto,duracion=c.duracion,siguiente=c.siguiente,objetos=[],vehiculos=[],
 		viajes=d.viajes,completos=d.completos,distancia=d.longitud_recorrida,cierres=d.cierres.keys()}
+	s.mundo.hora = j.hora_guardada
 	for o: Dictionary in c.objetos.values():
 		if o.clase=="via":
 			s.objetos.append({id=o.id,tipo=o.tipo,a=o.curva.get_point_position(0),b=o.curva.get_point_position(1),

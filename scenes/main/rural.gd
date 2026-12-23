@@ -59,6 +59,8 @@ var mapa: Comarca
 var preset := 2
 var anterior := 2
 var hora := 1
+# Preset histórico de la partida, separado de la comparación F6/F8.
+var hora_guardada := 1
 var calidad := 1
 var sombras := true
 var pausado := false
@@ -157,6 +159,7 @@ func restaurar(preparado: Dictionary) -> void:
 		modo_faros = s.solar.faros
 	for campo: String in menu.almacen.mundo.AMBIENTE:
 		set(campo,s.mundo[campo])
+	hora_guardada = hora
 	generar(preparado)
 	camara.velocidad = Vector2.ZERO
 	camara.arrastrando = false
@@ -190,6 +193,7 @@ func generar(preparado := {}) -> void:
 		mundo.add_child(bosque)
 	plantar()
 	if preparado.is_empty():
+		hora_guardada = 1
 		reloj = Reloj.new()
 		modo_faros = 2
 		ensayo_luz = false
