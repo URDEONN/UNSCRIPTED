@@ -1,6 +1,6 @@
 param(
     [ValidateSet('Validar','Barrio','ReproducirTaco','PartidaA','PartidaB','PartidaC','Recuperacion',
-        'Trafico','Unidireccionales','Geometria','Persistencia','Estres','Resistencia','Galeria','Pruebas','Perfil','Ruta','Mutaciones','Callejones','Colisiones','Semillas','Tala','Tiempo','Faros')]
+        'Trafico','Unidireccionales','Geometria','Persistencia','Estres','Resistencia','Galeria','Pruebas','Perfil','Ruta','Mutaciones','Callejones','Colisiones','Semillas','Tala','Tiempo','Faros','Interfaz')]
     [string]$Modo='Pruebas',
     [string]$Partida='',
     [ValidateRange(1,86400)][int]$Segundos=120,
@@ -108,6 +108,7 @@ if ($Modo -in 'Semillas','Pruebas','Validar') {
 }
 if ($Modo -in 'Tala','Pruebas','Validar') { Invoke-EnsayoVial tala_02b2 TALA_02B2_OK -Ventana }
 if ($Modo -in 'Tiempo','Pruebas','Validar') { Invoke-EnsayoVial tiempo_02b2 TIEMPO_02B2_OK }
+if ($Modo -in 'Interfaz','Galeria','Validar') { Invoke-EnsayoVial interfaz_02b2 INTERFAZ_02B2_OK -Ventana }
 if ($Modo -in 'Faros','Galeria','Validar') { Invoke-EnsayoVial luz_02b2 LUZ_02B2_OK -Ventana }
 if ($Modo -eq 'Estres') {
     $flotas = @(56,100,250,500,1000)

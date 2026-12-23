@@ -2,6 +2,8 @@
 
 ## Sprint 02B.2
 
+La variante de interfaz incluye `.\tools\Sprint-02B2.ps1 Interfaz`. Comprueba el foco de pausa, navegación por teclado, cancelación, viviendas, tala, selección vial y la separación entre reloj y F7. Guarda vistas de 960 × 540, 1280 × 720 y 1920 × 1080 en `.local/interfaz_02b2/`.
+
 En Windows PowerShell 5.1, desde la raíz, usa `.\tools\Sprint-02B2.ps1 Validar` para la batería con gráficos. `Recuperacion -Segundos 120 -Fotos` busca las tres reproducciones locales y verifica copias y recarga en procesos distintos. `-Partida` admite otra ruta .uns. Los informes y copias son privados y quedan en `.local`. Se comprueban las huellas antes y después. `Resistencia -Segundos 86400` usa el barrio o un archivo si se especifica. La duración corresponde a segundos de simulación con 30 pasos por segundo.
 
 - `Geometria`, `Mutaciones`, `Callejones`, `Unidireccionales` y `Colisiones` comprueban vistas previas, divisiones bajo tráfico, protecciones, retornos y continuidad. El monitor compara cajas orientadas en XZ, añade 12 cm longitudinales por extremo y distingue proximidad (±2 cm) de penetración mayor. El barrido interpola la posición y el arco de giro entre poses por subdivisión hasta descartar el intervalo o acotar el movimiento restante por debajo de 1 mm. Esta comprobación mide las huellas proyectadas en el plano horizontal.

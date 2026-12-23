@@ -28,6 +28,8 @@ También se puede importar project.godot desde el gestor de Godot. La entrada es
 
 ## Partidas
 
+En pausa, usa las flechas para moverte e Intro para activar el botón resaltado. El menú muestra el mundo, el día y los atajos de guardado. Al confirmar la eliminación o el descarte de cambios, el foco inicial está en **Cancelar**. En ventanas estrechas la barra de construcción conserva el nombre de la herramienta activa y muestra los demás nombres al pasar el cursor.
+
 El reloj superior muestra el día y la hora virtual. **Espacio** o **Pausa** detiene el mundo. Selecciona **×1**, **×2**, **×3** o **×5** para reanudar a esa velocidad. Un día dura 24 minutos de simulación. «Límite» indica que el equipo ha reducido el ritmo para procesar como máximo seis pasos por cuadro. El botón de faros alterna automático, apagado y encendido. Pulsa la hora para salir del ensayo de luz de F6. Al cerrar F8 también vuelve el ciclo solar.
 
 Al iniciar se abre la comarca rural histórica 37127. **Nuevo mundo** y **F3** usan el generador 2 con curvas determinadas por la semilla. La vista previa de Nuevo mundo utiliza el mismo trazado que se va a crear. **Esc → Continuar última partida** busca la copia válida más reciente por fecha de escritura. **Nuevo mundo** admite un nombre, una semilla de 1 a 99999999 o aleatoria y una vista previa. Cada mundo recibe un identificador propio. Si hay cambios pendientes puedes guardar, descartarlos o cancelar. El guardado rápido asigna un nombre inicial si hace falta. Para poner un nombre personalizado usa **Guardar como**. Cada mundo tiene dos copias manuales (actual y respaldo) y hasta tres automáticas. **Opciones** permite desactivar el autoguardado o fijar 5, 10, 15 o 30 minutos. El valor inicial es 10.
@@ -65,6 +67,7 @@ F3 y el cambio de semilla en EnvironmentLab quedan bloqueados tras la primera op
 .\tools\Sprint-02B2.ps1 Validar
 .\tools\Sprint-02B2.ps1 Perfil
 .\tools\Sprint-02B2.ps1 Mutaciones
+.\tools\Sprint-02B2.ps1 Interfaz
 .\tools\Sprint-02B2.ps1 Recuperacion -Segundos 120
 .\tools\Urbano.ps1 Editor
 .\tools\Urbano.ps1 Barrio
