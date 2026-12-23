@@ -3,6 +3,7 @@ const Ciudad = preload("res://simulation/urbanismo/ciudad.gd")
 const Trafico = preload("res://simulation/vehicles/transito.gd")
 const Flota = preload("res://rendering/circulacion.gd")
 const Informe = preload("res://ui/informe_trafico.gd")
+const Auditor = preload("res://tests/auditor_02b2.gd")
 var fallos := 0
 
 func exigir(valor: bool,caso: String) -> void:
@@ -12,6 +13,14 @@ func exigir(valor: bool,caso: String) -> void:
 			push_error(caso)
 
 func _initialize() -> void:
+	# Las esquinas pasan una sobre otra aunque ambas poses extremas estén libres.
+	var a := Vector2.RIGHT
+	var p := Vector2(4.1,1.4)
+	var q := Vector2(3.1,2.4)
+	exigir(Auditor.solape(a,a,p,2.,1.,2.,1.)<0. and Auditor.solape(a,a,q,2.,1.,2.,1.)<0.,"extremos libres")
+	exigir(Auditor.barrido(a,a,p,a,a,q,2.,1.,2.,1.,p.distance_to(q))>.02,"cruce entre muestras")
+	exigir(Auditor.barrido(a,a,p,a,a,q+Vector2(0,1.),2.,1.,2.,1.,3.)>.02,"cruce breve fuera del punto medio")
+	exigir(Auditor.barrido(a,a,p+Vector2.ONE,a,a,q+Vector2.ONE,2.,1.,2.,1.,2.)<0.,"proximidad segura")
 	var m := Ciudad.Mapa.new(37127)
 	var c := Ciudad.new(m)
 	exigir(c.confirmar(c.trazar(Vector2(0,3),Vector2(0,80))),"callejón")

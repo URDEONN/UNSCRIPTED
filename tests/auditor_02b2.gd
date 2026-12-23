@@ -6,6 +6,7 @@ var inicial := []
 var anterior := {}
 var contactos := 0
 var roces := 0
+var entre_pasos := 0
 var saltos := 0
 var maximo := 0.
 var esperas := PackedFloat64Array()
@@ -37,7 +38,7 @@ func _init(trafico: RefCounted) -> void:
 		inicial.append([u.id,u.tipo,u.sentido,u.recorrido])
 	for o: Dictionary in t.desvio.ciudad.objetos.values():
 		if o.clase=="obra":
-			var r: float = o.tam.length()*.5+6.
+			var r: float = o.tam.length()*.5+8.
 			for x in range(floori((o.p.x-r)/16.),floori((o.p.x+r)/16.)+1):
 				for y in range(floori((o.p.y-r)/16.),floori((o.p.y+r)/16.)+1):
 					var k := Vector2i(x,y)
@@ -53,6 +54,49 @@ static func solape(a: Vector2,b: Vector2,p: Vector2,l: float,w: float,m: float,h
 		if margen<-.02:
 			break
 	return margen
+
+# Acotar el movimiento relativo de cualquier vértice en medio intervalo.
+# Si el eje separador conserva el margen, se descarta todo el intervalo.
+# Las posiciones se interpolan linealmente y la orientación por el arco corto.
+static func barrido(a: Vector2,b: Vector2,p: Vector2,fin_a: Vector2,fin_b: Vector2,fin_p: Vector2,l: float,w: float,m: float,h: float,cota: float) -> float:
+	var mitad := cota*.5
+	var x := a.slerp(fin_a,.5)
+	var y := b.slerp(fin_b,.5)
+	var z := (p+fin_p)*.5
+	var profundidad := solape(x,y,z,l,w,m,h)
+	if profundidad>.02 or profundidad+mitad<=.02 or mitad<.001:
+		return profundidad
+	var izq := barrido(a,b,p,x,y,z,l,w,m,h,mitad)
+	if izq>.02:
+		return izq
+	return barrido(x,y,z,fin_a,fin_b,fin_p,l,w,m,h,mitad)
+
+func comparar(id: int,otro: int,propio: Array,b: Vector2,pos: Vector2,m: float,h: float) -> void:
+	var a: Vector2 = propio[2]
+	var p: Vector2 = pos-propio[0]
+	var l: float = propio[3]
+	var w: float = ANCHO[t.flota[id].tipo]
+	var profundidad := solape(a,b,p,l,w,m,h)
+	_medir(id,otro,profundidad)
+	if profundidad>.02 or not anterior.has(id):
+		return
+	var antes: Array = anterior[id]
+	var previo: Array = anterior[otro] if otro>=0 else [pos,0.,b]
+	var inicio: Vector2 = previo[0]-antes[0]
+	var cota := inicio.distance_to(p)
+	var radio_a := Vector2(l,w).length()
+	var radio_b := Vector2(m,h).length()
+	var giro_a := absf(a.angle_to(antes[2]))
+	var giro_b := absf(b.angle_to(previo[2]))
+	cota += radio_a*giro_a+radio_b*giro_b
+	if profundidad+cota<=.02 or cota<.001 or p.length()>radio_a+radio_b+cota:
+		return
+	if solape(antes[2],previo[2],inicio,l,w,m,h)>.02:
+		return # Ya estaba registrado al inicio del intervalo.
+	var dentro := barrido(antes[2],previo[2],inicio,a,b,p,l,w,m,h,cota)
+	if dentro>.02:
+		entre_pasos += 1
+		_medir(id,otro,dentro)
 
 func _medir(a: int,b: int,profundidad: float) -> void:
 	if profundidad<-.02:
@@ -93,7 +137,7 @@ func comprobar() -> void:
 		puntos[u.id] = [p,u.recorrido,eje,l]
 		var celda := Vector2i((p/16.).floor())
 		for o: Dictionary in edificios.get(celda,[]):
-			_medir(u.id,-o.id,solape(eje,Vector2.RIGHT.rotated(o.giro),o.p-p,l,ANCHO[u.tipo],o.tam.x*.5,o.tam.y*.5))
+			comparar(u.id,-o.id,puntos[u.id],Vector2.RIGHT.rotated(o.giro),o.p,o.tam.x*.5,o.tam.y*.5)
 		# Diámetro máximo de la caja de un camión < 10 m. La cuadrícula
 		# incluye también los dos sentidos rurales y las transiciones.
 		for x in range(celda.x-1,celda.x+2):
@@ -103,8 +147,8 @@ func comprobar() -> void:
 					continue
 				for otro: int in celdas[k]:
 					var q: Array = puntos[otro]
-					if p.distance_squared_to(q[0])<100.:
-						_medir(u.id,otro,solape(eje,q[2],q[0]-p,l,ANCHO[u.tipo],q[3],ANCHO[t.flota[otro].tipo]))
+					if p.distance_squared_to(q[0])<196.:
+						comparar(u.id,otro,puntos[u.id],q[2],q[0],q[3],ANCHO[t.flota[otro].tipo])
 		if not celdas.has(celda):
 			celdas[celda] = []
 		celdas[celda].append(u.id)
@@ -236,5 +280,5 @@ func probar(duracion: int) -> bool:
 	var p95 := esperas[int(esperas.size()*.95)] if esperas.size() else 0.
 	var s := (cuadros-1)/30.
 	print("FILAS longitud_media ",float(parados)/maxi(1,filas)," longitud_max ",fila_max," parada_max_s ",mayor_parada," conector_veh_s ",ocupacion_s," permisos_comprometidos_s ",comprometidas_s)
-	print("FINAL s ",s," flota ",inicial.size()," progreso ",progreso," sin_ruta ",sin_ruta," retornos ",d.completos-antes," por_min ",(d.completos-antes)*60./s," media ",media," mediana ",mediana," p95 ",p95," max ",maximo," cola_max ",max_quietos," cola_media ",parados/s," %parado ",parados*100./s/inicial.size()," permisos_s ",ocupado," duracion ",reserva," ciclo_max_s ",ciclo_max," ciclos ",d.bloqueos," recuperaciones ",d.recuperaciones," sin_avance ",max_cola," contactos ",contactos," roces ",roces," saltos ",saltos," sentido ",infracciones," real_ms ",Time.get_ticks_msec()-inicio)
+	print("FINAL s ",s," flota ",inicial.size()," progreso ",progreso," sin_ruta ",sin_ruta," retornos ",d.completos-antes," por_min ",(d.completos-antes)*60./s," media ",media," mediana ",mediana," p95 ",p95," max ",maximo," cola_max ",max_quietos," cola_media ",parados/s," %parado ",parados*100./s/inicial.size()," permisos_s ",ocupado," duracion ",reserva," ciclo_max_s ",ciclo_max," ciclos ",d.bloqueos," recuperaciones ",d.recuperaciones," sin_avance ",max_cola," contactos ",contactos," entre_pasos ",entre_pasos," roces ",roces," saltos ",saltos," sentido ",infracciones," real_ms ",Time.get_ticks_msec()-inicio)
 	return ok and contactos==0 and saltos==0 and max_cola<15 and ciclo_max<15 and maximo<120. and mayor_parada<120 and (duracion<120 or (progreso==inicial.size() and d.completos>antes))

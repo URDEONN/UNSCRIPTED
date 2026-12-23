@@ -47,6 +47,41 @@ func historia(rehacer := false) -> void:
 	c.revertir(rehacer)
 	validar(rev)
 
+func cruce_ocupado() -> void:
+	var mapa := Ciudad.Mapa.new(37127)
+	c = Ciudad.new(mapa)
+	t = Trafico.new(mapa)
+	t.desvio = Trafico.Desvio.new(c)
+	a = Auditor.new(t)
+	var centro := Vector2(0,55)
+	var salida := Vector2(0,111)
+	cambio(c.trazar(Vector2(0,3),centro))
+	cambio(c.trazar(Vector2(-64,55),Vector2(60,55)))
+	cambio(c.trazar(Vector2(-64,55),c.vias[0].curva.get_closest_point(Vector2(-64,3))))
+	var protegido := false
+	for i in 5400:
+		t.avanzar(Trafico.PASO)
+		a.comprobar()
+		var cerca := 0
+		var maniobra := false
+		for v in t.desvio.urbanos.values():
+			var metros: float = v.punto.distance_to(centro)
+			cerca += int(metros<15.)
+			if metros<5. and not v.tramos[v.indice].g.is_empty():
+				maniobra = true
+		if not protegido and cerca>=2 and maniobra:
+			var via := c.trazar(centro,salida)
+			var rev := c.revision
+			exigir(not c.confirmar(via) and c.revision==rev and "maniobrando" in via.error,"modificación incompatible")
+			print("CRUCE protegido con ",cerca," vehículos ",via.error)
+			protegido = true
+			rechazos += 1
+		elif protegido and cerca==0:
+			cambio(c.trazar(centro,salida))
+			exigir(a.saltos==0 and a.contactos==0 and Auditor.new(t).probar(60),"avance tras completar el cruce")
+			return
+	exigir(false,"no se comprobó la secuencia de protección y despeje")
+
 func _initialize() -> void:
 	var mapa := Ciudad.Mapa.new(37127)
 	c = Ciudad.new(mapa)
@@ -106,6 +141,7 @@ func _initialize() -> void:
 	var control := Auditor.new(t)
 	exigir(control.probar(120),"circulación posterior")
 	exigir(a.contactos==0 and a.saltos==0 and acciones>=100,"seguridad")
+	cruce_ocupado()
 	print("FINAL mutaciones ",acciones," unión ",en_union," protegidas ",rechazos," contactos ",a.contactos," saltos ",a.saltos," fallos ",fallos)
 	if not fallos:
 		print("MUTACIONES_02B2_OK")
