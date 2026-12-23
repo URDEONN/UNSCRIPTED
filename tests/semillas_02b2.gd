@@ -1,5 +1,7 @@
 extends SceneTree
 const Ciudad = preload("res://simulation/urbanismo/ciudad.gd")
+const Trafico = preload("res://simulation/vehicles/transito.gd")
+const Auditor = preload("res://tests/auditor_02b2.gd")
 const Comarca = Ciudad.Mapa
 const Bosque = preload("res://world/vegetation/bosque.gd")
 const SEMILLAS := [1,2,7,42,37127,37129,140011,9876543,99999999,2147483647]
@@ -36,7 +38,28 @@ func revisar(m: Comarca) -> void:
 	print("SEMILLA ",m.semilla," largo ",m.longitud," radio mínimo aproximado ",radio," pendiente ",pendiente)
 	exigir(c.red.errores.is_empty() and m.longitud>720. and radio>10. and pendiente<.28 and previas[0].distance_to(previas[-1])<.001,"geometría "+str(m.semilla))
 
+func circular(m: Comarca,segundos: int) -> void:
+	var c := Ciudad.new(m)
+	# Buscar una boca que admita una calle real en el relieve generado.
+	for i in 12:
+		var distancia := m.longitud*i/12.
+		var centro := m.eje(distancia)
+		var tangente := m.eje(distancia+1.)-m.eje(distancia-1.)
+		var inicio := Vector2(centro.x,centro.z)
+		var normal := Vector2(tangente.x,tangente.z).orthogonal().normalized()
+		if normal.dot(inicio)>0.:
+			normal = -normal
+		if c.confirmar(c.trazar(inicio,inicio+normal*64.)):
+			break
+	exigir(not c.red.accesos.is_empty(),"acceso para la semilla "+str(m.semilla))
+	var t := Trafico.new(m,28,95.)
+	t.desvio = Trafico.Desvio.new(c)
+	var a := Auditor.new(t)
+	exigir(a.probar(segundos) and t.desvio.completos>0,"tráfico para la semilla "+str(m.semilla))
+
 func _initialize() -> void:
+	var args := OS.get_cmdline_user_args()
+	var segundos := int(args[0]) if not args.is_empty() else 0
 	var original := Comarca.new(37127,Comarca.HISTORICO)
 	exigir(absf(original.longitud-1062.25415)<.001 and original.eje(0)==Vector3(0,0,3),"circuito histórico")
 	var rutas := {}
@@ -48,6 +71,8 @@ func _initialize() -> void:
 		var repetido := Comarca.new(semilla,Comarca.ACTUAL)
 		exigir(m.via.get_baked_points()==repetido.via.get_baked_points() and m.altitudes==repetido.altitudes,"determinismo")
 		revisar(m)
+		if segundos>0:
+			circular(m,segundos)
 		rutas[hash(m.via.get_baked_points())] = true
 		terrenos[hash(m.altitudes)] = true
 		bosque.poblar(m)

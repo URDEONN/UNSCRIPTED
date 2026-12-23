@@ -102,7 +102,10 @@ if ($Modo -in 'Persistencia','Pruebas','Validar') {
     Test-Continuidad barrio
     Test-Continuidad noche
 }
-if ($Modo -in 'Semillas','Pruebas','Validar') { Invoke-EnsayoVial semillas_02b2 SEMILLAS_02B2_OK }
+if ($Modo -in 'Semillas','Pruebas','Validar') {
+    if ($Modo -eq 'Semillas') { Invoke-EnsayoVial semillas_02b2 SEMILLAS_02B2_OK @("$Segundos") }
+    else { Invoke-EnsayoVial semillas_02b2 SEMILLAS_02B2_OK }
+}
 if ($Modo -in 'Tala','Pruebas','Validar') { Invoke-EnsayoVial tala_02b2 TALA_02B2_OK -Ventana }
 if ($Modo -in 'Tiempo','Pruebas','Validar') { Invoke-EnsayoVial tiempo_02b2 TIEMPO_02B2_OK }
 if ($Modo -in 'Faros','Galeria','Validar') { Invoke-EnsayoVial luz_02b2 LUZ_02B2_OK -Ventana }
