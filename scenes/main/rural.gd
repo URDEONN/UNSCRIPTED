@@ -322,7 +322,12 @@ func simular(dt: float) -> void:
 		actualizar_faros()
 	if editor.ciudad:
 		editor.ciudad.avanzar(dt)
-	trafico.avanzar(dt)
+	if trafico.resto+dt+1e-10>=2.*Transito.PASO:
+		trafico.avanzar(dt-Transito.PASO)
+		flota.registrar_penultima(trafico)
+		trafico.avanzar(Transito.PASO)
+	else:
+		trafico.avanzar(dt)
 	flota.actualizar(trafico)
 	if faros:
 		flota.proyectar(trafico,camara.foco,camara.size,true)

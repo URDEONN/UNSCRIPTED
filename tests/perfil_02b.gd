@@ -16,14 +16,17 @@ func foto(nombre: String) -> void:
 	if root.get_texture().get_image().save_png(carpeta+nombre+".png")!=OK:
 		push_error(nombre)
 
-func medir(caso: String) -> void:
+func medir(caso: String,acelerado := false) -> void:
 	var ms: Array[float] = []
 	var inicio := 0
 	var cpu := 0
 	var anterior := Time.get_ticks_usec()
 	for i in 240:
 		var t := Time.get_ticks_usec()
-		j.simular(1./60)
+		if acelerado:
+			j.avanzar_cuadro(1./60.)
+		else:
+			j.simular(1./60.)
 		if i>=60:
 			cpu += Time.get_ticks_usec()-t
 		await RenderingServer.frame_post_draw

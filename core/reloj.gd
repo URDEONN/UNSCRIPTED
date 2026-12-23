@@ -1,7 +1,7 @@
 extends RefCounted
 ## Un minuto virtual por segundo simulado. La hora UTC de guardado es independiente.
 const SEGUNDOS_DIA := 1440.
-const VELOCIDADES := [1,2,3]
+const VELOCIDADES := [1,2,3,5]
 const MAX_PASOS := 6
 var segundos := SEGUNDOS_DIA*.5
 var factor := 1

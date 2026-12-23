@@ -38,6 +38,14 @@ func montar(datos: Transito) -> void:
 	actualizar(datos)
 
 
+func registrar_penultima(datos: Transito) -> void:
+	# En un cuadro acelerado sólo se necesitan las dos últimas poses.
+	# El bucle lógico conserva todos los pasos intermedios.
+	for v in datos.flota:
+		actuales[v.id] = datos.pose(v,false)
+	instante = datos.reloj
+
+
 func actualizar(datos: Transito) -> void:
 	# Interpolar dos poses confirmadas evita extrapolar un paso al frenar.
 	# Si se recorrieron varios pasos en bloque, no cortar una curva larga.

@@ -12,6 +12,12 @@ func exigir(valor: bool,caso: String) -> void:
 func _initialize() -> void:
 	probar.call_deferred()
 
+func estado() -> Array:
+	var firma := [j.trafico.desvio.completos,j.trafico.reloj,j.editor.ciudad.avance_obras]
+	for u in j.trafico.flota:
+		firma.append([u.s,u.velocidad,u.recorrido])
+	return firma
+
 func prueba(factor: int) -> Array:
 	j.mando_tiempo.velocidades[factor].pressed.emit()
 	var auditor := Auditor.new(j.trafico)
@@ -30,9 +36,7 @@ func prueba(factor: int) -> Array:
 		auditor.comprobar()
 	exigir(pausas==1 and auditor.contactos==0 and auditor.saltos==0 and not auditor.infracciones,"movimiento seguro")
 	exigir(is_equal_approx(j.reloj.segundos,reloj+60.),"avance de reloj")
-	var firma := [j.trafico.desvio.completos,j.trafico.reloj,j.editor.ciudad.avance_obras]
-	for u in j.trafico.flota:
-		firma.append([u.s,u.velocidad,u.recorrido])
+	var firma := estado()
 	print("TIEMPO factor ",factor," tiempo ",j.tiempo," retornos ",firma[0]," obra ",firma[2]," firma ",hash(firma))
 	return firma
 
@@ -47,11 +51,14 @@ func probar_cuadros(factores: Array,referencia: Array) -> void:
 			cambio_en_reserva = true
 		j.mando_tiempo.velocidades[factor].pressed.emit()
 		for i in int(60./factor):
+			var instante := j.trafico.reloj
 			j.avanzar_cuadro(1./60.)
+			if j.trafico.reloj-instante>1.5*j.trafico.PASO:
+				var u := j.trafico.flota[0]
+				var delta := j.flota.actuales[0].origin.distance_to(j.flota.previas[0].origin)
+				exigir(delta<=u.velocidad*j.trafico.PASO+.1 and (u.velocidad<1. or delta>.01),"conservar la penúltima pose")
 	exigir(is_equal_approx(j.reloj.segundos,inicio+60.),"reloj a 60 FPS")
-	var firma := [j.trafico.desvio.completos,j.trafico.reloj,j.editor.ciudad.avance_obras]
-	for u in j.trafico.flota:
-		firma.append([u.s,u.velocidad,u.recorrido])
+	var firma := estado()
 	exigir(firma==referencia,"multitick "+str(factores))
 	exigir(factores.size()==1 or cambio_en_reserva,"variación durante la reserva")
 	print("TIEMPO 60 FPS ",factores," firma ",hash(firma))
@@ -71,10 +78,10 @@ func probar() -> void:
 	var a := j.menu.almacen
 	var inicial := a.mundo.capturar(j,j.menu.id,"Tiempo",1)
 	var referencia := prueba(1)
-	for n: int in [2,3]:
+	for n: int in [2,3,5]:
 		j.restaurar(a.mundo.preparar(inicial))
 		exigir(prueba(n)==referencia,"misma firma a ×"+str(n))
-	for serie: Array in [[1],[2],[3],[1,3,2]]:
+	for serie: Array in [[1],[2],[3],[5],[1,3,5,2]]:
 		j.restaurar(a.mundo.preparar(inicial))
 		probar_cuadros(serie,referencia)
 	j.reloj.segundos = j.reloj.SEGUNDOS_DIA-.05

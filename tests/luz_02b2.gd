@@ -47,6 +47,13 @@ func ejecutar() -> void:
 	j.modo_faros = 2
 	j.actualizar_faros()
 	await medir("noche_faros")
+	for factor: int in [3,5]:
+		j.reiniciar()
+		instante(23)
+		j.mando_tiempo.velocidades[factor].pressed.emit()
+		await medir("noche_x%d"%factor,true)
+		exigir(is_equal_approx(j.tiempo,4.*factor),"tiempo acelerado")
+	j.mando_tiempo.velocidades[1].pressed.emit()
 	for tam: Vector2i in [Vector2i(960,540),Vector2i(1280,720),Vector2i(1920,1080)]:
 		root.size = tam
 		j.mando_tiempo.actualizar()
