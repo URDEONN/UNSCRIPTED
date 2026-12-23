@@ -12,10 +12,14 @@ var estaciones := PackedFloat32Array()
 var humedad := FastNoiseLite.new()
 var mancha := FastNoiseLite.new()
 var relieve := FastNoiseLite.new()
+const HISTORICO := 1
+const ACTUAL := 2
+var generador: int
 var semilla: int
 
 
-func _init(valor: int) -> void:
+func _init(valor: int,version := HISTORICO) -> void:
+	generador = version
 	semilla = valor
 	for ruido: FastNoiseLite in [humedad, mancha, relieve]:
 		ruido.seed = valor
@@ -44,8 +48,7 @@ func _punto(x: float, z: float, dx: float, dz: float) -> void:
 	via.add_point(Vector3(x,0,z), -t, t)
 
 
-func _trazar() -> void:
-	via.bake_interval = 0.4
+func _historico() -> void:
 	_punto(0,3,12,-7)
 	_punto(20,-59,6,-32)
 	_punto(79,-132,35,-6)
@@ -56,6 +59,35 @@ func _trazar() -> void:
 	_punto(-117,-3,41,-7)
 	_punto(-48,10,19,3)
 	_punto(0,3,12,-7)
+
+# Un anillo ordenado por ángulo. Dos ondas de baja frecuencia crean
+# entrantes y salientes. Las tangentes de cada nudo son compartidas.
+func _circuito() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = semilla
+	var numero := rng.randi_range(11,15)
+	var fase := rng.randf()*TAU
+	var giro := rng.randf()*TAU
+	var ondas := rng.randi_range(2,4)
+	var escala := Vector2(rng.randf_range(.92,1.1),rng.randf_range(.82,1.04))
+	var centro := Vector2(rng.randf_range(-18.,18.),rng.randf_range(-16.,16.))
+	var puntos := PackedVector2Array()
+	for i in numero:
+		var a := TAU*i/numero
+		var radio := 151.+28.*cos(ondas*a+fase)+19.*sin(3.*a+giro)+rng.randf_range(-9.,9.)
+		var p := (Vector2.from_angle(a)*radio*escala).rotated(giro)+centro
+		puntos.append(p.clamp(Vector2(-214,-175),Vector2(214,204)))
+	for i in numero+1:
+		var p := puntos[i%numero]
+		var t := (puntos[(i+1)%numero]-puntos[(i-1)%numero])/6.
+		_punto(p.x,p.y,t.x,t.y)
+
+func _trazar() -> void:
+	via.bake_interval = 0.4
+	if generador==HISTORICO:
+		_historico()
+	else:
+		_circuito()
 	longitud = via.get_baked_length()
 	distancias.resize(N*N)
 	distancias.fill(18.0)
@@ -65,6 +97,8 @@ func _trazar() -> void:
 	for i in ceili(longitud):
 		var b := via.sample_baked(minf(i+1,longitud))
 		var v := b-a
+		if v.length_squared()<=1e-12:
+			continue
 		var inv := 1.0 / v.length_squared()
 		for z in range(roundi(a.z)-13,roundi(a.z)+14):
 			for x in range(roundi(a.x)-13,roundi(a.x)+14):

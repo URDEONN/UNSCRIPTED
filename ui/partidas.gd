@@ -338,7 +338,7 @@ func nuevo_mundo() -> void:
 	semilla.text = str(juego.semilla)
 	lista.add_child(semilla)
 	boton("Semilla aleatoria",aleatoria)
-	boton("Previsualizar relieve, bosque y carretera",_previsualizar)
+	boton("Previsualizar relieve, bosque y carretera · v2",_previsualizar)
 	previa = TextureRect.new()
 	previa.custom_minimum_size = Vector2(192,192)
 	previa.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
@@ -364,7 +364,7 @@ func _previsualizar() -> void:
 	if not _semilla_valida():
 		return
 	# Muestrear la generación real sin aplicar cambios a la comarca en curso.
-	var mapa := Comarca.new(semilla.text.to_int())
+	var mapa := Comarca.new(semilla.text.to_int(),Comarca.ACTUAL)
 	var imagen := Image.create(128,128,false,Image.FORMAT_RGB8)
 	for y in 128:
 		var z := y*4-254
@@ -440,6 +440,7 @@ func _continuar(salvar: bool) -> void:
 			get_tree().quit()
 		"nuevo":
 			juego.semilla = nueva_semilla
+			juego.generador = Comarca.ACTUAL
 			juego.camara.restaurar()
 			juego.generar()
 			nueva_identidad()

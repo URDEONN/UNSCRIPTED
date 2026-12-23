@@ -58,6 +58,7 @@ var pausado := false
 var tiempo := 0.0
 var controlado := false
 var semilla := SEMILLA
+var generador := Comarca.HISTORICO
 var densidad := Vector3.ONE
 var viento := 0.52
 var direccion := Vector2(.93,.36)
@@ -155,7 +156,12 @@ func generar(preparado := {}) -> void:
 	if terreno.is_inside_tree():
 		terreno.free()
 		terreno = Terreno.new()
-	mapa = Comarca.new(semilla) if preparado.is_empty() else preparado.ciudad.mapa
+	mapa = Comarca.new(semilla,generador) if preparado.is_empty() else preparado.ciudad.mapa
+	generador = mapa.generador
+	if preparado.is_empty() and generador==Comarca.ACTUAL:
+		var p := mapa.eje(0.)
+		camara.foco = mapa.lugar(p.x,p.z)
+		camara.actualizar()
 	bosque.exclusion.clear()
 	if editor.is_inside_tree():
 		editor.reiniciar(preparado.get("ciudad"))
@@ -320,6 +326,7 @@ func _unhandled_input(e: InputEvent) -> void:
 			_proteger_semilla()
 			return
 		semilla = semilla%99999999+1
+		generador = Comarca.ACTUAL
 		menu.nueva_identidad()
 		menu.cambios = true
 		generar()
@@ -510,6 +517,7 @@ func aplicar(v: Dictionary) -> void:
 	kmh = v.kmh
 	if semilla!=int(v.semilla):
 		semilla = int(v.semilla)
+		generador = Comarca.HISTORICO if semilla==SEMILLA else Comarca.ACTUAL
 		menu.nueva_identidad()
 		menu.cambios = true
 		generar()

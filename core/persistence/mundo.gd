@@ -2,9 +2,8 @@ extends RefCounted
 ## Contrato de datos puros. No se guardan Resources, referencias a nodos ni índices derivados.
 const Ciudad = preload("res://simulation/urbanismo/ciudad.gd")
 const Transito = preload("res://simulation/vehicles/transito.gd")
-const VERSION := 2
+const VERSION := 3
 const PERFIL := ["perfil","inversa","ancho","calzada","vereda","berma","carriles","sentidos","laterales","kmh","camiones"]
-const GENERADOR := 1
 const MOVIL := ["id","tipo","sentido","s","avance","velocidad","deseada","aceleracion","frenando","estado","recorrido","orientacion","margen","separacion"]
 const TERRENO := ["id","tipo","p","giro","tam","solar","via","frente","acceso","entrada","salida","minimo","maximo","cota","tiempo","edificio"]
 const CAMARA := ["foco","size","objetivo","nivel","angulo","giro","seguimiento"]
@@ -21,7 +20,7 @@ func capturar(j: Node,id: String,nombre: String,creado: int) -> Dictionary:
 	var c: Ciudad = j.editor.ciudad
 	var t: Transito = j.trafico
 	var d := t.desvio
-	var s := {formato=VERSION,generador=GENERADOR,juego="0.2B.1",dimension=512,id=id,nombre=nombre,
+	var s := {formato=VERSION,generador=j.mapa.generador,juego="0.2B.2",dimension=512,id=id,nombre=nombre,
 		creado=creado,fecha=int(Time.get_unix_time_from_system()*1000),mundo=extraer(j,AMBIENTE),
 		camara=extraer(j.camara,CAMARA),pausa=j.anterior_pausa if j.menu.visible else j.pausado,
 		reloj=c.reloj,resto=t.resto,duracion=c.duracion,siguiente=c.siguiente,objetos=[],vehiculos=[],
@@ -55,8 +54,11 @@ func punto(p: Variant) -> bool:
 func cabecera(s: Dictionary) -> bool:
 	error = "Formato o generador incompatible"
 	var antigua: bool = s.get("formato")==1 and s.get("juego")=="0.2B"
-	var actual: bool = s.get("formato")==VERSION and s.get("juego")=="0.2B.1"
-	if not (antigua or actual) or s.get("generador")!=GENERADOR or s.get("dimension")!=512:
+	var anterior: bool = s.get("formato")==2 and s.get("juego")=="0.2B.1"
+	var actual: bool = s.get("formato")==VERSION and s.get("juego")=="0.2B.2"
+	if not (antigua or anterior or actual) or s.get("dimension")!=512:
+		return false
+	if not entero(s.get("generador"),1,Ciudad.Mapa.ACTUAL if actual else Ciudad.Mapa.HISTORICO):
 		return false
 	error = "Metadatos incompletos"
 	if not (s.get("id") is String and s.id.length()==32 and s.id.is_valid_hex_number() and s.get("nombre") is String and s.nombre.length()>=1 and s.nombre.length()<=64):
@@ -85,7 +87,7 @@ func preparar(s: Dictionary) -> Dictionary:
 	if not cabecera(s):
 		return {}
 	var m: Dictionary = s.mundo
-	var mapa := Ciudad.Mapa.new(m.semilla)
+	var mapa := Ciudad.Mapa.new(m.semilla,s.generador)
 	var c := Ciudad.new(mapa)
 	c.duracion = s.duracion
 	c.reloj = s.reloj
@@ -101,7 +103,7 @@ func preparar(s: Dictionary) -> Dictionary:
 			# La ruta sin bermas de 02B conserva su planta, incluso sin edificios.
 			var perfil := "clasica" if o.tipo=="Ruta" else "doble"
 			var inversa := false
-			if s.formato==VERSION:
+			if s.formato>=2:
 				error = "Perfil vial incompleto o incoherente"
 				if not (o.get("vial") is Dictionary and o.vial.has_all(PERFIL) and o.vial.perfil is String and o.vial.inversa is bool):
 					return {}
