@@ -459,7 +459,8 @@ func metricas() -> Dictionary:
 
 func _herramientas() -> void:
 	interfaz.add_child(leyenda)
-	leyenda.add_theme_stylebox_override("normal",Lab.estilo())
+	leyenda.add_theme_stylebox_override("normal",preload("res://ui/estilo_comarca.gd").panel(12,9))
+	leyenda.add_theme_constant_override("line_spacing",1)
 	leyenda.add_theme_font_size_override("font_size",15)
 	leyenda.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	leyenda.hide()
@@ -549,7 +550,13 @@ func explicar() -> void:
 	if not i:
 		return
 	var texto: String = Lab.LEYENDAS[i]
+	var compacto := get_viewport().get_visible_rect().size.y<700.
+	var tam := 13 if compacto and i==4 else 15
+	if leyenda.get_theme_font_size("font_size")!=tam:
+		leyenda.add_theme_font_size_override("font_size",tam)
 	if i==4 and trafico.desvio:
+		if compacto and camara.seguimiento>=0:
+			texto = "Red vial   /   Tab para seguir"
 		texto += preload("res://ui/informe_trafico.gd").resumen(trafico,camara.seguimiento)
 	elif i in [2,8,9] and editor.is_inside_tree():
 		var p := editor.punto(get_viewport().get_mouse_position())

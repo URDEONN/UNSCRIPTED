@@ -1,5 +1,6 @@
 extends PanelContainer
 
+const Estilo = preload("res://ui/estilo_comarca.gd")
 const Ciudad = preload("res://simulation/urbanismo/ciudad.gd")
 const Barrio = preload("res://simulation/urbanismo/barrio.gd")
 const Obras = preload("res://world/urbanismo/obras.gd")
@@ -21,7 +22,7 @@ var camino_mat := StandardMaterial3D.new()
 var tinta := StandardMaterial3D.new()
 var estado := Label.new()
 var detalle := Label.new()
-var panel := HBoxContainer.new()
+var panel := HFlowContainer.new()
 var barra := HBoxContainer.new()
 var modo := 0
 var tipo := "Calle"
@@ -49,7 +50,6 @@ var previa_shift := false
 var ancho := 20.
 var automatico := false
 var guias := MeshInstance3D.new()
-var acento := Color("a3d8c5")
 var miniaturas := {}
 var prolongacion := Vector2.INF
 var candidato := -1
@@ -97,26 +97,40 @@ func montar(rural: Node) -> void:
 	tinta.render_priority = 2
 	marcas.material_override = tinta
 	fantasma.material_override = fabrica.material
-	var fondo := StyleBoxFlat.new()
-	fondo.bg_color = Color(.065,.096,.10,.96)
-	fondo.border_color = Color("557773")
-	fondo.set_border_width_all(1)
-	fondo.set_content_margin_all(8)
-	add_theme_stylebox_override("panel",fondo)
-	add_theme_font_size_override("font_size",14)
+	theme = Estilo.tema(true)
+	add_theme_stylebox_override("panel",Estilo.panel(11,9))
+	for etiqueta: Label in [estado,detalle]:
+		etiqueta.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		etiqueta.add_theme_font_size_override("font_size",14)
+		etiqueta.mouse_filter = Control.MOUSE_FILTER_STOP
+		etiqueta.mouse_entered.connect(func() -> void: etiqueta.tooltip_text = etiqueta.text)
+	estado.add_theme_color_override("font_color",Estilo.SALVIA)
+	detalle.add_theme_color_override("font_color",Estilo.NIEBLA)
+	panel.add_theme_constant_override("h_separation",5)
+	panel.add_theme_constant_override("v_separation",5)
+	barra.add_theme_constant_override("separation",4)
 	var columna := VBoxContainer.new()
 	add_child(columna)
 	for nodo: Control in [estado,detalle,panel,barra]:
 		columna.add_child(nodo)
-	estado.modulate = Color("94cab7")
+	columna.add_theme_constant_override("separation",5)
 	for i in MODOS.size():
 		var b := boton(barra,MODOS[i],elegir.bind(i))
 		b.icon = icono(i)
-		b.tooltip_text = ("Tecla %d"%(i+1)) if i<6 else ("Retirar obra o vía" if i==6 else "Talar árboles individuales o por área · confirmar antes de cortar")
-	boton(barra,"Deshacer",historia.bind(false))
-	boton(barra,"Rehacer",historia.bind(true))
-	boton(barra,"G · Ajuste",alternar)
-	boton(barra,"Cerrar",abrir)
+		b.tooltip_text = ("%s · %d"%[MODOS[i],i+1]) if i<6 else ("Retirar obra o vía" if i==6 else "Talar árboles individuales o por área · confirmar antes de cortar")
+	for item: Array in [
+		["deshacer","Deshacer · Ctrl + Z",historia.bind(false)],
+		["rehacer","Rehacer · Ctrl + Y",historia.bind(true)],
+		["ajuste","Ajuste magnético · G",alternar],
+		["cerrar","Cerrar construcción · B",abrir]]:
+		var accion := boton(barra,"",item[2])
+		accion.icon = Estilo.icono(item[0])
+		accion.tooltip_text = item[1]
+		accion.accessibility_name = item[1]
+	barra.get_child(MODOS.size()+2).toggle_mode = true
+	barra.get_child(MODOS.size()+2).set_pressed_no_signal(ajuste)
+	get_viewport().size_changed.connect(adaptar)
+	adaptar()
 	set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	grow_horizontal = Control.GROW_DIRECTION_BOTH
 	grow_vertical = Control.GROW_DIRECTION_BEGIN
@@ -124,6 +138,26 @@ func montar(rural: Node) -> void:
 	get_viewport().size_changed.connect(centrar)
 	reiniciar()
 	hide()
+
+func adaptar() -> void:
+	var w := get_viewport_rect().size.x
+	custom_minimum_size.x = minf(1120.,w-28.)
+	for i in MODOS.size():
+		var b := barra.get_child(i) as Button
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.accessibility_name = MODOS[i]
+		b.text = MODOS[i] if w>=1040. or i==modo else ""
+		b.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT if b.text else HORIZONTAL_ALIGNMENT_CENTER
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	for b: Button in panel.get_children():
+		_adaptar_muestra(b,w)
+	reset_size.call_deferred()
+
+func _adaptar_muestra(b: Button,w: float) -> void:
+	if not b.icon is ViewportTexture:
+		return
+	b.add_theme_constant_override("icon_max_width",52 if w<1040. else 96)
+	b.add_theme_font_size_override("font_size",13 if w<1040. else 14)
 
 func centrar() -> void:
 	position = Vector2((get_viewport_rect().size.x-size.x)*.5,get_viewport_rect().size.y-size.y-10)
@@ -156,21 +190,18 @@ func reconstruir() -> void:
 		if o.clase!="via":
 			cambio(o,true)
 
-func boton(fila: HBoxContainer,texto: String,accion: Callable) -> Button:
+func boton(fila: Container,texto: String,accion: Callable) -> Button:
 	var b := Button.new()
 	b.text = texto
-	var base := StyleBoxFlat.new()
-	base.bg_color = Color("203030")
-	base.set_content_margin_all(8.)
-	base.border_color = Color("354946")
-	base.border_width_bottom = 2
-	var activo := base.duplicate() as StyleBoxFlat
-	activo.bg_color = Color("31564f")
-	activo.border_color = acento
-	b.add_theme_stylebox_override("normal",base)
-	b.add_theme_stylebox_override("hover",activo)
-	b.add_theme_stylebox_override("pressed",activo)
-	b.add_theme_color_override("font_color",Color("e2e6db"))
+	b.custom_minimum_size.y = 36
+	# Las miniaturas ya tienen color propio. Sólo teñir los pictogramas.
+	if fila==panel:
+		b.add_theme_color_override("icon_pressed_color",Color.WHITE)
+		b.add_theme_color_override("icon_hover_pressed_color",Color.WHITE)
+	if texto in ["Aplicar","Confirmar tala"]:
+		Estilo.principal(b)
+	if texto.begins_with("Demoler"):
+		b.add_theme_color_override("font_color",Color("efb898"))
 	b.focus_mode = Control.FOCUS_NONE
 	b.add_theme_font_size_override("font_size",14)
 	b.pressed.connect(accion)
@@ -238,6 +269,7 @@ func miniatura(b: Button,codigo: String) -> void:
 	vista.add_child(cam)
 	cam.look_at_from_position(Vector3(12,16,23),Vector3(0,2,0))
 	b.icon = vista.get_texture()
+	_adaptar_muestra(b,get_viewport_rect().size.x)
 
 func abrir() -> void:
 	visible = not visible
@@ -281,7 +313,6 @@ func _selector() -> void:
 		b.icon = muestra_vial(nombre,curva,codigo,inversa)
 		b.toggle_mode = true
 		b.set_pressed_no_signal(nombre==tipo)
-		b.modulate = acento if nombre==tipo else Color.WHITE
 		b.tooltip_text = "Carretera de dos carriles con bermas" if nombre=="Ruta" else nombre
 	if not conversion:
 		var trazado := boton(panel,"Curvo" if curva else "Recto",_trazado)
@@ -390,7 +421,7 @@ func elegir(i: int) -> void:
 		var tab := barra.get_child(j) as Button
 		tab.toggle_mode = true
 		tab.set_pressed_no_signal(i==j)
-		tab.modulate = acento if i==j else Color.WHITE
+	adaptar()
 	if i==1:
 		tipo = "Calle"
 		curva = false
@@ -440,7 +471,8 @@ func _radio_tala(radio: int) -> void:
 	radio_tala = radio
 	detalle.text = "Haz clic en la base del árbol" if not radio else "Marca el centro del área"
 	for i in 4:
-		panel.get_child(i).modulate = acento if radio==[0,6,14,24][i] else Color.WHITE
+		panel.get_child(i).toggle_mode = true
+		panel.get_child(i).set_pressed_no_signal(radio==[0,6,14,24][i])
 
 func _prever_tala(p: Vector2,g: Geo) -> void:
 	var puntos: Array = juego.bosque.seleccionar(p,radio_tala)
@@ -496,13 +528,16 @@ func cerrar_via() -> void:
 	juego.menu.cambios = true
 
 func indicar() -> void:
-	if modo in [1,TALA]:
+	if modo not in [2,3,4,5]:
 		return
 	for b: Button in panel.get_children():
 		var activa := b.text.begins_with(tipo+" · ")
 		if modo==2:
+			if "×" not in b.text:
+				continue
 			activa = b.text.begins_with("%d ×"%ancho)
-		b.modulate = acento if activa else Color.WHITE
+		b.toggle_mode = true
+		b.set_pressed_no_signal(activa)
 
 func modelo(codigo: String) -> void:
 	limpiar()
@@ -526,6 +561,7 @@ func actualizar_reticula() -> void:
 
 func alternar() -> void:
 	ajuste = not ajuste
+	barra.get_child(MODOS.size()+2).set_pressed_no_signal(ajuste)
 	cursor = Vector2.INF
 
 func cuadricula() -> void:
@@ -772,8 +808,9 @@ func resumen() -> void:
 				plazas += ciudad.MODELOS[o.tipo][3]
 			else:
 				curso += 1
-	estado.text = "SANDBOX   %s   /   %d viviendas · %d en obra · %d solares   /   Capacidad %d · Población 0   /   G %s"%[
-		"PAUSA" if juego.pausado else "%d×"%juego.reloj.factor,listas,curso,vacias,plazas,("asistido" if ajuste else "libre")+(" · M 1 m" if reticula else "")]
+	estado.text = "%s   /   %d %s · %d en obra · %d %s   /   Capacidad %d · Población 0   /   G %s"%[
+		MODOS[modo],listas,"vivienda" if listas==1 else "viviendas",curso,vacias,
+		"solar" if vacias==1 else "solares",plazas,("asistido" if ajuste else "libre")+(" · M 1 m" if reticula else "")]
 	if modo==0:
 		if seleccion<0:
 			detalle.text = "1–6 herramientas   ·   Clic para inspeccionar   ·   Esc para salir"
