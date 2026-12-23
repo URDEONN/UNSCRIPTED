@@ -115,6 +115,8 @@ func _ready() -> void:
 	editor.montar(self)
 	mando_tiempo.montar(self)
 	menu.montar(self)
+	if abrir_lab:
+		alternar_lab()
 	if barrio or urbano:
 		if expansion:
 			Barrio.expandir(editor.ciudad)
@@ -464,8 +466,6 @@ func _herramientas() -> void:
 	lab.hide()
 	interfaz.add_child(menu)
 	menu.hide()
-	if abrir_lab:
-		alternar_lab()
 
 
 func alternar_menu() -> void:

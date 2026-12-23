@@ -36,6 +36,26 @@ func prueba(factor: int) -> Array:
 	print("TIEMPO factor ",factor," tiempo ",j.tiempo," retornos ",firma[0]," obra ",firma[2]," firma ",hash(firma))
 	return firma
 
+func probar_cuadros(factores: Array,referencia: Array) -> void:
+	var inicio := j.reloj.segundos
+	# A 60 FPS hay cuadros con cero, uno o varios ticks. Los cambios se hacen
+	# en límites de segundo mientras progresa la obra y se ocupan los cruces.
+	var cambio_en_reserva := false
+	for segundo in 60:
+		var factor: int = factores[segundo%factores.size()]
+		if j.reloj.factor!=factor and not j.trafico.desvio.reservas.is_empty():
+			cambio_en_reserva = true
+		j.mando_tiempo.velocidades[factor].pressed.emit()
+		for i in int(60./factor):
+			j.avanzar_cuadro(1./60.)
+	exigir(is_equal_approx(j.reloj.segundos,inicio+60.),"reloj a 60 FPS")
+	var firma := [j.trafico.desvio.completos,j.trafico.reloj,j.editor.ciudad.avance_obras]
+	for u in j.trafico.flota:
+		firma.append([u.s,u.velocidad,u.recorrido])
+	exigir(firma==referencia,"multitick "+str(factores))
+	exigir(factores.size()==1 or cambio_en_reserva,"variación durante la reserva")
+	print("TIEMPO 60 FPS ",factores," firma ",hash(firma))
+
 func probar() -> void:
 	j = load("res://scenes/main/rural.tscn").instantiate()
 	var raiz := "res://.local/reloj_%d/"%Time.get_ticks_usec()
@@ -54,6 +74,9 @@ func probar() -> void:
 	for n: int in [2,3]:
 		j.restaurar(a.mundo.preparar(inicial))
 		exigir(prueba(n)==referencia,"misma firma a ×"+str(n))
+	for serie: Array in [[1],[2],[3],[1,3,2]]:
+		j.restaurar(a.mundo.preparar(inicial))
+		probar_cuadros(serie,referencia)
 	j.reloj.segundos = j.reloj.SEGUNDOS_DIA-.05
 	j.ciclo()
 	j.mando_tiempo.velocidades[2].pressed.emit()

@@ -21,8 +21,7 @@ func ejecutar() -> void:
 		instante(h)
 		await foto("solar_%02d"%h)
 		exigir(j.faros==(h!=12),"automatismo")
-		if h==12:
-			await medir("dia")
+
 	exigir(j.flota.proyectores.size()>0 and j.flota.proyectores.size()<=j.flota.LIMITE_FAROS,"presupuesto de faros")
 	# Mantener la emisión en la chapa y variar sólo la luz proyectada.
 	var con := root.get_texture().get_image()
@@ -36,9 +35,15 @@ func ejecutar() -> void:
 				iluminados += 1
 	print("HAZ muestras iluminadas ",iluminados," proyectores ",j.flota.proyectores.size())
 	exigir(iluminados>180,"el haz debe iluminar el entorno")
+	instante(12)
+	await medir("dia")
+	j.reiniciar()
+	instante(23)
 	j.modo_faros = 0
 	j.actualizar_faros()
 	await medir("noche_sin_faros")
+	j.reiniciar()
+	instante(23)
 	j.modo_faros = 2
 	j.actualizar_faros()
 	await medir("noche_faros")
