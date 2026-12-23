@@ -355,6 +355,10 @@ func _ingresar(n: Vector2i,s: float) -> bool:
 					continue
 			elif not _paso_libre(viaje,2):
 				continue
+		# El primer tick cruza del circuito a la curva. Consumir primero
+		# la porción rural en vez de avanzar un tick entero desde la boca.
+		var origen := ciudad.mapa.carril(v.s,v.sentido)
+		viaje.aproximacion = Vector2(origen.x,origen.z).distance_to(inicio)
 		urbanos[v.id] = viaje
 		reservas[n] = viaje
 		viajes += 1
@@ -609,7 +613,8 @@ func paso(unidades: Array,dt: float) -> bool:
 		u.frenando = u.aceleracion<-.55 or v.espera>0
 		u.estado = "sin ruta" if v.detenido else ("ceda el paso" if v.espera>0 else "desvío")
 		var avance := minf(v.ruta.get_baked_length()-v.distancia,u.velocidad*dt)
-		v.distancia += avance
+		v.distancia += maxf(0.,avance-v.aproximacion)
+		v.aproximacion = 0.
 		u.recorrido += avance
 		longitud_recorrida += avance
 		var anterior := v.indice

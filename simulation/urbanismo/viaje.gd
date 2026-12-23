@@ -4,6 +4,7 @@ var coche: int
 var ids: Array
 var ruta := Curve2D.new()
 var distancia := 0.
+var aproximacion := 0.
 var regreso := 0.
 var tramos: Array[Dictionary] = []
 var indice := 0

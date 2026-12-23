@@ -66,46 +66,47 @@ func comprobar() -> void:
 	cuadros += 1
 	var d = t.desvio
 	var puntos := {}
-	for v in d.urbanos.values():
-		var u = t.flota[v.coche]
-		var p: Vector2 = v.punto
-		var l: float = t.LARGOS[u.tipo]*.5+.12
-		puntos[u.id] = [p,u.recorrido]
-		if not v.detenido and v.tramos[v.indice].g.is_empty():
-			var tramo: Dictionary = v.tramos[v.indice]
-			if not d.ciudad.red.carriles.has(tramo.id) or d.ciudad.red.carriles[tramo.id].signo!=tramo.signo:
-				infracciones += 1
-		for o: Dictionary in edificios.get(Vector2i((p/16.).floor()),[]):
-			_medir(u.id,-o.id,solape(v.direccion,Vector2.RIGHT.rotated(o.giro),o.p-p,l,ANCHO[u.tipo],o.tam.x*.5,o.tam.y*.5))
-		for otro in t.flota:
-			if otro==u:
-				continue
-			var q: Vector2
-			var eje: Vector2
-			if d.urbanos.has(otro.id):
-				if otro.id<u.id:
-					continue
-				q = d.urbanos[otro.id].punto
-				eje = d.urbanos[otro.id].direccion
-			else:
-				var centro: Vector3 = t.mapa.eje(otro.s)
-				if p.distance_squared_to(Vector2(centro.x,centro.z))>144.:
-					continue
-				var r: Vector3 = t.mapa.carril(otro.s,otro.sentido)
-				q = Vector2(r.x,r.z)
-				eje = Vector2(otro.orientacion.x,otro.orientacion.z).normalized()
-			if p.distance_squared_to(q)<100.:
-				_medir(u.id,otro.id,solape(v.direccion,eje,q-p,l,ANCHO[u.tipo],t.LARGOS[otro.tipo]*.5+.12,ANCHO[otro.tipo]))
-	for id: int in anterior:
-		var u = t.flota[id]
+	var celdas := {}
+	for u in t.flota:
+		var v = d.urbanos.get(u.id)
 		var p: Vector2
-		if puntos.has(id):
-			p = puntos[id][0]
+		var eje: Vector2
+		if v:
+			p = v.punto
+			eje = v.direccion
+			if not v.detenido and v.tramos[v.indice].g.is_empty():
+				var tramo: Dictionary = v.tramos[v.indice]
+				if not d.ciudad.red.carriles.has(tramo.id) or d.ciudad.red.carriles[tramo.id].signo!=tramo.signo:
+					infracciones += 1
 		else:
-			var q: Vector3 = t.mapa.carril(u.s,u.sentido)
-			p = Vector2(q.x,q.z)
-		if p.distance_to(anterior[id][0])>u.recorrido-anterior[id][1]+.35:
-			saltos += 1
+			var r: Vector3 = t.mapa.carril(u.s,u.sentido)
+			p = Vector2(r.x,r.z)
+			eje = Vector2(u.orientacion.x,u.orientacion.z).normalized()
+		var l: float = t.LARGOS[u.tipo]*.5+.12
+		puntos[u.id] = [p,u.recorrido,eje,l]
+		var celda := Vector2i((p/16.).floor())
+		for o: Dictionary in edificios.get(celda,[]):
+			_medir(u.id,-o.id,solape(eje,Vector2.RIGHT.rotated(o.giro),o.p-p,l,ANCHO[u.tipo],o.tam.x*.5,o.tam.y*.5))
+		# Diámetro máximo de la caja de un camión < 10 m. La cuadrícula
+		# incluye también los dos sentidos rurales y las transiciones.
+		for x in range(celda.x-1,celda.x+2):
+			for y in range(celda.y-1,celda.y+2):
+				var k := Vector2i(x,y)
+				if not celdas.has(k):
+					continue
+				for otro: int in celdas[k]:
+					var q: Array = puntos[otro]
+					if p.distance_squared_to(q[0])<100.:
+						_medir(u.id,otro,solape(eje,q[2],q[0]-p,l,ANCHO[u.tipo],q[3],ANCHO[t.flota[otro].tipo]))
+		if not celdas.has(celda):
+			celdas[celda] = []
+		celdas[celda].append(u.id)
+		if anterior.has(u.id):
+			var delta: float = u.recorrido-anterior[u.id][1]
+			if p.distance_to(anterior[u.id][0])>delta+.35:
+				saltos += 1
+				if saltos<=4:
+					print("SALTO ",cuadros," #",u.id," ",p," anterior ",anterior[u.id][0]," avance ",delta)
 	anterior = puntos
 
 func muestra(i: int) -> void:
