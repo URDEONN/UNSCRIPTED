@@ -31,7 +31,7 @@ static func resumen(t: RefCounted,seleccion: int) -> String:
 		var v = d.reservas[n]
 		invalidas += int(v.detenido or v.revision!=red.revision or not d.urbanos.has(v.coche))
 	var s := "\n%d carriles · %d errores de red · %d cierres"%[red.carriles.size(),red.errores.size(),d.cierres.size()]
-	s += "\n%d carriles sin conexión útil · %d sin ruta"%[red.inaccesibles.size(),aislados]
+	s += "\n%d sin acceso o retorno · %d sin ruta"%[red.inaccesibles.size(),aislados]
 	s += "\n%d vehículos · %d en barrio · %d en marcha"%[t.flota.size(),d.urbanos.size(),t.flota.size()-parados]
 	s += "\n%d parados · %d ceden · %d esperan ≥10 s"%[parados,ceden,cola]
 	s += "\nMáx. %.1f s · %d permisos · %d inválidos"%[demora,permisos,invalidas]

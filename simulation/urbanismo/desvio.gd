@@ -515,6 +515,13 @@ func _limite(v: Viaje,dt: float) -> float:
 	var t: Dictionary = v.tramos[i]
 	var d: float = t.desde-v.distancia
 	var parada := v.largo*.5+(2.1 if i==v.tramos.size()-1 else .45)
+	# En un nudo compuesto la esquina delantera de una furgoneta
+	# que sale girando puede invadir la boca opuesta. Dejar un margen
+	# lateral adicional en la aproximación, antes de entrar en la zona.
+	if i>0 and i<v.tramos.size()-1 and zonas.has(t.g.nodo) and v.fin_zona<0.:
+		var acceso: Dictionary = v.tramos[i-1]
+		if acceso.hasta-acceso.desde>=v.largo+2.*RESGUARDO+3.:
+			parada += RESGUARDO*2.+maxf(0.,v.largo-4.)*.2
 	if d>0 and d<22 and not v.retenido:
 		if d<=parada+3.5 and _paso_libre(v,i):
 			if i==v.tramos.size()-1:

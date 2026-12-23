@@ -55,6 +55,11 @@ func _medir(a: int,b: int,profundidad: float) -> void:
 		return
 	contactos += 1
 	if contactos<=5:
+		for id in [a,b]:
+			if not t.desvio.urbanos.has(id):
+				continue
+			var v = t.desvio.urbanos[id]
+			print("MANIOBRA ",id," largo ",v.largo," ",v.direccion," ",v.tramos[v.indice].id," zona ",v.zona," restante ",v.fin_zona-v.distancia," sig ",v.tramos[v.siguiente_giro()].desde-v.distancia," gesto ",t.flota[id].motivo," v ",t.flota[id].velocidad)
 		print("CONTACTO ",cuadros," ",a,"/",b," m ",profundidad," posiciones ",t.pose(t.flota[a]).origin," ",t.pose(t.flota[b]).origin if b>=0 else "obra")
 
 func comprobar() -> void:

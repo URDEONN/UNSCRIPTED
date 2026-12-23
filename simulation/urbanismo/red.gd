@@ -150,7 +150,12 @@ func compatible(id: String,tipo: int) -> bool:
 
 func _admite(desde: String,hasta: String,tipo: int) -> bool:
 	var g: Dictionary = conectores[desde+">"+hasta]
-	return tipo!=5 or (not g.vuelta and g.giro<=1.15)
+	if g.vuelta:
+		# El giro sólo existe en un fondo bidireccional. La boca debe
+		# ofrecer el ancho de dos pistas y longitud para la carrocería.
+		var c: Dictionary = carriles[desde]
+		return tipo!=5 and absf(c.lateral)>=1.6 and c.hasta-c.desde>=5.9
+	return tipo!=5 or g.giro<=1.15
 
 ## Un viaje sale del circuito rural y debe volver al mismo sentido. Dos
 ## búsquedas lineales por sentido permiten detectar también islas dirigidas
@@ -211,6 +216,8 @@ func conectividad() -> void:
 		var aviso := "El sentido seleccionado no permite un viaje de retorno."
 		if cierres.has(c.via):
 			aviso = "Cerrada al tráfico."
+		elif c.salidas==[c.inverso] and not _admite(c.id,c.inverso,0):
+			aviso = "Fondo de saco sin espacio para retornar."
 		elif c.salidas.is_empty() or (entrada.has(c.id) and not salida.has(c.id)):
 			aviso = "Esta vía todavía no tiene una salida válida."
 		elif c.entradas.is_empty() or salida.has(c.id):
@@ -276,7 +283,7 @@ func _buscar(origen: String,tipo: int,signo: int,permitir_cierre: bool,pista: in
 				id = k
 		pendientes.erase(id)
 		var a: Dictionary = carriles[id]
-		if id!=origen and a.salidas==[a.inverso] and tipo!=5 and carriles[origen].via==0:
+		if id!=origen and a.salidas==[a.inverso] and _admite(id,a.inverso,tipo) and carriles[origen].via==0:
 			var vuelta := _retorno(_secuencia(origen,id,padre),signo)
 			if not vuelta.is_empty():
 				rutas.append(vuelta)
