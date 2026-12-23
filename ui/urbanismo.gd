@@ -39,6 +39,9 @@ var seleccion := -1
 var modelos := {}
 var solares := {}
 var cursor := Vector2.INF
+var revision_previa := -1
+var ultimo_ajuste := Vector2.INF
+var previa_shift := false
 var ancho := 20.
 var automatico := false
 var guias := MeshInstance3D.new()
@@ -636,6 +639,8 @@ func confirmar(p: Vector2) -> void:
 			inicio = cursor
 			return
 		if curva and not control.is_finite():
+			if inicio.distance_to(cursor)<.05:
+				return
 			control = cursor
 			return
 	if ciudad.confirmar(propuesta):
@@ -732,8 +737,17 @@ func resumen() -> void:
 func prever(p: Vector2) -> void:
 	if reticula and modo in [1,2,3,4,5]:
 		p = p.round()
-	if cursor.distance_to(p)<.035:
+	if not p.is_finite():
+		limpiar()
 		return
+	var shift := Input.is_key_pressed(KEY_SHIFT)
+	if cursor.is_finite() and ciudad.revision==revision_previa and previa_shift==shift and ultimo_ajuste.distance_to(p)<.035:
+		return
+	var anterior_cursor := cursor
+	var misma_red := revision_previa==ciudad.revision
+	revision_previa = ciudad.revision
+	ultimo_ajuste = p
+	previa_shift = shift
 	cursor = p
 	var g := Geo.new()
 	var aviso := ""
@@ -767,13 +781,24 @@ func prever(p: Vector2) -> void:
 				cursor = v.curva.sample_baked(0 if r.s<3 else v.largo)
 		elif inicio.is_finite() and Input.is_key_pressed(KEY_SHIFT):
 			cursor = inicio+Vector2.RIGHT.rotated(snappedf((p-inicio).angle(),PI/12))*p.distance_to(inicio)
+		if misma_red and anterior_cursor.is_finite() and anterior_cursor.is_equal_approx(cursor) and not propuesta.is_empty():
+			return
 		linea(g,cursor-Vector2.RIGHT,cursor+Vector2.RIGHT,.15)
 		linea(g,cursor-Vector2.DOWN,cursor+Vector2.DOWN,.15)
 		detalle.text = tipo+" · Inicio"
 		if inicio.is_finite():
 			propuesta = ciudad.trazar(inicio,cursor,tipo,control,false,_perfil(),inversa)
 			error = propuesta.error
-			dibujar_via(g,propuesta)
+			if not error:
+				dibujar_via(g,propuesta)
+			else:
+				if inicio.distance_squared_to(cursor)>.01:
+					linea(g,inicio,cursor,.12)
+				detalle.text = error
+				tinta.albedo_color = Color("da7666")
+				marcas.mesh = g.malla()
+				marcas.show()
+				return
 			detalle.text = "%s · %s · %.1f m · máx. %.1f %% · media %.1f %% · ajuste vertical ≈ %.2f m · %d enlaces"%[tipo,"Control" if curva and not control.is_finite() else ("tierra" if tipo=="Tierra" else "asfalto"),propuesta.largo,100*propuesta.pendiente,100*propuesta.media,propuesta.nivelacion,propuesta.conexiones]
 	else:
 		propuesta = ciudad.proponer(tipo,p,giro,ajuste,Vector2(ancho,20))
@@ -798,7 +823,9 @@ func prever(p: Vector2) -> void:
 	marcas.show()
 
 func dibujar_via(g: Geo,v: Dictionary) -> void:
-	var c: Curve2D = v.curva
+	var c: Curve2D = v.get("curva")
+	if not c or c.point_count<2 or not is_finite(c.get_baked_length()) or c.get_baked_length()<.05:
+		return
 	for i in ceili(v.largo):
 		var a := c.sample_baked(i)
 		var b := c.sample_baked(i+1)

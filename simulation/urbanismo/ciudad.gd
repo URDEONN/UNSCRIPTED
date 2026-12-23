@@ -79,7 +79,20 @@ static func perfil_vial(tipo: String,perfil := "doble",inversa := false) -> Dict
 		sentidos=direcciones,laterales=laterales,camiones=tipo=="Ruta"}
 
 func dict_via(c: Curve2D,tipo: String,id: int,perfil := "doble",inversa := false) -> Dictionary:
+	if c.point_count<2:
+		return {error="Faltan puntos de la vía"}
+	for i in c.point_count:
+		var punto := c.get_point_position(i)
+		if not punto.is_finite() or not c.get_point_in(i).is_finite() or not c.get_point_out(i).is_finite():
+			return {error="Coordenadas inválidas"}
+		if i and punto.distance_squared_to(c.get_point_position(i-1))<.000001:
+			return {error="Puntos consecutivos coincidentes"}
 	var puntos := c.get_baked_points()
+	if puntos.size()<2 or not is_finite(c.get_baked_length()) or c.get_baked_length()<.05:
+		return {error="Longitud insuficiente"}
+	for i in range(1,puntos.size()):
+		if puntos[i].is_equal_approx(puntos[i-1]):
+			return {error="Intervalo sin longitud"}
 	var caja := Rect2(puntos[0],Vector2.ZERO)
 	for p in puntos:
 		caja = caja.expand(p)
@@ -110,6 +123,14 @@ func altura(p: Vector2) -> float:
 func trazar(a: Vector2,b: Vector2,tipo := "Calle",control := Vector2.INF,recuperando := false,perfil := "doble",inversa := false) -> Dictionary:
 	if not PERFILES.has(tipo) or not a.is_finite() or not b.is_finite() or (control!=Vector2.INF and not control.is_finite()):
 		return {error="Geometría inválida"}
+	var largo := a.distance_to(b)
+	if largo<.05:
+		return {error="Los extremos coinciden"}
+	for p: Vector2 in [a,b,control] if control.is_finite() else [a,b]:
+		if p.abs().x>512. or p.abs().y>512.:
+			return {error="Fuera del mapa"}
+	if control.is_finite() and (control.distance_to(a)<.05 or control.distance_to(b)<.05 or absf((a-control).angle_to(b-control))<sqrt(.7)):
+		return {error="Separa el control de los extremos de la curva"}
 	var c := Curve2D.new()
 	c.bake_interval = .5
 	c.add_point(a)
@@ -121,16 +142,11 @@ func trazar(a: Vector2,b: Vector2,tipo := "Calle",control := Vector2.INF,recuper
 	if v.error:
 		return v
 	v.control = control
-	var largo := a.distance_to(b)
 	for extremo: Vector2 in [a,b]:
 		if cerca(extremo).d<=.35:
 			v.conexiones += 1
-	if largo<.05:
-		v.error = "Los extremos coinciden"
-	elif largo<6. or (largo<9. and ((not recuperando and v.conexiones!=2) or control.is_finite())):
+	if largo<6. or (largo<9. and ((not recuperando and v.conexiones!=2) or control.is_finite())):
 		v.error = "Entre 6 y 9 m une dos ejes con una recta" if largo>=6. else "Sin espacio para el giro (mínimo 6 m)"
-	elif control.is_finite() and (a-control).angle_to(b-control) ** 2 < .7:
-		v.error = "Separa el control de los extremos de la curva"
 	if v.error:
 		return v
 	v.media = absf(altura(b)-altura(a))/v.largo
