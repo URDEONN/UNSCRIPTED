@@ -22,7 +22,8 @@ func probar() -> void:
 	for tiempo in [0,10,60]:
 		if tiempo:
 			j.simular(10. if tiempo==10 else 50.)
-		for foco: Vector2 in [Vector2(-22,149),Vector2(-5,5),Vector2(12,-17)]:
+		var focos := [Vector2(-122,130),Vector2(43,119)] if args[1]=="C" else [Vector2(-22,149),Vector2(-5,5),Vector2(12,-17)]
+		for foco: Vector2 in focos:
 			enfocar(foco,42.,-15.)
 			j.capa(0)
 			await foto(args[1]+"_%d_%d"%[tiempo,foco.y])
