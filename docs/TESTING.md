@@ -1,5 +1,13 @@
 # Validación y regresión
 
+## Sprint 02B.2
+
+En Windows PowerShell 5.1, desde la raíz, usa `.\tools\Sprint-02B2.ps1 Validar` para la batería con gráficos. `Recuperacion -Segundos 120 -Fotos` busca las tres reproducciones locales y verifica copias y recarga en procesos distintos. `-Partida` admite otra ruta .uns. Los informes y copias son privados y quedan en `.local`. Se comprueban las huellas antes y después. `Resistencia -Segundos 86400` usa el barrio o un archivo si se especifica. La duración corresponde a segundos de simulación con 30 pasos por segundo.
+
+- `Geometria`, `Mutaciones`, `Callejones`, `Unidireccionales` y `Colisiones` comprueban vistas previas, divisiones bajo tráfico, protecciones, retornos y continuidad. El monitor compara cajas orientadas en XZ, añade 12 cm longitudinales por extremo y distingue proximidad (±2 cm) de penetración mayor. El barrido interpola la posición y el arco de giro entre poses por subdivisión hasta descartar el intervalo o acotar el movimiento restante por debajo de 1 mm. Esta comprobación mide las huellas proyectadas en el plano horizontal.
+- `Semillas`, `Tala`, `Tiempo`, `Faros` y `Persistencia` comprueban determinismo, exclusiones, pausa con permiso activo, multiplicadores, luz proyectada y recarga. Ejecutar `Semillas -Segundos 120` añade un acceso real y tráfico a 95 km/h en cada una de las diez semillas. `Perfil` requiere escritorio y `Estres` mide una red compartida sin renderizado.
+- El caudal cuenta recorridos urbanos completos. Las filas se agrupan por líder detenido y las paradas por episodios muestreados cada segundo por debajo de 0,01 m/s. Los tiempos de permiso incluyen solicitudes. Se informan por separado los segundos de permiso comprometido y de ocupación de conectores.
+
 ## Sprint 02B.1
 
 Ejecutar en Windows PowerShell 5.1 desde la raíz. Los ensayos escriben en `.local/sprint_02b1` y en los directorios de ensayo de 02B. Conservar en privado las carpetas que contienen copias. Cada ejecución de recuperación calcula SHA-256, copia la entrada, comprueba la copia y vuelve a comprobar el original. Se necesitan archivos de esquema 1 con los estados correspondientes para el descubrimiento de A y B.

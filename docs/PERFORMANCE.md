@@ -1,5 +1,11 @@
 # Rendimiento
 
+## Sprint 02B.2
+
+Con Godot 4.8 estable, Vulkan Forward+, RTX 3050 Laptop, 1920 × 1080, imagen interna 960 × 540, calidad 1, 56 vehículos y VSync desactivado, la mediana de tres ejecuciones de integración fue 265,8 FPS en 02B.1 y 270,6 FPS en 02B.2. El P95 pasó de 5,12 a 5,35 ms y la memoria estática de 258 a 259 MiB. En el barrio simple se observaron 277,0 y 275,2 FPS. Son muestras cortas de 180 cuadros tras 60 de calentamiento con ensayos headless concurrentes. La variación entre ejecuciones impide atribuir diferencias pequeñas a una optimización concreta.
+
+El ensayo de estrés comparte un circuito ampliado de 6,97 km con cuatro accesos, 11 cruces, 28 carriles, 49 conectores y doce vehículos urbanos iniciales. Se cronometra el paso del tráfico sin el auditor ni el renderizado. La población rural es mayoritaria incluso en la prueba de 1.000 vehículos. En tres repeticiones alternadas de 900 pasos, las medianas de tiempo medio por paso para 56, 100 y 250 vehículos fueron 1,05 / 1,72 / 4,55 ms en 02B.1 y 1,06 / 1,82 / 4,45 ms en 02B.2. El arbitraje con las comprobaciones adicionales pasó de 19 / 19 / 38 a 23 / 25 / 43 µs por paso.
+
 ## Sprint 02B.1
 
 Comparación consecutiva con el perfil 02B en Godot 4.8, Windows, Vulkan Forward+, RTX 3050 Laptop, 1920 × 1080, interna 960 × 540, semilla 37127, calidad media, 56 vehículos y VSync desactivado. Se descartan 60 cuadros y se miden 180 por vista.
