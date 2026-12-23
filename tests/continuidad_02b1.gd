@@ -26,7 +26,7 @@ func firma() -> Array:
 	s.erase("fecha")
 	var c := j.editor.ciudad
 	return [hash(s),hash(c.nodos),hash(c.red.carriles.keys()),hash(j.mapa.altitudes),
-		hash(j.bosque.posiciones),hash(j.bosque.exclusion),hash(j.terreno.urbana),j.bosque.total]
+		hash(j.bosque.posiciones),hash(j.bosque.exclusion),hash(j.bosque.efectivas()),hash(j.mapa.via.get_baked_points()),hash(j.terreno.urbana),j.bosque.total]
 
 func probar(fase: String,archivo: String) -> void:
 	j = load("res://scenes/main/rural.tscn").instantiate()
@@ -41,7 +41,25 @@ func probar(fase: String,archivo: String) -> void:
 	await process_frame
 	var referencia := raiz+"firma.bin"
 	if fase=="escribir":
-		if archivo=="barrio":
+		if archivo=="noche":
+			j.generador = j.Comarca.ACTUAL
+			j.semilla = 42
+			j.generar()
+			j.reloj.segundos = j.reloj.SEGUNDOS_DIA*21./24.
+			j.reloj.factor = 3
+			j.modo_faros = 1
+			j.ciclo()
+			var arbol := j.bosque.posiciones[0]
+			var puntos: Array = j.bosque.seleccionar(Vector2(arbol.x,arbol.z),14.)
+			exigir(j.editor.ciudad.talar(puntos),"Talar antes de guardar")
+			var c := j.editor.ciudad
+			var inicio := j.mapa.eje(0.)
+			var extremo := Vector2(inicio.x,inicio.z)
+			var obra := c.trazar(extremo,extremo.move_toward(Vector2.ZERO,65.))
+			exigir(c.confirmar(obra),"Acceso generado "+obra.error)
+			j.editor.obras.refrescar()
+			menu.nombre = "Noche en el bosque"
+		elif archivo=="barrio":
 			j.Barrio.expandir(j.editor.ciudad)
 			j.editor.obras.refrescar()
 			menu.nombre = "Prueba de sentido único"
@@ -88,6 +106,9 @@ func probar(fase: String,archivo: String) -> void:
 		if not exigir(menu.cargar(anterior[0]),"Cargar copia "+p.error):
 			quit(1)
 			return
+		if archivo=="noche":
+			exigir(j.reloj.factor==3 and j.faros and j.modo_faros==1 and is_equal_approx(j.reloj.hora(),23.),"Estado nocturno")
+			exigir(j.generador==j.Comarca.ACTUAL and j.semilla==42 and not j.editor.ciudad.talados.is_empty(),"Generador y tala")
 		exigir(anterior[1]==firma(),"Mundo idéntico entre procesos "+str(anterior[1])+" / "+str(firma()))
 		print("LEER ",p.carga_ms," ms procesos ",anterior[2]," ",OS.get_process_id())
 		var auditor := Vigilancia.new(j.trafico)

@@ -83,7 +83,10 @@ func _initialize() -> void:
 	cambio(c.trazar(p,p+Vector2(0,-36)))
 	for vuelta in 10:
 		var id := c.siguiente
-		cambio(c.trazar(Vector2(70,-176),Vector2(126,-175),"Calle",Vector2(98,-184)))
+		var origen := Vector2(70+vuelta,-176+vuelta*2)
+		var final := origen+Vector2(56-vuelta,1-vuelta)
+		var control_curva := origen+Vector2(28,-8+vuelta)
+		cambio(c.trazar(origen,final,"Calle",control_curva))
 		cambio(c.convertir(id,"Calle","unica"))
 		cambio(c.convertir(id,"Calle","par",true))
 		cambio(c.convertir(id,"Ruta","doble"))

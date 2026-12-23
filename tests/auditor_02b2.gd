@@ -25,6 +25,11 @@ var ciclo_s := 0
 var ciclo_max := 0
 var cuentas := {}
 var segundos := 0
+var fila_max := 0
+var filas := 0
+var ocupacion_s := 0
+var comprometidas_s := 0
+var mayor_parada := 0
 
 func _init(trafico: RefCounted) -> void:
 	t = trafico
@@ -111,6 +116,30 @@ func comprobar() -> void:
 					print("SALTO ",cuadros," #",u.id," ",p," anterior ",anterior[u.id][0]," avance ",delta)
 	anterior = puntos
 
+# Agrupar sólo el seguimiento entre unidades detenidas. Quienes
+# esperan el mismo permiso en dos bocas distintas no forman una fila.
+func medir_filas() -> void:
+	var cabeceras := {}
+	var longitudes := {}
+	for u in t.flota:
+		if u.velocidad>=.01 or cabeceras.has(u.id):
+			continue
+		var cadena := []
+		var id: int = u.id
+		while not cabeceras.has(id):
+			cadena.append(id)
+			cabeceras[id] = id
+			var actual = t.flota[id]
+			if actual.motivo!="líder" or actual.bloqueador<0 or t.flota[actual.bloqueador].velocidad>=.01:
+				break
+			id = actual.bloqueador
+		var cabeza: int = cabeceras[id]
+		for k in cadena:
+			cabeceras[k] = cabeza
+		longitudes[cabeza] = longitudes.get(cabeza,0)+cadena.size()
+		fila_max = maxi(fila_max,longitudes[cabeza])
+	filas += longitudes.size()
+
 func muestra(i: int) -> void:
 	var d = t.desvio
 	ciclo_s = 0 if d.ciclos.is_empty() else ciclo_s+1
@@ -129,6 +158,16 @@ func muestra(i: int) -> void:
 		elif cuentas.has(u.id):
 			esperas.append(cuentas[u.id])
 			cuentas.erase(u.id)
+	if quietos:
+		medir_filas()
+	for n in cuentas.values():
+		mayor_parada = maxi(mayor_parada,n)
+	for v in d.urbanos.values():
+		if not v.detenido and not v.tramos[v.indice].g.is_empty():
+			ocupacion_s += 1
+	for v in d.reservas.values():
+		if v.reservado:
+			comprometidas_s += 1
 	parados += quietos
 	max_quietos = maxi(max_quietos,quietos)
 	if total-previo<.1:
@@ -196,5 +235,6 @@ func probar(duracion: int) -> bool:
 	var mediana := esperas[esperas.size()/2] if esperas.size() else 0.
 	var p95 := esperas[int(esperas.size()*.95)] if esperas.size() else 0.
 	var s := (cuadros-1)/30.
+	print("FILAS longitud_media ",float(parados)/maxi(1,filas)," longitud_max ",fila_max," parada_max_s ",mayor_parada," conector_veh_s ",ocupacion_s," permisos_comprometidos_s ",comprometidas_s)
 	print("FINAL s ",s," flota ",inicial.size()," progreso ",progreso," sin_ruta ",sin_ruta," retornos ",d.completos-antes," por_min ",(d.completos-antes)*60./s," media ",media," mediana ",mediana," p95 ",p95," max ",maximo," cola_max ",max_quietos," cola_media ",parados/s," %parado ",parados*100./s/inicial.size()," permisos_s ",ocupado," duracion ",reserva," ciclo_max_s ",ciclo_max," ciclos ",d.bloqueos," recuperaciones ",d.recuperaciones," sin_avance ",max_cola," contactos ",contactos," roces ",roces," saltos ",saltos," sentido ",infracciones," real_ms ",Time.get_ticks_msec()-inicio)
-	return ok and contactos==0 and saltos==0 and max_cola<15 and ciclo_max<15 and maximo<120. and (duracion<120 or (progreso==inicial.size() and d.completos>antes))
+	return ok and contactos==0 and saltos==0 and max_cola<15 and ciclo_max<15 and maximo<120. and mayor_parada<120 and (duracion<120 or (progreso==inicial.size() and d.completos>antes))
