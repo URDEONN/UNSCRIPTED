@@ -1,6 +1,38 @@
 extends "res://tests/carga_02b1.gd"
 const Auditor = preload("res://tests/auditor_02b2.gd")
 
+# Construir la condición inicial antes del primer paso. Cada vehículo
+# ya urbano tiene un recorrido legal, no se crean ni reubican durante el ensayo.
+func demanda(t: Trafico,c: Ciudad) -> int:
+	var d := t.desvio
+	var usados := {}
+	for u in t.flota:
+		if u.id==0 or u.tipo==5:
+			continue
+		for n: Vector2i in c.red.accesos:
+			var entrada := c.red.rural(n,true,u.sentido)
+			for ids in c.red.caminos(entrada,u.tipo,u.sentido):
+				var v := d.nuevo(u.id,ids)
+				for tramo in v.tramos:
+					if not tramo.g.is_empty() or usados.has(tramo.id) or tramo.hasta-tramo.desde<15.:
+						continue
+					v.distancia = (tramo.desde+tramo.hasta)*.5
+					v.actualizar()
+					usados[tramo.id] = true
+					d.urbanos[u.id] = v
+					d.viajes += 1
+					u.orientacion = -v.pose(t.mapa).basis.z
+					u.velocidad = minf(u.velocidad,tramo.vel)
+					break
+				if d.urbanos.has(u.id):
+					break
+			if d.urbanos.has(u.id):
+				break
+		if usados.size()>=12 or u.id>48:
+			break
+	t.ordenar()
+	return usados.size()
+
 func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
 	var tipo := args[0]
@@ -29,7 +61,7 @@ func _initialize() -> void:
 	var t := Trafico.new(m,cantidad/2,kmh)
 	t.desvio = Trafico.Desvio.new(c)
 	var d := t.desvio
-	if tipo=="estres":
+	if tipo in ["estres","demanda"]:
 		# Dejar un hueco inicial a ambos lados del acceso. A 1.000 coches
 		# el reparto uniforme no contiene ni un hueco de incorporación.
 		var s: float = c.red.accesos.values()[0]
@@ -41,7 +73,15 @@ func _initialize() -> void:
 			u.s = fposmod(s+u.sentido*offset,m.longitud)
 			u.orientacion = t.direccion(u,u.s)
 		t.ordenar()
+	if tipo=="demanda":
+		var inicial := demanda(t,c)
+		print("URBANOS iniciales ",inicial)
+		if inicial<8:
+			push_error("Demanda urbana insuficiente")
+			quit(1)
+			return
 	var a := Auditor.new(t)
+	a.comprobar()
 	var muestras := PackedInt64Array()
 	var total := 0
 	print("CARGA ",tipo," kmh ",kmh," vehículos ",cantidad," longitud ",m.longitud," accesos ",c.red.accesos.size()," cruces ",c.red.cruces.size()," carriles ",c.red.carriles.size()," giros ",c.red.conectores.size())
