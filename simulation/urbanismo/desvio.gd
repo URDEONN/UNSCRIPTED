@@ -730,8 +730,8 @@ func cadena_de(id: int) -> PackedStringArray:
 		id = flota[id].bloqueador
 	return cadena
 
-func exportar() -> String:
-	var ruta := "user://trafico_%d.json"%int(Time.get_unix_time_from_system()*1000)
+func exportar(directorio := "user://") -> String:
+	var ruta := directorio.path_join("trafico_%d_%d.json"%[OS.get_process_id(),Time.get_ticks_usec()])
 	var f := FileAccess.open(ruta,FileAccess.WRITE)
 	if not f:
 		return ""
