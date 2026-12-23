@@ -13,6 +13,11 @@ func intervalo(real: float,paso: float) -> float:
 	limitada = objetivo>presupuesto
 	return minf(objetivo,presupuesto)
 
+# Elegir una fase de luz conserva el día y el tiempo físico de la ciudad.
+func fijar_hora(h: int) -> void:
+	if h>=0 and h<24:
+		segundos = floorf(segundos/SEGUNDOS_DIA)*SEGUNDOS_DIA+h*(SEGUNDOS_DIA/24.)
+
 func hora() -> float:
 	return fposmod(segundos,SEGUNDOS_DIA)*24./SEGUNDOS_DIA
 

@@ -12,7 +12,7 @@ El mundo se dibuja en un SubViewport 3D. Un TextureRect con nearest centra el re
 
 F4 y F9 alternan esos modos con la última vista pixelada. F5 guarda el viewport de ventana, salvo en vista cuadrada, donde lee directamente los 720² internos sin HUD ni la cuantización de la pasada final. Para comparar el compuesto final usar Galeria.ps1. F2 oculta la interfaz y las guías técnicas.
 
-La calidad 0 reduce vegetación secundaria, sombra de arbustos y estelas. La 1 corresponde al objetivo. La 2 añade densidad, sombras de detalle y oclusión ambiental en Forward+. El límite de sombra direccional es 212/240/300 m desde la cámara elevada. Se usa el mismo atlas del proyecto. F6 recorre mañana, mediodía, tarde y nublado. Cambian orientación, color del sol, energía, luz ambiental y opacidad de sombras. No hay ciclo horario.
+La calidad 0 reduce vegetación secundaria, sombra de arbustos y estelas. La 1 corresponde al objetivo. La 2 añade densidad, sombras de detalle y oclusión ambiental en Forward+. El límite de sombra direccional es 212/240/300 m desde la cámara elevada. Se usa el mismo atlas del proyecto. F6 recorre mañana, mediodía, tarde, nublado y noche. Cambian orientación, color del sol, energía, luz ambiental y opacidad de sombras. El reloj del mundo controla el ciclo solar. Haz clic en él y selecciona «22:00 Noche» para cambiar la hora directamente. F6 y el selector de F8 sólo sirven para comparar iluminaciones. Los faros automáticos responden a la iluminación elegida y los proyectores siguen el encuadre al alejar la cámara.
 
 ## Comparaciones
 

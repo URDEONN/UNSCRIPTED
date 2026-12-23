@@ -63,6 +63,29 @@ func probar_cuadros(factores: Array,referencia: Array) -> void:
 	exigir(factores.size()==1 or cambio_en_reserva,"variación durante la reserva")
 	print("TIEMPO 60 FPS ",factores," firma ",hash(firma))
 
+func probar_noche() -> void:
+	var menu := j.mando_tiempo.hora.get_popup()
+	exigir(menu.get_item_text(menu.get_item_index(22)).contains("Noche"),"selector nocturno")
+	j.pausado = true
+	var antes := [estado(),j.tiempo,j.reloj.factor,j.trafico.desvio.reservas.keys()]
+	j.reloj.segundos = j.reloj.SEGUNDOS_DIA*2.5
+	menu.id_pressed.emit(22)
+	exigir(j.pausado and j.reloj.texto().begins_with("Día 3   22:00") and j.faros,"noche directa en pausa")
+	exigir(antes==[estado(),j.tiempo,j.reloj.factor,j.trafico.desvio.reservas.keys()],"hora sin mover tráfico ni obras")
+	var p := j.menu.almacen.mundo.capturar(j,j.menu.id,"Noche",1)
+	exigir(p.solar.segundos==j.reloj.segundos and p.pausa,"hora y pausa persistentes")
+	menu.id_pressed.emit(12)
+	exigir(not j.faros and j.reloj.hora()==12.,"luz diurna")
+	j.alternar_lab()
+	var op: OptionButton = j.lab.campos.hora
+	exigir(op.get_item_text(4)=="Noche","opción de F8")
+	op.select(4)
+	j.aplicar(j.lab.valores())
+	exigir(j.ensayo_luz and j.faros and j.reloj.hora()==12.,"noche temporal de F8")
+	j.alternar_lab()
+	exigir(not j.faros and j.reloj.hora()==12.,"volver al ciclo real")
+	j.pausado = false
+
 func probar() -> void:
 	j = load("res://scenes/main/rural.tscn").instantiate()
 	var raiz := "res://.local/reloj_%d/"%Time.get_ticks_usec()
@@ -84,6 +107,7 @@ func probar() -> void:
 	for serie: Array in [[1],[2],[3],[5],[1,3,5,2]]:
 		j.restaurar(a.mundo.preparar(inicial))
 		probar_cuadros(serie,referencia)
+	probar_noche()
 	j.reloj.segundos = j.reloj.SEGUNDOS_DIA-.05
 	j.ciclo()
 	j.mando_tiempo.velocidades[2].pressed.emit()

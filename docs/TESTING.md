@@ -2,6 +2,8 @@
 
 ## Sprint 02B.2
 
+En la variante con reloj desplegable, `.\tools\Sprint-02B2.ps1 Faros` comprueba la iluminación del terreno y los faros visibles con la simulación en pausa a escalas 12, 54, 94 y 125, con 56 y 128 vehículos. Mide también una vista panorámica con y sin proyección.
+
 La variante de interfaz incluye `.\tools\Sprint-02B2.ps1 Interfaz`. Comprueba el foco de pausa, navegación por teclado, cancelación, viviendas, tala, selección vial y la separación entre reloj y F7. Guarda vistas de 960 × 540, 1280 × 720 y 1920 × 1080 en `.local/interfaz_02b2/`.
 
 En Windows PowerShell 5.1, desde la raíz, usa `.\tools\Sprint-02B2.ps1 Validar` para la batería con gráficos. `Recuperacion -Segundos 120 -Fotos` busca las tres reproducciones locales y verifica copias y recarga en procesos distintos. `-Partida` admite otra ruta .uns. Los informes y copias son privados y quedan en `.local`. Se comprueban las huellas antes y después. `Resistencia -Segundos 86400` usa el barrio o un archivo si se especifica. La duración corresponde a segundos de simulación con 30 pasos por segundo.

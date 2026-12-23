@@ -44,6 +44,14 @@ func probar() -> void:
 	for tam: Vector2i in [Vector2i(1280,720),Vector2i(960,540),Vector2i(1920,1080)]:
 		root.size = tam
 		await foto("tiempo",j.mando_tiempo)
+		var reloj := j.mando_tiempo.hora
+		reloj.show_popup()
+		await foto("horas",j.mando_tiempo)
+		exigir(reloj.get_popup().visible,"desplegar el horario")
+		reloj.get_popup().hide()
+		reloj.get_popup().id_pressed.emit(22)
+		exigir(j.faros and j.reloj.hora()==22.,"noche directa")
+		reloj.get_popup().id_pressed.emit(12)
 		j.menu.principal()
 		await foto("pausa",j.menu)
 		exigir(root.gui_get_focus_owner()==j.menu.lista.get_child(1),"foco al abrir")

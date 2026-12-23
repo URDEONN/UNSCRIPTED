@@ -6,7 +6,8 @@ var noche := Estilo.icono("luna")
 var detener := Estilo.icono("pausa")
 var seguir := Estilo.icono("seguir")
 var juego: Node
-var hora := Button.new()
+const HORARIO := {6:"Amanecer",9:"Mañana",12:"Mediodía",16:"Tarde",18:"Atardecer",22:"Noche"}
+var hora := MenuButton.new()
 var pausa := Button.new()
 var luces := Button.new()
 var velocidades := {}
@@ -22,8 +23,18 @@ func montar(j: Node) -> void:
 	fila.add_child(hora)
 	hora.custom_minimum_size.x = 148
 	hora.add_theme_color_override("icon_normal_color",Estilo.SOL)
-	hora.tooltip_text = "Volver al ciclo solar del mundo"
-	hora.pressed.connect(j.ciclo)
+	hora.tooltip_text = "Elegir hora del día · sólo cambia la luz y el reloj solar"
+	hora.flat = false
+	var menu := hora.get_popup()
+	menu.add_theme_stylebox_override("panel",Estilo.panel(9,8))
+	menu.add_theme_constant_override("v_separation",10)
+	menu.add_theme_font_size_override("font_size",15)
+	menu.add_theme_stylebox_override("hover",Estilo.caja(Estilo.TINTA,6,4))
+	for h: int in HORARIO:
+		menu.add_item("%02d:00    %s"%[h,HORARIO[h]],h)
+	menu.add_separator()
+	menu.add_item("Volver al ciclo solar",0)
+	menu.id_pressed.connect(_elegir_hora)
 	fila.add_child(pausa)
 	pausa.tooltip_text = "Pausa o reanuda · Espacio"
 	pausa.pressed.connect(_pausar)
@@ -55,6 +66,12 @@ func centrar() -> void:
 		x = minf(x,juego.leyenda.position.x-size.x-8.)
 	position = Vector2(maxf(8.,x),8.)
 
+func _elegir_hora(h: int) -> void:
+	if HORARIO.has(h):
+		juego.reloj.fijar_hora(h)
+		juego.menu.cambios = true
+	juego.ciclo()
+
 func _pausar() -> void:
 	juego.pausado = not juego.pausado
 	actualizar()
@@ -75,7 +92,7 @@ func _faros() -> void:
 func actualizar() -> void:
 	visible = not juego.lab.visible and not juego.menu.visible
 	var r = juego.reloj
-	hora.text = r.texto()+(" · F6" if juego.ensayo_luz else "")
+	hora.text = r.texto()+(" · F6" if juego.ensayo_luz else "")+"  ▾"
 	hora.icon = dia if r.altura_solar()>0. else noche
 	pausa.icon = seguir if juego.pausado else detener
 	pausa.text = "Reanudar" if juego.pausado else ("Límite" if r.limitada else "Pausa")
