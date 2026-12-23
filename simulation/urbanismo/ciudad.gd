@@ -25,6 +25,8 @@ var nodos := {}
 var red := preload("res://simulation/urbanismo/red.gd").new()
 var ocupacion: Callable
 var puede_convertir: Callable
+var validar_union: Callable
+var rechazo := ""
 # Anchura total, velocidad de diseño y muestreo longitudinal de nivelación.
 const PERFILES := {"Calle":[9.8,30,2.0],"Ruta":[11.4,64,2.6],"Tierra":[6.8,22,1.25]}
 const ACERA := 1.5
@@ -396,6 +398,10 @@ func confirmar(o: Dictionary) -> bool:
 			return false
 		_registrar(o,true,vias[o.id])
 		return true
+	if o.clase=="via" and validar_union.is_valid():
+		o.error = validar_union.call(o)
+		if o.error:
+			return false
 	if o.id!=siguiente:
 		return false
 	siguiente += 1
@@ -433,6 +439,7 @@ func _reemplazar(v: Dictionary) -> void:
 			acceso_modificado.emit(o)
 
 func revertir(rehacer := false) -> void:
+	rechazo = ""
 	var origen := futuros if rehacer else historial
 	var destino := historial if rehacer else futuros
 	if not origen.is_empty():
@@ -443,6 +450,10 @@ func revertir(rehacer := false) -> void:
 		var objeto: Dictionary = paso[2] if conversion and not rehacer else paso[0]
 		if conversion and not _validar_red(objeto).is_empty():
 			return
+		if not conversion and objeto.clase=="via" and bool(paso[1])==rehacer and validar_union.is_valid():
+			rechazo = validar_union.call(objeto)
+			if rechazo:
+				return
 		origen.pop_back()
 		destino.append(paso)
 		if conversion:

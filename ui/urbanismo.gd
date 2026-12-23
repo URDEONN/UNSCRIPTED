@@ -531,6 +531,10 @@ func historia(rehacer: bool) -> void:
 	aviso_vial_hasta = 0
 	limpiar()
 	ciudad.revertir(rehacer)
+	if ciudad.rechazo:
+		resultado = ciudad.rechazo
+		mostrar_hasta = Time.get_ticks_msec()+3000
+		return
 	if not ciudad.objetos.has(seleccion):
 		seleccion = -1
 	if conversion or modo==0:
@@ -651,6 +655,10 @@ func confirmar(p: Vector2) -> void:
 			if ciudad.red.avisos.has(seleccion):
 				resultado = ciudad.red.avisos[seleccion]
 				mostrar_hasta = Time.get_ticks_msec()+2500
+	elif modo==1 and propuesta.get("error",""):
+		resultado = propuesta.error
+		mostrar_hasta = Time.get_ticks_msec()+3000
+		cursor = Vector2.INF
 
 func _process(_dt: float) -> void:
 	if not obras.regiones.is_empty():

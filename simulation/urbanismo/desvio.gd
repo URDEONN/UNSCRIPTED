@@ -32,6 +32,7 @@ var longitud_recorrida := 0.
 var recalculos := 0
 var sin_ruta := 0
 var revision := -1
+var carriles_previos := {}
 var plan_us := 0
 var activo: bool:
 	get: return not urbanos.is_empty()
@@ -50,7 +51,25 @@ func _init(c: Ciudad) -> void:
 	c.ocupacion = ocupada
 	c.red.cierres = cierres
 	c.puede_convertir = permite
+	c.validar_union = validar_union
 	c.cambio.connect(_cambio)
+
+# Un eje recto se puede dividir bajo un coche. No se puede sustituir el
+# retorno que está ejecutando, ni cambiar la tangente bajo la carrocería.
+func validar_union(nueva: Dictionary) -> String:
+	for v: Viaje in urbanos.values():
+		if v.detenido or not nueva.caja.grow(v.largo).has_point(v.punto):
+			continue
+		var tramo: Dictionary = v.tramos[v.indice]
+		var eje: Curve2D = nueva.curva
+		var distancia := v.punto.distance_to(eje.get_closest_point(v.punto))
+		if distancia>v.largo*.5+5.:
+			continue
+		var giro: Dictionary = v.tramos[v.siguiente_giro()].g
+		var curva: bool = ciudad.vias[tramo.via].control.is_finite()
+		if not tramo.g.is_empty() or curva or (giro.vuelta and Vector2(giro.nodo).distance_to(v.punto)<v.largo*.5+5.):
+			return "El vehículo #%d está maniobrando. Espera a que despeje la unión."%v.coche
+	return ""
 
 func permite(futura: RefCounted) -> bool:
 	for v: Viaje in urbanos.values():
@@ -108,6 +127,8 @@ func revisar() -> void:
 			v.revision = revision
 			continue
 		_recalcular(v)
+	carriles_previos = ciudad.red.carriles
+	_arbitrar()
 
 func _opciones(id: String,tipo: int,signo: int) -> Array:
 	var clave := id+str(tipo==5)+str(signo)
@@ -121,15 +142,57 @@ func nuevo(id: int,ids: Array) -> Viaje:
 	var tipo: int = flota[id].tipo
 	return Viaje.new(id,ids,ciudad.red,ciudad.mapa,largos[tipo],batallas[tipo])
 
+# Reconstruir la secuencia sobre los intervalos de la misma vía y pista.
+# Al partir o fusionar un intervalo cambian sus extremos y por tanto su ID.
+func _migrar(v: Viaje) -> Viaje:
+	if v.detenido or v.revision==revision or carriles_previos.is_empty():
+		return null
+	var red := ciudad.red
+	var ids := []
+	for id: String in v.ids:
+		if not carriles_previos.has(id):
+			return null
+		var viejo: Dictionary = carriles_previos[id]
+		var partes := []
+		if red.carriles.has(id):
+			partes.append(id)
+		elif not viejo.via:
+			var entrada: bool = id==v.ids.front()
+			var nuevo_id := red.rural(viejo.fin if entrada else viejo.inicio,entrada,viejo.signo)
+			if nuevo_id:
+				partes.append(nuevo_id)
+		else:
+			for c: Dictionary in red.carriles.values():
+				if c.via==viejo.via and c.signo==viejo.signo and c.pista==viejo.pista and c.perfil==viejo.perfil and minf(c.hasta,viejo.hasta)-maxf(c.desde,viejo.desde)>.01:
+					partes.append(c.id)
+			partes.sort_custom(func(a: String,b: String) -> bool: return red.carriles[a].desde*viejo.signo<red.carriles[b].desde*viejo.signo)
+		if partes.is_empty():
+			return null
+		for parte: String in partes:
+			if not ids.is_empty() and ids.back()==parte:
+				continue
+			if not red.compatible(parte,flota[v.coche].tipo) or (not ids.is_empty() and not red.conectores.has(ids.back()+">"+parte)):
+				return null
+			ids.append(parte)
+	if ids.size()<2:
+		return null
+	var resultado := nuevo(v.coche,ids)
+	resultado.distancia = resultado.ruta.get_closest_offset(v.punto)
+	resultado.actualizar()
+	if resultado.punto.distance_to(v.punto)>.15 or resultado.direccion.dot(v.direccion)<.97:
+		return null
+	resultado.espera = v.espera
+	return resultado
+
 func _recalcular(v: Viaje) -> void:
 	var unidad = flota[v.coche]
 	if ocupantes.get(v.zona)==v.coche:
 		ocupantes.erase(v.zona)
 	var red := ciudad.red
 	var mejor := INF
-	var elegido: Viaje
+	var elegido := _migrar(v)
 	# Proyectar en el mismo sentido. El carril opuesto puede quedar a sólo 3 m.
-	for n: Vector2i in red.accesos:
+	for n: Vector2i in ([] if elegido else red.accesos.keys()):
 		var inicio := red.rural(n,true,unidad.sentido)
 		for ids: Array in _opciones(inicio,unidad.tipo,unidad.sentido):
 			var candidato := nuevo(v.coche,ids)
@@ -138,6 +201,9 @@ func _recalcular(v: Viaje) -> void:
 			candidato.actualizar()
 			var d := v.punto.distance_to(candidato.punto)
 			if d>.15 or candidato.direccion.dot(v.direccion)<.65:
+				continue
+			var actual: Dictionary = v.tramos[v.indice]
+			if not v.detenido and not actual.g.is_empty() and candidato.tramos[candidato.indice].id!=actual.id:
 				continue
 			var coste := d+1.-candidato.direccion.dot(v.direccion)
 			if candidato.destino!=v.destino:
@@ -149,7 +215,7 @@ func _recalcular(v: Viaje) -> void:
 	# ocupado. La tangente impide tomar la pista contraria en una curva.
 	if not elegido:
 		for c: Dictionary in red.carriles.values():
-			if not c.via or c.eje.get_closest_point(v.punto).distance_to(v.punto)>.15:
+			if not c.via or c.via!=v.tramos[v.indice].via or c.eje.get_closest_point(v.punto).distance_to(v.punto)>.15:
 				continue
 			for ids: Array in red.desde_carril(c.id,unidad.tipo,unidad.sentido):
 				var candidato := nuevo(v.coche,ids)
