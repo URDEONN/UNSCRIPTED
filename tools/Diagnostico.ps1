@@ -6,10 +6,22 @@ Write-Host "Godot $godot"
 $version = Iniciar-ProcesoLocal $godot @('--version') -Limite 15
 if (!$version) { $version = (Get-Item -LiteralPath $godot).VersionInfo.ProductVersion }
 Write-Host "Version $version"
+# Windows PowerShell 5.1 convierte stderr en ErrorRecord incluso si una
+# herramienta opcional devuelve su version y termina con codigo cero.
+function Invoke-ConsultaDiagnostico([string]$Programa,[string[]]$Argumentos) {
+    $ErrorActionPreference = 'Continue'
+    $salida = & $Programa @Argumentos 2>&1
+    $codigo = $LASTEXITCODE
+    foreach ($linea in $salida) {
+        if ($linea -is [Management.Automation.ErrorRecord]) { Write-Warning $linea.ToString() }
+        elseif ($codigo -eq 0) { $linea }
+    }
+    if ($codigo -ne 0) { Write-Warning "$Programa termino con codigo $codigo" }
+}
 foreach ($comando in 'python.exe','node.exe','npm.cmd','git.exe','codex.cmd') {
     $cmd = Get-Command $comando -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($cmd) {
-        Write-Host "$comando $($cmd.Source) $(& $cmd.Source --version 2>$null)"
+        Write-Host "$comando $($cmd.Source) $(Invoke-ConsultaDiagnostico $cmd.Source @('--version'))"
     } else { Write-Warning "Ausente $comando" }
 }
 if (Get-Command git.exe -ErrorAction SilentlyContinue) { git.exe lfs version }
@@ -22,7 +34,7 @@ foreach ($repo in 'Effekseer','EffekseerForGodot4','FastNoise2','godot-3d-pixel-
     } else { Write-Warning "Biblioteca opcional ausente $repo" }
 }
 if (Get-Command codex.cmd -ErrorAction SilentlyContinue) {
-    $servidores = (codex.cmd mcp list --json 2>$null | ConvertFrom-Json)
+    $servidores = (Invoke-ConsultaDiagnostico 'codex.cmd' @('mcp','list','--json') | Out-String | ConvertFrom-Json)
     $servidores | Select-Object name,enabled | Format-Table
     if (!($servidores | Where-Object { $_.name -eq 'godot' -and $_.enabled })) { Write-Warning 'MCP godot sin registrar o desactivado' }
 }
