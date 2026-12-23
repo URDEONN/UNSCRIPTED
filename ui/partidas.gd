@@ -70,7 +70,7 @@ func montar(j: Node) -> void:
 	aviso.add_theme_stylebox_override("normal",j.Lab.estilo())
 	aviso.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	aviso.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	aviso.position.y = 15
+	aviso.position.y = 70
 	aviso.hide()
 	hide()
 	var cfg := ConfigFile.new()

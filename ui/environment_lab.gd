@@ -67,7 +67,7 @@ func _ready() -> void:
 	_numero("giro","Giro",-360,360,1)
 	_numero("zoom","Altura de vista",6,94,1)
 	_opcion("sombras","Sombras",["Sin sombras","Proyectadas"])
-	_opcion("faros","Faros",["Apagados","Encendidos"])
+	_opcion("faros","Faros",["Apagados","Encendidos","Automáticos"])
 	_numero("saturacion","Saturación",0,1.8,.05)
 	_numero("contraste","Contraste",.5,1.6,.05)
 	_seccion("TERRENO Y CIRCULACIÓN")

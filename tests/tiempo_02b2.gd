@@ -1,0 +1,73 @@
+extends SceneTree
+const Rural = preload("res://scenes/main/rural.gd")
+const Auditor = preload("res://tests/auditor_02b2.gd")
+var fallos := 0
+var j: Rural
+
+func exigir(valor: bool,caso: String) -> void:
+	if not valor:
+		fallos += 1
+		push_error(caso)
+
+func _initialize() -> void:
+	probar.call_deferred()
+
+func prueba(factor: int) -> Array:
+	j.mando_tiempo.velocidades[factor].pressed.emit()
+	var auditor := Auditor.new(j.trafico)
+	var pausas := 0
+	var reloj := j.reloj.segundos
+	# Un tick por muestra, con el intervalo de cuadro correspondiente al factor.
+	for paso in 1800:
+		if pausas==0 and not j.trafico.desvio.reservas.is_empty():
+			var antes := [j.tiempo,j.reloj.segundos,j.trafico.reloj,j.trafico.desvio.reservas.keys()]
+			j.mando_tiempo.pausa.pressed.emit()
+			j.avanzar_cuadro(1.)
+			exigir(antes==[j.tiempo,j.reloj.segundos,j.trafico.reloj,j.trafico.desvio.reservas.keys()],"pausa con reserva")
+			j.mando_tiempo.pausa.pressed.emit()
+			pausas += 1
+		j.avanzar_cuadro(1./(30*factor))
+		auditor.comprobar()
+	exigir(pausas==1 and auditor.contactos==0 and auditor.saltos==0 and not auditor.infracciones,"movimiento seguro")
+	exigir(is_equal_approx(j.reloj.segundos,reloj+60.),"avance de reloj")
+	var firma := [j.trafico.desvio.completos,j.trafico.reloj,j.editor.ciudad.avance_obras]
+	for u in j.trafico.flota:
+		firma.append([u.s,u.velocidad,u.recorrido])
+	print("TIEMPO factor ",factor," tiempo ",j.tiempo," retornos ",firma[0]," obra ",firma[2]," firma ",hash(firma))
+	return firma
+
+func probar() -> void:
+	j = load("res://scenes/main/rural.tscn").instantiate()
+	var raiz := "res://.local/reloj_%d/"%Time.get_ticks_usec()
+	j.menu.almacen.raiz = raiz
+	j.menu.preferencias = raiz+"opciones.cfg"
+	j.lab.archivo = raiz+"lab.cfg"
+	root.add_child(j)
+	current_scene = j
+	j.controlado = true
+	var c := j.editor.ciudad
+	j.Barrio.expandir(c)
+	j.editor.obras.refrescar()
+	var a := j.menu.almacen
+	var inicial := a.mundo.capturar(j,j.menu.id,"Tiempo",1)
+	var referencia := prueba(1)
+	for n: int in [2,3]:
+		j.restaurar(a.mundo.preparar(inicial))
+		exigir(prueba(n)==referencia,"misma firma a ×"+str(n))
+	j.reloj.segundos = j.reloj.SEGUNDOS_DIA-.05
+	j.ciclo()
+	j.mando_tiempo.velocidades[2].pressed.emit()
+	j.avanzar_cuadro(.05)
+	exigir(j.reloj.texto().begins_with("Día 2") and j.faros,"medianoche")
+	var ahora := j.reloj.segundos
+	j.aplicar(j.ajustes())
+	exigir(ahora==j.reloj.segundos,"ensayo no modifica hora")
+	j.ciclo()
+	j.avanzar_cuadro(1.)
+	exigir(j.reloj.limitada and is_equal_approx(j.reloj.segundos-ahora,.2),"límite de pasos")
+	var datos := a.mundo.capturar(j,j.menu.id,"Tiempo",1)
+	datos.solar.factor = 75
+	exigir(a.mundo.preparar(datos).is_empty(),"factor inválido")
+	if not fallos:
+		print("TIEMPO_02B2_OK")
+	quit(int(fallos>0))

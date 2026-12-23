@@ -26,6 +26,13 @@ var estelas := preload("res://vfx/estelas.gd").new()
 var intervalo := 0.0
 var saturacion := 1.0
 var contraste := 1.0
+const Reloj = preload("res://core/reloj.gd")
+var reloj := Reloj.new()
+var mando_tiempo := preload("res://ui/tiempo.gd").new()
+var modo_faros := 2
+var ensayo_faros := -1
+var ensayo_luz := false
+var ultima_luz := -1.
 var faros := true
 var paso_fijo := false
 var anterior_pausa := false
@@ -106,6 +113,7 @@ func _ready() -> void:
 	generar()
 	_herramientas()
 	editor.montar(self)
+	mando_tiempo.montar(self)
 	menu.montar(self)
 	if barrio or urbano:
 		if expansion:
@@ -137,6 +145,14 @@ func _ready() -> void:
 
 func restaurar(preparado: Dictionary) -> void:
 	var s: Dictionary = preparado.datos
+	reloj = Reloj.new()
+	modo_faros = 2
+	ensayo_luz = false
+	ensayo_faros = -1
+	if s.formato>=3:
+		reloj.segundos = s.solar.segundos
+		reloj.factor = s.solar.factor
+		modo_faros = s.solar.faros
 	for campo: String in menu.almacen.mundo.AMBIENTE:
 		set(campo,s.mundo[campo])
 	generar(preparado)
@@ -148,6 +164,7 @@ func restaurar(preparado: Dictionary) -> void:
 	iluminar()
 	anterior_pausa = s.pausa
 	pausado = s.pausa
+	mando_tiempo.actualizar()
 	bosque.soplar(tiempo,viento,direccion,rapidez)
 	estelas.hide()
 	estadisticas()
@@ -171,7 +188,12 @@ func generar(preparado := {}) -> void:
 		mundo.add_child(bosque)
 	plantar()
 	if preparado.is_empty():
+		reloj = Reloj.new()
+		modo_faros = 2
+		ensayo_luz = false
+		ensayo_faros = -1
 		reiniciar()
+		iluminar()
 	else:
 		trafico = preparado.trafico
 		editor.reconstruir()
@@ -209,6 +231,8 @@ func plantar() -> void:
 
 func iluminar() -> void:
 	var h: Array = HORAS[hora]
+	ambiente.ambient_light_color = Color("cbd2dd")
+	ambiente.background_color = Color("949786")
 	sol.rotation_degrees = Vector3(h[0],h[1],0)
 	sol.light_energy = h[2]
 	sol.light_color = Color(h[4])
@@ -218,6 +242,36 @@ func iluminar() -> void:
 	ambiente.ambient_light_energy = h[3]
 	ambiente.ssao_enabled = calidad == 2 and RenderingServer.get_current_rendering_method()=="forward_plus"
 
+	if not ensayo_luz:
+		_solar()
+	actualizar_faros()
+
+func ciclo() -> void:
+	ensayo_luz = false
+	ensayo_faros = -1
+	iluminar()
+	mando_tiempo.actualizar()
+
+func _solar() -> void:
+	ultima_luz = reloj.segundos
+	var altura := reloj.altura_solar()
+	var dia := smoothstep(-.22,.27,altura)
+	var luz := smoothstep(-.12,.48,altura)
+	var calidez := smoothstep(.03,.85,altura)
+	sol.rotation_degrees = Vector3(-7.-49.*maxf(altura,0.),-34.+92.*sin((reloj.hora()-12.)*PI/12.),0.)
+	sol.light_color = Color("a0bdea").lerp((Color("ffae75") if reloj.hora()<12. else Color("ff854d")).lerp(Color("fff1df"),calidez),dia)
+	sol.light_energy = lerpf(.115,.89,luz)
+	sol.shadow_opacity = lerpf(.42,.92,dia)
+	ambiente.ambient_light_energy = lerpf(.31,.49,dia)
+	ambiente.ambient_light_color = Color("869fca").lerp(Color("cbd2dd"),dia)
+	ambiente.background_color = Color("192338").lerp(Color("949786"),dia)
+
+func actualizar_faros() -> void:
+	var modo := ensayo_faros if ensayo_faros>=0 else modo_faros
+	faros = modo==1 or (modo==2 and reloj.altura_solar()<.16)
+	flota.material.set_shader_parameter("faros",faros)
+	if trafico:
+		flota.proyectar(trafico,camara.foco,camara.size,faros)
 
 func encuadrar() -> void:
 	mundo.size = RES[preset]
@@ -231,11 +285,11 @@ func _process(dt: float) -> void:
 	if controlado:
 		return
 	menu.reloj(dt)
-	if not pausado:
-		simular(1./60. if paso_fijo else dt)
+	avanzar_cuadro(dt)
 	intervalo += dt
 	if intervalo>.25:
 		intervalo = 0.
+		mando_tiempo.actualizar()
 		if panel.is_visible_in_tree():
 			estadisticas()
 		if interfaz.visible and guias.modo:
@@ -249,14 +303,27 @@ func _process(dt: float) -> void:
 	if camara.seguimiento>=0:
 		camara.foco = flota.coches[camara.seguimiento].position
 	camara.mover(dt)
+	if pausado and faros:
+		flota.proyectar(trafico,camara.foco,camara.size,true)
 
+
+func avanzar_cuadro(dt: float) -> void:
+	if not pausado:
+		# Tráfico y construcción conservan sus acumuladores de 30 Hz.
+		simular(1./60. if paso_fijo else reloj.intervalo(dt,Transito.PASO))
 
 func simular(dt: float) -> void:
 	tiempo += dt
+	reloj.segundos += dt
+	if not ensayo_luz and absf(reloj.segundos-ultima_luz)>=.10:
+		_solar()
+		actualizar_faros()
 	if editor.ciudad:
 		editor.ciudad.avanzar(dt)
 	trafico.avanzar(dt)
 	flota.actualizar(trafico)
+	if faros:
+		flota.proyectar(trafico,camara.foco,camara.size,true)
 	estelas.visible = calidad>0
 	if estelas.visible:
 		estelas.actualizar(trafico,flota.coches,camara.foco,tiempo,direccion*viento)
@@ -338,12 +405,13 @@ func _unhandled_input(e: InputEvent) -> void:
 		encuadrar()
 	elif e.is_action_pressed("hora"):
 		hora = (hora+1)%4
-		menu.cambios = true
+		ensayo_luz = true
 		iluminar()
 
 
 func configurar_medicion(o: Dictionary) -> bool:
 	var previa := calidad
+	ensayo_luz = true
 	preset = int(o.get("preset",preset))
 	hora = int(o.get("hora",hora))
 	calidad = int(o.get("calidad",calidad))
@@ -415,6 +483,9 @@ func alternar_lab() -> void:
 	if lab.visible:
 		panel.hide()
 		lab.sincronizar(ajustes())
+	else:
+		ciclo()
+	mando_tiempo.actualizar()
 
 
 func visibilidad(activa: bool) -> void:
@@ -490,7 +561,7 @@ func explicar() -> void:
 func ajustes() -> Dictionary:
 	return {"foco":camara.foco,"preset":preset,"hora":hora,"calidad":calidad,"capa":guias.modo,"semilla":semilla,
 		"zoom":camara.objetivo,"giro":wrapf(camara.giro,-180,180),"angulo":camara.angulo,
-		"sombras":int(sombras),"faros":int(faros),"contraste":contraste,"saturacion":saturacion,
+		"sombras":int(sombras),"faros":modo_faros,"contraste":contraste,"saturacion":saturacion,
 		"arboles":densidad.x,"pasto":densidad.y,"flores":densidad.z,"viento":viento,"cantidad":cantidad,"kmh":kmh}
 
 
@@ -532,8 +603,7 @@ func aplicar(v: Dictionary) -> void:
 		if repoblar:
 			plantar()
 	sombras = bool(v.sombras)
-	faros = bool(v.faros)
-	flota.material.set_shader_parameter("faros",faros)
+	ensayo_faros = int(v.faros)
 	viento = v.viento
 	saturacion = v.saturacion
 	contraste = v.contraste

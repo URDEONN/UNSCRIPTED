@@ -773,7 +773,7 @@ func resumen() -> void:
 			else:
 				curso += 1
 	estado.text = "SANDBOX   %s   /   %d viviendas · %d en obra · %d solares   /   Capacidad %d · Población 0   /   G %s"%[
-		"PAUSA" if juego.pausado else "1×",listas,curso,vacias,plazas,("asistido" if ajuste else "libre")+(" · M 1 m" if reticula else "")]
+		"PAUSA" if juego.pausado else "%d×"%juego.reloj.factor,listas,curso,vacias,plazas,("asistido" if ajuste else "libre")+(" · M 1 m" if reticula else "")]
 	if modo==0:
 		if seleccion<0:
 			detalle.text = "1–6 herramientas   ·   Clic para inspeccionar   ·   Esc para salir"

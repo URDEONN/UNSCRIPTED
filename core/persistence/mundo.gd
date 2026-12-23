@@ -3,6 +3,7 @@ extends RefCounted
 const Ciudad = preload("res://simulation/urbanismo/ciudad.gd")
 const Transito = preload("res://simulation/vehicles/transito.gd")
 const VERSION := 3
+const Reloj = preload("res://core/reloj.gd")
 const PERFIL := ["perfil","inversa","ancho","calzada","vereda","berma","carriles","sentidos","laterales","kmh","camiones"]
 const MOVIL := ["id","tipo","sentido","s","avance","velocidad","deseada","aceleracion","frenando","estado","recorrido","orientacion","margen","separacion"]
 const TERRENO := ["id","tipo","p","giro","tam","solar","via","frente","acceso","entrada","salida","minimo","maximo","cota","tiempo","edificio"]
@@ -23,6 +24,7 @@ func capturar(j: Node,id: String,nombre: String,creado: int) -> Dictionary:
 	var s := {formato=VERSION,generador=j.mapa.generador,juego="0.2B.2",dimension=512,id=id,nombre=nombre,
 		creado=creado,fecha=int(Time.get_unix_time_from_system()*1000),mundo=extraer(j,AMBIENTE),
 		camara=extraer(j.camara,CAMARA),pausa=j.anterior_pausa if j.menu.visible else j.pausado,
+		solar={segundos=j.reloj.segundos,factor=j.reloj.factor,faros=j.modo_faros},
 		talados=c.talados.keys(),reloj=c.reloj,resto=t.resto,duracion=c.duracion,siguiente=c.siguiente,objetos=[],vehiculos=[],
 		viajes=d.viajes,completos=d.completos,distancia=d.longitud_recorrida,cierres=d.cierres.keys()}
 	for o: Dictionary in c.objetos.values():
@@ -90,6 +92,11 @@ func preparar(s: Dictionary) -> Dictionary:
 	var mapa := Ciudad.Mapa.new(m.semilla,s.generador)
 	var c := Ciudad.new(mapa)
 	if s.formato>=3:
+		error = "Reloj o luces incompatibles"
+		if not s.get("solar") is Dictionary or not numero(s.solar.get("segundos"),0,1e13):
+			return {}
+		if not s.solar.get("factor") is int or s.solar.factor not in Reloj.VELOCIDADES or not entero(s.solar.get("faros"),0,2):
+			return {}
 		error = "Registro de tala inválido"
 		if not s.get("talados") is Array or s.talados.size()>65536:
 			return {}
