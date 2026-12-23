@@ -25,6 +25,8 @@ var nodos := {}
 var red := preload("res://simulation/urbanismo/red.gd").new()
 var ocupacion: Callable
 var puede_convertir: Callable
+var validar_union: Callable
+var rechazo := ""
 # Anchura total, velocidad de diseño y muestreo longitudinal de nivelación.
 const PERFILES := {"Calle":[9.8,30,2.0],"Ruta":[11.4,64,2.6],"Tierra":[6.8,22,1.25]}
 const ACERA := 1.5
@@ -79,7 +81,20 @@ static func perfil_vial(tipo: String,perfil := "doble",inversa := false) -> Dict
 		sentidos=direcciones,laterales=laterales,camiones=tipo=="Ruta"}
 
 func dict_via(c: Curve2D,tipo: String,id: int,perfil := "doble",inversa := false) -> Dictionary:
+	if c.point_count<2:
+		return {error="Faltan puntos de la vía"}
+	for i in c.point_count:
+		var punto := c.get_point_position(i)
+		if not punto.is_finite() or not c.get_point_in(i).is_finite() or not c.get_point_out(i).is_finite():
+			return {error="Coordenadas inválidas"}
+		if i and punto.distance_squared_to(c.get_point_position(i-1))<.000001:
+			return {error="Puntos consecutivos coincidentes"}
 	var puntos := c.get_baked_points()
+	if puntos.size()<2 or not is_finite(c.get_baked_length()) or c.get_baked_length()<.05:
+		return {error="Longitud insuficiente"}
+	for i in range(1,puntos.size()):
+		if puntos[i].is_equal_approx(puntos[i-1]):
+			return {error="Intervalo sin longitud"}
 	var caja := Rect2(puntos[0],Vector2.ZERO)
 	for p in puntos:
 		caja = caja.expand(p)
@@ -110,6 +125,14 @@ func altura(p: Vector2) -> float:
 func trazar(a: Vector2,b: Vector2,tipo := "Calle",control := Vector2.INF,recuperando := false,perfil := "doble",inversa := false) -> Dictionary:
 	if not PERFILES.has(tipo) or not a.is_finite() or not b.is_finite() or (control!=Vector2.INF and not control.is_finite()):
 		return {error="Geometría inválida"}
+	var largo := a.distance_to(b)
+	if largo<.05:
+		return {error="Los extremos coinciden"}
+	for p: Vector2 in [a,b,control] if control.is_finite() else [a,b]:
+		if p.abs().x>512. or p.abs().y>512.:
+			return {error="Fuera del mapa"}
+	if control.is_finite() and (control.distance_to(a)<.05 or control.distance_to(b)<.05 or absf((a-control).angle_to(b-control))<sqrt(.7)):
+		return {error="Separa el control de los extremos de la curva"}
 	var c := Curve2D.new()
 	c.bake_interval = .5
 	c.add_point(a)
@@ -121,16 +144,11 @@ func trazar(a: Vector2,b: Vector2,tipo := "Calle",control := Vector2.INF,recuper
 	if v.error:
 		return v
 	v.control = control
-	var largo := a.distance_to(b)
 	for extremo: Vector2 in [a,b]:
 		if cerca(extremo).d<=.35:
 			v.conexiones += 1
-	if largo<.05:
-		v.error = "Los extremos coinciden"
-	elif largo<6. or (largo<9. and ((not recuperando and v.conexiones!=2) or control.is_finite())):
+	if largo<6. or (largo<9. and ((not recuperando and v.conexiones!=2) or control.is_finite())):
 		v.error = "Entre 6 y 9 m une dos ejes con una recta" if largo>=6. else "Sin espacio para el giro (mínimo 6 m)"
-	elif control.is_finite() and (a-control).angle_to(b-control) ** 2 < .7:
-		v.error = "Separa el control de los extremos de la curva"
 	if v.error:
 		return v
 	v.media = absf(altura(b)-altura(a))/v.largo
@@ -380,10 +398,27 @@ func confirmar(o: Dictionary) -> bool:
 			return false
 		_registrar(o,true,vias[o.id])
 		return true
+	if o.clase=="via" and validar_union.is_valid():
+		o.error = validar_union.call(o)
+		if o.error:
+			return false
 	if o.id!=siguiente:
 		return false
 	siguiente += 1
 	_registrar(o,true)
+	return true
+
+signal tala_modificada(puntos: Array)
+var talados := {}
+
+func talar(puntos: Array) -> bool:
+	var nuevos := {}
+	for p: Vector2 in puntos:
+		if p.is_finite() and absf(p.x)<=256 and absf(p.y)<=256 and not talados.has(p):
+			nuevos[p] = true
+	if nuevos.is_empty():
+		return false
+	_registrar({id=-1,clase="tala",puntos=nuevos.keys()},true)
 	return true
 
 func demoler(id: int) -> void:
@@ -417,6 +452,7 @@ func _reemplazar(v: Dictionary) -> void:
 			acceso_modificado.emit(o)
 
 func revertir(rehacer := false) -> void:
+	rechazo = ""
 	var origen := futuros if rehacer else historial
 	var destino := historial if rehacer else futuros
 	if not origen.is_empty():
@@ -427,6 +463,10 @@ func revertir(rehacer := false) -> void:
 		var objeto: Dictionary = paso[2] if conversion and not rehacer else paso[0]
 		if conversion and not _validar_red(objeto).is_empty():
 			return
+		if not conversion and objeto.clase=="via" and bool(paso[1])==rehacer and validar_union.is_valid():
+			rechazo = validar_union.call(objeto)
+			if rechazo:
+				return
 		origen.pop_back()
 		destino.append(paso)
 		if conversion:
@@ -436,6 +476,14 @@ func revertir(rehacer := false) -> void:
 
 func _aplicar(o: Dictionary,alta: bool) -> void:
 	revision += 1
+	if o.clase=="tala":
+		for p: Vector2 in o.puntos:
+			if alta:
+				talados[p] = true
+			else:
+				talados.erase(p)
+		tala_modificada.emit(o.puntos)
+		return
 	if alta:
 		objetos[o.id] = o
 	else:

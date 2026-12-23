@@ -1,5 +1,11 @@
 # Registro de decisiones
 
+## Sprint 02B.2
+
+- La simulación sigue a 30 Hz. El reloj avanza un minuto virtual por segundo simulado para recorrer un día en una sesión de 24 minutos a ×1. El límite de seis pasos por cuadro reduce el ritmo solicitado y se indica en pantalla. El autoguardado y las fechas usan tiempo real.
+- Los mundos de generador 1 conservan la carretera histórica incluso después de guardarse en esquema 3. El generador 2 modifica el circuito mediante una secuencia determinista de la semilla. La tala registra puntos estables del bosque base y se combina con la exclusión temporal de las obras.
+- Los pasos acelerados usan la misma lógica de tráfico. La presentación conserva sólo las dos últimas poses para interpolar y reutiliza los proyectores de los vehículos que pueden iluminar la vista. La lista se calcula en el espacio de la cámara para que siga al zoom incluso con el reloj en pausa.
+
 ## Sprint 02B.1
 
 - La ocupación física tiene precedencia sobre una petición. Se reconstruyen las reservas desde la trayectoria y la huella al cargar. Una fila debe poder salir antes de cerrar una aproximación.

@@ -1,4 +1,5 @@
 extends PanelContainer
+const Estilo = preload("res://ui/estilo_comarca.gd")
 const Almacen = preload("res://core/persistence/partidas.gd")
 const Catalogo = preload("res://ui/catalogo_partidas.gd")
 const Comarca = preload("res://world/generation/comarca.gd")
@@ -50,9 +51,10 @@ func _process(_dt: float) -> void:
 func montar(j: Node) -> void:
 	juego = j
 	set_process(false)
-	add_theme_stylebox_override("panel",j.Lab.estilo())
+	theme = Estilo.tema()
+	add_theme_stylebox_override("panel",Estilo.panel(18,15))
 	add_child(lista)
-	lista.custom_minimum_size.x = 340
+	lista.custom_minimum_size.x = 370
 	lista.add_theme_constant_override("separation",6)
 	set_anchors_preset(Control.PRESET_CENTER)
 	grow_horizontal = Control.GROW_DIRECTION_BOTH
@@ -60,17 +62,18 @@ func montar(j: Node) -> void:
 	resized.connect(centrar)
 	get_viewport().size_changed.connect(centrar)
 	get_tree().auto_accept_quit = false
-	fondo.color = Color(0,0,0,.26)
+	fondo.color = Color("09191177")
 	j.interfaz.add_child(fondo)
 	fondo.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	fondo.hide()
 	j.interfaz.move_child(self,-1)
 	j.interfaz.add_child(aviso)
 	aviso.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	aviso.add_theme_stylebox_override("normal",j.Lab.estilo())
+	aviso.add_theme_stylebox_override("normal",Estilo.panel(14,8))
+	aviso.add_theme_font_size_override("font_size",14)
 	aviso.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	aviso.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	aviso.position.y = 15
+	aviso.position.y = 70
 	aviso.hide()
 	hide()
 	var cfg := ConfigFile.new()
@@ -184,12 +187,30 @@ func _aplicar(mundo: Dictionary) -> void:
 	procesando = false
 	notificar("Partida recuperada · "+nombre)
 
-func boton(texto: String,accion: Callable) -> Button:
+func boton(texto: String,accion: Callable,icono := "",tecla := "") -> Button:
 	var b := Button.new()
 	b.text = texto
 	b.pressed.connect(accion)
-	b.focus_mode = Control.FOCUS_NONE
-	b.custom_minimum_size.y = 34
+	b.focus_mode = Control.FOCUS_ALL
+	b.custom_minimum_size.y = 38
+	if icono:
+		b.icon = Estilo.icono(icono)
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	if tecla:
+		var pista := Label.new()
+		pista.text = tecla
+		pista.add_theme_font_size_override("font_size",13)
+		pista.add_theme_color_override("font_color",Estilo.PINO if icono=="seguir" else Estilo.NIEBLA)
+		pista.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		pista.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		pista.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(pista)
+		pista.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		pista.offset_right = -14
+	if icono=="seguir" or accion==crear_mundo or accion==_crear:
+		Estilo.principal(b)
+	elif icono=="salir" or texto.begins_with("Eliminar"):
+		b.add_theme_color_override("font_color",Color("edb198"))
 	lista.add_child(b)
 	return b
 
@@ -198,12 +219,62 @@ func _pagina(clave: String,titulo: String) -> void:
 	for n in lista.get_children():
 		lista.remove_child(n)
 		n.queue_free()
-	var encabezado := Label.new()
-	encabezado.text = titulo
-	encabezado.modulate = Color("bcd9af")
-	lista.add_child(encabezado)
+	if clave=="pausa":
+		var paisaje := Control.new()
+		paisaje.custom_minimum_size.y = 84
+		paisaje.draw.connect(_portada.bind(paisaje))
+		paisaje.resized.connect(paisaje.queue_redraw)
+		lista.add_child(paisaje)
+	else:
+		var encabezado := Label.new()
+		encabezado.text = titulo.replace("   /   ","    ·    ")
+		encabezado.add_theme_color_override("font_color",Estilo.SALVIA)
+		encabezado.tooltip_text = encabezado.text
+		encabezado.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		encabezado.mouse_filter = Control.MOUSE_FILTER_STOP
+		encabezado.custom_minimum_size.y = 31
+		lista.add_child(encabezado)
 	reset_size.call_deferred()
 	centrar.call_deferred()
+	_enfocar.call_deferred(clave)
+
+func _enfocar(clave: String) -> void:
+	if not visible or pagina!=clave:
+		return
+	for control in lista.get_children():
+		if control is LineEdit:
+			control.grab_focus()
+			return
+		if control is Catalogo:
+			control.vista.grab_focus()
+			return
+		if control is Button and not control.disabled:
+			if clave in ["eliminar","cambios"] and control.text!="Cancelar":
+				continue
+			control.grab_focus()
+			return
+
+func _portada(p: Control) -> void:
+	# Viñeta dibujada sólo cuando cambia el tamaño o se abre la pausa.
+	var w := p.size.x
+	var fuente := get_theme_default_font()
+	p.draw_string(fuente,Vector2(5,22),"UNSCRIPTED",HORIZONTAL_ALIGNMENT_LEFT,-1,21,Estilo.PAPEL)
+	p.draw_string(fuente,Vector2(5,46),"EN PAUSA",HORIZONTAL_ALIGNMENT_LEFT,-1,13,Estilo.SOL)
+	p.draw_circle(Vector2(w-58,21),14,Estilo.SOL)
+	for i in 3:
+		var linea := PackedVector2Array([Vector2(w-182,54)])
+		for x in range(-180,0,3):
+			var h := (15.-i*3.+sin(x*.047+i*2.)*8.+cos(x*.11+i)*3.)*minf(1.,(x+180)/95.)
+			linea.append(Vector2(w+x,54-maxf(1.,roundf(h))*2.))
+		linea.append(Vector2(w-3,54))
+		p.draw_colored_polygon(linea,[Color("638172"),Color("3e6154"),Color("284636")][i])
+	for x in [20,31,43,97,112,124,132]:
+		var h: int = 12+x%17
+		p.draw_colored_polygon(PackedVector2Array([Vector2(w-x-7,54),Vector2(w-x,54-h),Vector2(w-x+7,54)]),Estilo.PINO)
+	var comarca := nombre if nombre else "Comarca %d"%juego.semilla
+	var fecha: String = juego.reloj.texto()
+	p.draw_string(fuente,Vector2(5,75),comarca,HORIZONTAL_ALIGNMENT_LEFT,w-138,15,Estilo.NIEBLA)
+	p.draw_string(fuente,Vector2(w-128,75),fecha,HORIZONTAL_ALIGNMENT_RIGHT,124,14,Estilo.NIEBLA)
 
 func abrir() -> void:
 	if visible:
@@ -215,11 +286,13 @@ func abrir() -> void:
 	juego.lab.hide()
 	fondo.show()
 	show()
+	juego.mando_tiempo.actualizar()
 
 func reanudar() -> void:
 	hide()
 	pendiente = ""
 	juego.pausado = juego.anterior_pausa
+	juego.mando_tiempo.actualizar()
 
 func _notification(what: int) -> void:
 	if what==NOTIFICATION_VISIBILITY_CHANGED and not visible and juego:
@@ -229,14 +302,14 @@ func principal() -> void:
 	abrir()
 	pendiente = ""
 	_pagina("pausa","UNSCRIPTED    /    PAUSA")
-	boton("Reanudar",reanudar)
-	boton("Guardar partida   ·   Ctrl S",rapido)
-	boton("Guardar como…",como)
-	boton("Cargar partida…   ·   Ctrl O",selector)
-	boton("Continuar última partida",solicitar.bind("ultima"))
-	boton("Nuevo mundo",nuevo_mundo)
-	boton("Opciones",opciones)
-	boton("Salir",solicitar.bind("salir"))
+	boton("Reanudar",reanudar,"seguir","Esc")
+	boton("Guardar partida",rapido,"guardar","Ctrl + S")
+	boton("Guardar como…",como,"copia","Ctrl + Mayús + S")
+	boton("Cargar partida…",selector,"cargar","Ctrl + O")
+	boton("Continuar última partida",solicitar.bind("ultima"),"ultima")
+	boton("Nuevo mundo",nuevo_mundo,"nuevo")
+	boton("Opciones",opciones,"ajustes")
+	boton("Salir",solicitar.bind("salir"),"salir")
 
 func rapido() -> void:
 	if guardar() and visible:
@@ -329,18 +402,20 @@ func nuevo_mundo() -> void:
 	_pagina("nuevo","NUEVO MUNDO   /   Semilla actual %d"%juego.semilla)
 	entrada = LineEdit.new()
 	entrada.max_length = 64
+	entrada.accessibility_name = "Nombre del nuevo mundo"
 	entrada.placeholder_text = "Nombre del nuevo mundo"
 	lista.add_child(entrada)
 	entrada.grab_focus()
 	semilla = LineEdit.new()
 	semilla.max_length = 8
+	semilla.accessibility_name = "Semilla del terreno"
 	semilla.placeholder_text = "Semilla entre 1 y 99999999"
 	semilla.text = str(juego.semilla)
 	lista.add_child(semilla)
 	boton("Semilla aleatoria",aleatoria)
-	boton("Previsualizar relieve, bosque y carretera",_previsualizar)
+	boton("Previsualizar relieve, bosque y carretera · v2",_previsualizar)
 	previa = TextureRect.new()
-	previa.custom_minimum_size = Vector2(192,192)
+	previa.custom_minimum_size = Vector2(168,168)
 	previa.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	previa.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	lista.add_child(previa)
@@ -364,7 +439,7 @@ func _previsualizar() -> void:
 	if not _semilla_valida():
 		return
 	# Muestrear la generación real sin aplicar cambios a la comarca en curso.
-	var mapa := Comarca.new(semilla.text.to_int())
+	var mapa := Comarca.new(semilla.text.to_int(),Comarca.ACTUAL)
 	var imagen := Image.create(128,128,false,Image.FORMAT_RGB8)
 	for y in 128:
 		var z := y*4-254
@@ -440,6 +515,7 @@ func _continuar(salvar: bool) -> void:
 			get_tree().quit()
 		"nuevo":
 			juego.semilla = nueva_semilla
+			juego.generador = Comarca.ACTUAL
 			juego.camara.restaurar()
 			juego.generar()
 			nueva_identidad()

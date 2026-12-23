@@ -1,5 +1,11 @@
 # Continuidad
 
+## Sprint 02B.2
+
+Se integraron la protección de curvas y de maniobras ocupadas, la migración al dividir una calle, la prioridad con esperas simultáneas y el diagnóstico exportable de F7. El reloj solar, la tala, los faros y el generador rural versionado se usan desde la escena principal. Se conserva la geometría histórica al abrir una partida anterior.
+
+Se reprodujeron una dependencia entre una entrada rural y una salida interior, y un empate sensible al orden de actualización. El segundo sólo apareció tras más de dos horas simuladas mientras otros vehículos seguían moviéndose. Revisar la espera individual además del caudal global. Las pruebas de resistencia y el barrido de huellas se describen en [TESTING](TESTING.md). Queda la ronda manual del jugador en sus condiciones habituales.
+
 ## Sprint 02B.1 · Circulación y ampliación vial
 
 Base `baf63c7`. Ejecutar `.\tools\Sprint-02B1.ps1 Barrio` para explorar el circuito dirigido y `.\tools\Sprint-02B1.ps1 Validar` para la regresión. Se mantuvieron la escena rural de inicio y los modelos propios. Las partidas 02B se leen con sus anchos originales. El menú permite explorar versiones y crear mundos independientes.

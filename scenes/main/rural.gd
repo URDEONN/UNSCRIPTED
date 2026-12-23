@@ -26,6 +26,13 @@ var estelas := preload("res://vfx/estelas.gd").new()
 var intervalo := 0.0
 var saturacion := 1.0
 var contraste := 1.0
+const Reloj = preload("res://core/reloj.gd")
+var reloj := Reloj.new()
+var mando_tiempo := preload("res://ui/tiempo.gd").new()
+var modo_faros := 2
+var ensayo_faros := -1
+var ensayo_luz := false
+var ultima_luz := -1.
 var faros := true
 var paso_fijo := false
 var anterior_pausa := false
@@ -36,7 +43,8 @@ var kmh := 64.0
 const RES := [Vector2i(480,270),Vector2i(640,360),Vector2i(960,540),Vector2i(1920,1080),Vector2i(720,720)]
 const HORAS := [
 	[-36,-45,1.05,0.52,"ffdda8"],[-56,-34,0.89,0.49,"fff1df"],
-	[-27,65,1.22,0.43,"ffcb8e"],[-55,-28,0.42,0.82,"e3e6e7"]
+	[-27,65,1.22,0.43,"ffcb8e"],[-55,-28,0.42,0.82,"e3e6e7"],
+	[-7,-80,.115,.31,"a0bdea"]
 ]
 const SEMILLA := 37127
 const AVISO_SEMILLA := "Este mundo contiene construcciones. Utiliza Nuevo mundo para generar otro terreno sin sobrescribir tu partida."
@@ -51,13 +59,17 @@ var bosque := preload("res://world/vegetation/bosque.gd").new()
 var mapa: Comarca
 var preset := 2
 var anterior := 2
+const NOCHE := 4
 var hora := 1
+# Preset histórico de la partida, separado de la comparación F6/F8.
+var hora_guardada := 1
 var calidad := 1
 var sombras := true
 var pausado := false
 var tiempo := 0.0
 var controlado := false
 var semilla := SEMILLA
+var generador := Comarca.HISTORICO
 var densidad := Vector3.ONE
 var viento := 0.52
 var direccion := Vector2(.93,.36)
@@ -105,7 +117,10 @@ func _ready() -> void:
 	generar()
 	_herramientas()
 	editor.montar(self)
+	mando_tiempo.montar(self)
 	menu.montar(self)
+	if abrir_lab:
+		alternar_lab()
 	if barrio or urbano:
 		if expansion:
 			Barrio.expandir(editor.ciudad)
@@ -136,8 +151,17 @@ func _ready() -> void:
 
 func restaurar(preparado: Dictionary) -> void:
 	var s: Dictionary = preparado.datos
+	reloj = Reloj.new()
+	modo_faros = 2
+	ensayo_luz = false
+	ensayo_faros = -1
+	if s.formato>=3:
+		reloj.segundos = s.solar.segundos
+		reloj.factor = s.solar.factor
+		modo_faros = s.solar.faros
 	for campo: String in menu.almacen.mundo.AMBIENTE:
 		set(campo,s.mundo[campo])
+	hora_guardada = hora
 	generar(preparado)
 	camara.velocidad = Vector2.ZERO
 	camara.arrastrando = false
@@ -147,6 +171,7 @@ func restaurar(preparado: Dictionary) -> void:
 	iluminar()
 	anterior_pausa = s.pausa
 	pausado = s.pausa
+	mando_tiempo.actualizar()
 	bosque.soplar(tiempo,viento,direccion,rapidez)
 	estelas.hide()
 	estadisticas()
@@ -155,7 +180,12 @@ func generar(preparado := {}) -> void:
 	if terreno.is_inside_tree():
 		terreno.free()
 		terreno = Terreno.new()
-	mapa = Comarca.new(semilla) if preparado.is_empty() else preparado.ciudad.mapa
+	mapa = Comarca.new(semilla,generador) if preparado.is_empty() else preparado.ciudad.mapa
+	generador = mapa.generador
+	if preparado.is_empty() and generador==Comarca.ACTUAL:
+		var p := mapa.eje(0.)
+		camara.foco = mapa.lugar(p.x,p.z)
+		camara.actualizar()
 	bosque.exclusion.clear()
 	if editor.is_inside_tree():
 		editor.reiniciar(preparado.get("ciudad"))
@@ -165,7 +195,13 @@ func generar(preparado := {}) -> void:
 		mundo.add_child(bosque)
 	plantar()
 	if preparado.is_empty():
+		hora_guardada = 1
+		reloj = Reloj.new()
+		modo_faros = 2
+		ensayo_luz = false
+		ensayo_faros = -1
 		reiniciar()
+		iluminar()
 	else:
 		trafico = preparado.trafico
 		editor.reconstruir()
@@ -203,6 +239,8 @@ func plantar() -> void:
 
 func iluminar() -> void:
 	var h: Array = HORAS[hora]
+	ambiente.ambient_light_color = Color("cbd2dd")
+	ambiente.background_color = Color("949786")
 	sol.rotation_degrees = Vector3(h[0],h[1],0)
 	sol.light_energy = h[2]
 	sol.light_color = Color(h[4])
@@ -212,6 +250,41 @@ func iluminar() -> void:
 	ambiente.ambient_light_energy = h[3]
 	ambiente.ssao_enabled = calidad == 2 and RenderingServer.get_current_rendering_method()=="forward_plus"
 
+	if not ensayo_luz:
+		_solar()
+	elif hora==NOCHE:
+		ambiente.ambient_light_color = Color("869fca")
+		ambiente.background_color = Color("192338")
+		sol.shadow_opacity = .42
+	actualizar_faros()
+
+func ciclo() -> void:
+	ensayo_luz = false
+	ensayo_faros = -1
+	iluminar()
+	mando_tiempo.actualizar()
+
+func _solar() -> void:
+	ultima_luz = reloj.segundos
+	var altura := reloj.altura_solar()
+	var dia := smoothstep(-.22,.27,altura)
+	var luz := smoothstep(-.12,.48,altura)
+	var calidez := smoothstep(.03,.85,altura)
+	sol.rotation_degrees = Vector3(-7.-49.*maxf(altura,0.),-34.+92.*sin((reloj.hora()-12.)*PI/12.),0.)
+	sol.light_color = Color("a0bdea").lerp((Color("ffae75") if reloj.hora()<12. else Color("ff854d")).lerp(Color("fff1df"),calidez),dia)
+	sol.light_energy = lerpf(.115,.89,luz)
+	sol.shadow_opacity = lerpf(.42,.92,dia)
+	ambiente.ambient_light_energy = lerpf(.31,.49,dia)
+	ambiente.ambient_light_color = Color("869fca").lerp(Color("cbd2dd"),dia)
+	ambiente.background_color = Color("192338").lerp(Color("949786"),dia)
+
+func actualizar_faros() -> void:
+	var modo := ensayo_faros if ensayo_faros>=0 else modo_faros
+	var oscuro := hora==NOCHE if ensayo_luz else reloj.altura_solar()<.16
+	faros = modo==1 or (modo==2 and oscuro)
+	flota.material.set_shader_parameter("faros",faros)
+	if trafico:
+		flota.proyectar(trafico,camara,faros)
 
 func encuadrar() -> void:
 	mundo.size = RES[preset]
@@ -225,11 +298,11 @@ func _process(dt: float) -> void:
 	if controlado:
 		return
 	menu.reloj(dt)
-	if not pausado:
-		simular(1./60. if paso_fijo else dt)
+	avanzar_cuadro(dt)
 	intervalo += dt
 	if intervalo>.25:
 		intervalo = 0.
+		mando_tiempo.actualizar()
 		if panel.is_visible_in_tree():
 			estadisticas()
 		if interfaz.visible and guias.modo:
@@ -243,14 +316,32 @@ func _process(dt: float) -> void:
 	if camara.seguimiento>=0:
 		camara.foco = flota.coches[camara.seguimiento].position
 	camara.mover(dt)
+	if pausado and faros:
+		flota.proyectar(trafico,camara,true)
 
+
+func avanzar_cuadro(dt: float) -> void:
+	if not pausado:
+		# Tráfico y construcción conservan sus acumuladores de 30 Hz.
+		simular(1./60. if paso_fijo else reloj.intervalo(dt,Transito.PASO))
 
 func simular(dt: float) -> void:
 	tiempo += dt
+	reloj.segundos += dt
+	if not ensayo_luz and absf(reloj.segundos-ultima_luz)>=.10:
+		_solar()
+		actualizar_faros()
 	if editor.ciudad:
 		editor.ciudad.avanzar(dt)
-	trafico.avanzar(dt)
+	if trafico.resto+dt+1e-10>=2.*Transito.PASO:
+		trafico.avanzar(dt-Transito.PASO)
+		flota.registrar_penultima(trafico)
+		trafico.avanzar(Transito.PASO)
+	else:
+		trafico.avanzar(dt)
 	flota.actualizar(trafico)
+	if faros:
+		flota.proyectar(trafico,camara,true)
 	estelas.visible = calidad>0
 	if estelas.visible:
 		estelas.actualizar(trafico,flota.coches,camara.foco,tiempo,direccion*viento)
@@ -262,6 +353,11 @@ func _notification(what: int) -> void:
 		menu.solicitar("salir")
 
 func _unhandled_input(e: InputEvent) -> void:
+	if e is InputEventKey and e.pressed and not e.echo and e.ctrl_pressed and e.keycode==KEY_F7 and not menu.visible and trafico.desvio:
+		var archivo := trafico.desvio.exportar()
+		menu.notificar("Diagnóstico guardado en "+archivo if archivo else "No se pudo guardar el diagnóstico")
+		get_viewport().set_input_as_handled()
+		return
 	if menu.atajo(e):
 		get_viewport().set_input_as_handled()
 		return
@@ -311,10 +407,11 @@ func _unhandled_input(e: InputEvent) -> void:
 		else:
 			alternar_menu()
 	elif e.is_action_pressed("regenerar"):
-		if editor.ciudad.siguiente!=1:
+		if (editor.ciudad.siguiente!=1 or not editor.ciudad.talados.is_empty()):
 			_proteger_semilla()
 			return
 		semilla = semilla%99999999+1
+		generador = Comarca.ACTUAL
 		menu.nueva_identidad()
 		menu.cambios = true
 		generar()
@@ -325,15 +422,16 @@ func _unhandled_input(e: InputEvent) -> void:
 		preset = anterior if preset == nuevo else nuevo
 		encuadrar()
 	elif e.is_action_pressed("hora"):
-		hora = (hora+1)%4
-		menu.cambios = true
+		hora = (hora+1)%HORAS.size()
+		ensayo_luz = true
 		iluminar()
 
 
 func configurar_medicion(o: Dictionary) -> bool:
 	var previa := calidad
+	ensayo_luz = true
 	preset = int(o.get("preset",preset))
-	hora = int(o.get("hora",hora))
+	hora = clampi(int(o.get("hora",hora)),0,HORAS.size()-1)
 	calidad = int(o.get("calidad",calidad))
 	cantidad = int(o.get("cantidad",cantidad))
 	if o.has("estres"):
@@ -368,7 +466,8 @@ func metricas() -> Dictionary:
 
 func _herramientas() -> void:
 	interfaz.add_child(leyenda)
-	leyenda.add_theme_stylebox_override("normal",Lab.estilo())
+	leyenda.add_theme_stylebox_override("normal",preload("res://ui/estilo_comarca.gd").panel(12,9))
+	leyenda.add_theme_constant_override("line_spacing",1)
 	leyenda.add_theme_font_size_override("font_size",15)
 	leyenda.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	leyenda.hide()
@@ -384,8 +483,6 @@ func _herramientas() -> void:
 	lab.hide()
 	interfaz.add_child(menu)
 	menu.hide()
-	if abrir_lab:
-		alternar_lab()
 
 
 func alternar_menu() -> void:
@@ -403,6 +500,9 @@ func alternar_lab() -> void:
 	if lab.visible:
 		panel.hide()
 		lab.sincronizar(ajustes())
+	else:
+		ciclo()
+	mando_tiempo.actualizar()
 
 
 func visibilidad(activa: bool) -> void:
@@ -457,7 +557,13 @@ func explicar() -> void:
 	if not i:
 		return
 	var texto: String = Lab.LEYENDAS[i]
+	var compacto := get_viewport().get_visible_rect().size.y<700.
+	var tam := 13 if compacto and i==4 else 15
+	if leyenda.get_theme_font_size("font_size")!=tam:
+		leyenda.add_theme_font_size_override("font_size",tam)
 	if i==4 and trafico.desvio:
+		if compacto and camara.seguimiento>=0:
+			texto = "Red vial   /   Tab para seguir"
 		texto += preload("res://ui/informe_trafico.gd").resumen(trafico,camara.seguimiento)
 	elif i in [2,8,9] and editor.is_inside_tree():
 		var p := editor.punto(get_viewport().get_mouse_position())
@@ -478,7 +584,7 @@ func explicar() -> void:
 func ajustes() -> Dictionary:
 	return {"foco":camara.foco,"preset":preset,"hora":hora,"calidad":calidad,"capa":guias.modo,"semilla":semilla,
 		"zoom":camara.objetivo,"giro":wrapf(camara.giro,-180,180),"angulo":camara.angulo,
-		"sombras":int(sombras),"faros":int(faros),"contraste":contraste,"saturacion":saturacion,
+		"sombras":int(sombras),"faros":modo_faros,"contraste":contraste,"saturacion":saturacion,
 		"arboles":densidad.x,"pasto":densidad.y,"flores":densidad.z,"viento":viento,"cantidad":cantidad,"kmh":kmh}
 
 
@@ -490,7 +596,7 @@ func _proteger_semilla() -> void:
 
 
 func aplicar(v: Dictionary) -> void:
-	if semilla!=int(v.semilla) and editor.ciudad.siguiente!=1:
+	if semilla!=int(v.semilla) and (editor.ciudad.siguiente!=1 or not editor.ciudad.talados.is_empty()):
 		_proteger_semilla()
 		return
 	var cantidad_previa := cantidad
@@ -505,6 +611,7 @@ func aplicar(v: Dictionary) -> void:
 	kmh = v.kmh
 	if semilla!=int(v.semilla):
 		semilla = int(v.semilla)
+		generador = Comarca.HISTORICO if semilla==SEMILLA else Comarca.ACTUAL
 		menu.nueva_identidad()
 		menu.cambios = true
 		generar()
@@ -519,8 +626,7 @@ func aplicar(v: Dictionary) -> void:
 		if repoblar:
 			plantar()
 	sombras = bool(v.sombras)
-	faros = bool(v.faros)
-	flota.material.set_shader_parameter("faros",faros)
+	ensayo_faros = int(v.faros)
 	viento = v.viento
 	saturacion = v.saturacion
 	contraste = v.contraste
@@ -535,7 +641,7 @@ func aplicar(v: Dictionary) -> void:
 func predeterminado() -> void:
 	camara.restaurar()
 	anterior = 2
-	aplicar({"preset":2,"hora":1,"calidad":1,"capa":0,"semilla":semilla if editor.ciudad.siguiente!=1 else SEMILLA,"zoom":54,"giro":0,"angulo":50,
+	aplicar({"preset":2,"hora":1,"calidad":1,"capa":0,"semilla":semilla if (editor.ciudad.siguiente!=1 or not editor.ciudad.talados.is_empty()) else SEMILLA,"zoom":54,"giro":0,"angulo":50,
 		"sombras":1,"faros":1,"contraste":1.,"saturacion":1.,"arboles":1.,"pasto":1.,"flores":1.,
 		"viento":.52,"cantidad":28,"kmh":64.})
 	lab.sincronizar(ajustes())

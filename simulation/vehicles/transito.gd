@@ -94,10 +94,10 @@ func direccion(v: Vehiculo, s: float) -> Vector3:
 	return (mapa.carril(s+b,v.sentido)-mapa.carril(s-b,v.sentido)).normalized()
 
 
-func pose(v: Vehiculo) -> Transform3D:
+func pose(v: Vehiculo,anticipar := true) -> Transform3D:
 	if desvio and desvio.urbanos.has(v.id):
 		return desvio.urbanos[v.id].pose(mapa)
-	var s := v.s+v.sentido*v.avance*resto/PASO
+	var s := v.s+v.sentido*v.avance*resto/PASO if anticipar else v.s
 	return Transform3D(Basis.looking_at(direccion(v,s),Vector3.UP),mapa.carril(s,v.sentido))
 
 

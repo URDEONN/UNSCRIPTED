@@ -22,6 +22,8 @@ func montar(padre: PanelContainer,contenido: Array,id_mundo: String) -> void:
 	filas = Almacen.agrupar(todas,grupo)
 	var columnas := HBoxContainer.new()
 	add_child(columnas)
+	columnas.add_theme_constant_override("separation",12)
+	vista.accessibility_name = "Versiones guardadas" if grupo else "Mundos guardados"
 	vista.custom_minimum_size = Vector2(620,300)
 	vista.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	vista.add_theme_constant_override("v_separation",9)
@@ -48,6 +50,8 @@ func montar(padre: PanelContainer,contenido: Array,id_mundo: String) -> void:
 		versiones = _boton(acciones,"Ver versiones",_versiones)
 		eliminar = _boton(acciones,"Eliminar mundo…",_confirmar)
 		_boton(acciones,"Volver",menu.principal)
+	preload("res://ui/estilo_comarca.gd").principal(cargar)
+	eliminar.add_theme_color_override("font_color",Color("efb898"))
 	var nombres := {}
 	for f: Dictionary in filas:
 		if f.valido:
@@ -90,7 +94,7 @@ func _boton(fila_botones: HBoxContainer,texto: String,accion: Callable) -> Butto
 	b.text = texto
 	b.custom_minimum_size.y = 36
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	b.focus_mode = Control.FOCUS_NONE
+	b.focus_mode = Control.FOCUS_ALL
 	b.pressed.connect(accion)
 	fila_botones.add_child(b)
 	return b
