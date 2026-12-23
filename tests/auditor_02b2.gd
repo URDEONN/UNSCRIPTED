@@ -21,6 +21,8 @@ var cuadros := 0
 var max_quietos := 0
 var previo := 0.
 var infracciones := 0
+var ciclo_s := 0
+var ciclo_max := 0
 var cuentas := {}
 var segundos := 0
 
@@ -111,6 +113,8 @@ func comprobar() -> void:
 
 func muestra(i: int) -> void:
 	var d = t.desvio
+	ciclo_s = 0 if d.ciclos.is_empty() else ciclo_s+1
+	ciclo_max = maxi(ciclo_max,ciclo_s)
 	var quietos := 0
 	var total := 0.
 	var velocidad := 0.
@@ -192,5 +196,5 @@ func probar(duracion: int) -> bool:
 	var mediana := esperas[esperas.size()/2] if esperas.size() else 0.
 	var p95 := esperas[int(esperas.size()*.95)] if esperas.size() else 0.
 	var s := (cuadros-1)/30.
-	print("FINAL s ",s," flota ",inicial.size()," progreso ",progreso," sin_ruta ",sin_ruta," retornos ",d.completos-antes," por_min ",(d.completos-antes)*60./s," media ",media," mediana ",mediana," p95 ",p95," max ",maximo," cola_max ",max_quietos," cola_media ",parados/s," %parado ",parados*100./s/inicial.size()," permisos_s ",ocupado," duracion ",reserva," ciclos ",d.bloqueos," recuperaciones ",d.recuperaciones," sin_avance ",max_cola," contactos ",contactos," roces ",roces," saltos ",saltos," sentido ",infracciones," real_ms ",Time.get_ticks_msec()-inicio)
-	return ok and contactos==0 and saltos==0 and max_cola<15 and (duracion<120 or (progreso==inicial.size() and d.completos>antes))
+	print("FINAL s ",s," flota ",inicial.size()," progreso ",progreso," sin_ruta ",sin_ruta," retornos ",d.completos-antes," por_min ",(d.completos-antes)*60./s," media ",media," mediana ",mediana," p95 ",p95," max ",maximo," cola_max ",max_quietos," cola_media ",parados/s," %parado ",parados*100./s/inicial.size()," permisos_s ",ocupado," duracion ",reserva," ciclo_max_s ",ciclo_max," ciclos ",d.bloqueos," recuperaciones ",d.recuperaciones," sin_avance ",max_cola," contactos ",contactos," roces ",roces," saltos ",saltos," sentido ",infracciones," real_ms ",Time.get_ticks_msec()-inicio)
+	return ok and contactos==0 and saltos==0 and max_cola<15 and ciclo_max<15 and maximo<120. and (duracion<120 or (progreso==inicial.size() and d.completos>antes))

@@ -9,6 +9,7 @@ var regreso := 0.
 var tramos: Array[Dictionary] = []
 var indice := 0
 var espera := 0.
+var espera_inicial := 0.
 var cedentes := {}
 var reservado := false
 var revision: int

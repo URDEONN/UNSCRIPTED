@@ -501,8 +501,10 @@ func _paso_libre(v: Viaje,k: int) -> bool:
 		if otro.indice==j or otro.retenido:
 			flota[v.coche].bloqueador = otro.coche
 			return false
-		if t.desde-otro.distancia<5:
-			var ventaja: float = otro.espera-v.espera+float(t.g.prioridad-giro.prioridad)*1.5
+		if t.desde-otro.distancia<5 and not suspendidos.has(otro.coche):
+			# Ambos candidatos deben leer la misma foto. Si el primero ya
+			# sumó dt a su espera, los dos pueden creerse segundos en un empate.
+			var ventaja: float = otro.espera_inicial-v.espera_inicial+float(t.g.prioridad-giro.prioridad)*1.5
 			if ventaja>.01 or (absf(ventaja)<=.01 and otro.coche<v.coche):
 				flota[v.coche].bloqueador = otro.coche
 				return false
@@ -585,6 +587,8 @@ func paso(unidades: Array,dt: float) -> bool:
 	for n: Vector2i in ciudad.red.accesos:
 		if _ingresar(n,ciudad.red.accesos[n]):
 			cambio = true
+	for solicitante: Viaje in urbanos.values():
+		solicitante.espera_inicial = solicitante.espera
 	for v: Viaje in urbanos.values():
 		var u = flota[v.coche]
 		if v.detenido:
