@@ -37,6 +37,8 @@ static func resumen(t: RefCounted,seleccion: int) -> String:
 	s += "\nMáx. %.1f s · %d permisos · %d inválidos"%[demora,permisos,invalidas]
 	s += "\n%d cruces bloqueados · %d coches en ciclo"%[cruces.size(),d.ciclos.size()]
 	s += "\n%d ciclos detectados · %d recuperaciones"%[d.bloqueos,d.recuperaciones]
+	s += "\nRed v%d · %d esperas sin causa"%[red.revision,d.sin_causa.size()]
+	s += "\nCtrl + F7 · exportar diagnóstico local"
 	if seleccion<0 or seleccion>=t.flota.size():
 		return s
 	var u = t.flota[seleccion]
@@ -49,14 +51,23 @@ static func resumen(t: RefCounted,seleccion: int) -> String:
 	s += "\n\n#%d %s · %.1f / %.1f km/h"%[u.id,MODELOS[u.tipo],u.velocidad*3.6,objetivo*3.6]
 	s += "\n%s · %.1f s · %d recálculos"%[u.motivo if u.motivo else u.estado,espera,u.replanes]
 	s += "\nÚltimo avance hace %.1f s"%[t.reloj-u.ultimo_progreso]
+	if d.ultimos.has(u.id):
+		var evento: Dictionary = d.ultimos[u.id]
+		s += "\n%s · %s"%[evento.motivo,evento.resultado]
 	if u.bloqueador>=0:
+		s += "\nCadena "+ " → ".join(d.cadena_de(u.id))
 		s += "\nEspera a #%d · %.1f m disponibles"%[u.bloqueador,u.separacion]
 	s += "\nSeparación deseada %.1f m"%u.objetivo_libre
 	if d.urbanos.has(u.id):
 		var v = d.urbanos[u.id]
 		var tramo: Dictionary = v.tramos[v.indice]
 		s += "\n%s → %s"%[tramo.id,v.destino]
-		if not v.detenido:
+		if v.detenido:
+			s += "\nAislado · reintento cada 5 s"
+		else:
+			s += "\nRuta %s · permiso %.1f s"%["vigente" if v.vigente(red) else "inválida",(d.pasos-d.desde_permiso.get(u.id,d.pasos))/30.]
+			if v.fin_zona>=0:
+				s += "\nZona compartida %s"%v.zona
 			var giro: Dictionary = v.tramos[v.siguiente_giro()].g
 			var estado := "en curso" if not tramo.g.is_empty() else ("concedido" if v.retenido else "sin permiso")
 			s += "\nCruce %s · %s"%[giro.nodo,estado]

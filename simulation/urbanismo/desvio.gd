@@ -12,6 +12,10 @@ var reservas := {}
 const RESGUARDO := .22
 const LINEA := 15.
 var ciclos := {}
+var eventos: Array[Dictionary] = []
+var ultimos := {}
+var sin_causa := {}
+var desde_permiso := {}
 var bloqueos := 0
 var recuperaciones := 0
 var arbitraje_us := 0
@@ -228,6 +232,7 @@ func _recalcular(v: Viaje) -> void:
 				break
 	recalculos += 1
 	unidad.replanes += 1
+	_registrar(v.coche,"revalidación de ruta","proyectar en sentido compatible","ruta válida" if elegido else "sin salida")
 	if elegido:
 		elegido.retenido = not elegido.tramos[elegido.indice].g.is_empty()
 		elegido.reservado = elegido.indice==elegido.tramos.size()-1
@@ -572,6 +577,7 @@ func paso(unidades: Array,dt: float) -> bool:
 	for v: Viaje in urbanos.values():
 		var u = flota[v.coche]
 		if v.detenido:
+			desde_permiso.erase(v.coche)
 			if (pasos+v.coche*13)%150==0:
 				_recalcular(v)
 			u.motivo = "sin salida compatible"
@@ -579,6 +585,11 @@ func paso(unidades: Array,dt: float) -> bool:
 			u.frenando = true
 			continue
 		var espacio := _limite(v,dt)
+		if v.retenido or not v.tramos[v.indice].g.is_empty() or v.fin_zona>=0:
+			if not desde_permiso.has(v.coche):
+				desde_permiso[v.coche] = pasos
+		else:
+			desde_permiso.erase(v.coche)
 		var meta := minf(v.objetivo(),sqrt(7.*espacio))
 		if v.reservado:
 			# La velocidad del conector ya limita los giros cerrados.
@@ -606,6 +617,7 @@ func paso(unidades: Array,dt: float) -> bool:
 		if v.distancia>=v.ruta.get_baked_length()-.0001:
 			u.s = v.regreso
 			u.avance = 0.
+			desde_permiso.erase(v.coche)
 			urbanos.erase(v.coche)
 			finalizadas.append(v.tramos.back().g.nodo)
 			completos += 1
@@ -680,15 +692,76 @@ func limite_cruce(u: RefCounted) -> float:
 func margen_rural(u: RefCounted) -> float:
 	return u.cruce
 
+# Historial acotado. Un intento sólo cuenta como recuperación tras avanzar.
+func _registrar(id: int,motivo: String,accion: String,resultado := "pendiente") -> void:
+	var u = flota[id]
+	var nodo := ""
+	if urbanos.has(id):
+		var v: Viaje = urbanos[id]
+		if not v.detenido:
+			nodo = str(v.tramos[v.siguiente_giro()].g.nodo)
+	var e := {vehiculo=id,paso=pasos,motivo=motivo,anterior=u.estado,bloqueador=u.bloqueador,
+		cruce=nodo,espera=u.espera,accion=accion,resultado=resultado,revision=revision}
+	ultimos[id] = e
+	eventos.append(e)
+	if eventos.size()>128:
+		eventos.pop_front()
+
+func cadena_de(id: int) -> PackedStringArray:
+	var cadena := PackedStringArray()
+	var vistos := {}
+	while id>=0 and id<flota.size() and cadena.size()<8:
+		cadena.append(str(id))
+		if vistos.has(id):
+			break
+		vistos[id] = true
+		id = flota[id].bloqueador
+	return cadena
+
+func exportar() -> String:
+	var ruta := "user://trafico_%d.json"%int(Time.get_unix_time_from_system()*1000)
+	var f := FileAccess.open(ruta,FileAccess.WRITE)
+	if not f:
+		return ""
+	var filas := []
+	for u in flota:
+		var v = urbanos.get(u.id)
+		filas.append({id=u.id,tipo=u.tipo,velocidad=u.velocidad,espera=u.espera,estado=u.estado,
+			cadena=cadena_de(u.id),motivo=u.motivo,s=u.s,sentido=u.sentido,
+			ruta=v.ids if v else [],distancia=v.distancia if v else u.s})
+	f.store_string(JSON.stringify({semilla=ciudad.mapa.semilla,paso=pasos,revision=revision,
+		vehiculos=filas,eventos=eventos,cierres=cierres.keys(),cruces=reservas.keys()},"  "))
+	f.close()
+	return ProjectSettings.globalize_path(ruta)
+
 # El grafo tiene una arista por coche: el impedimento más próximo.
 # Se recorre una vez por segundo, sólo para esperas sostenidas sin avance.
 func _diagnosticar() -> void:
+	sin_causa.clear()
+	for u in flota:
+		if u.espera<15. or u.bloqueador>=0 or u.estado=="sin ruta":
+			continue
+		sin_causa[u.id] = true
+		var previo: Dictionary = ultimos.get(u.id,{})
+		if pasos-previo.get("paso",-300)<300:
+			continue
+		if urbanos.has(u.id):
+			var v: Viaje = urbanos[u.id]
+			if not v.vigente(ciudad.red):
+				_recalcular(v)
+				continue
+			if not v.retenido and not v.reservado:
+				suspendidos.erase(u.id)
+		_registrar(u.id,"sin bloqueador","revisar ocupación y prioridad")
+		verificando[u.id] = u.recorrido
 	for id: int in suspendidos.keys():
 		if suspendidos[id]<=pasos:
 			suspendidos.erase(id)
 	for id: int in verificando.keys():
 		if flota[id].recorrido-verificando[id]>flota[id].objetivo_libre:
 			recuperaciones += 1
+			if ultimos.has(id):
+				ultimos[id].resultado = "avance verificado"
 			verificando.erase(id)
 	var vistos := {}
 	var anteriores := ciclos
@@ -707,6 +780,7 @@ func _diagnosticar() -> void:
 		if not anteriores.has(id):
 			bloqueos += 1
 			verificando[id] = flota[id].recorrido
+			_registrar(id,"ciclo","reordenar solicitudes")
 		var prioridad := -1
 		var inicio := id
 		while not ciclos.has(id):
@@ -721,7 +795,7 @@ func _diagnosticar() -> void:
 			id = cadena[id]
 		id = inicio
 		while true:
-			if id!=prioridad and urbanos.has(id):
+			if id!=prioridad and urbanos.has(id) and not urbanos[id].retenido and not urbanos[id].reservado:
 				suspendidos[id] = pasos+300
 			id = cadena[id]
 			if id==inicio:

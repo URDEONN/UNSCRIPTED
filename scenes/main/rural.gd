@@ -262,6 +262,11 @@ func _notification(what: int) -> void:
 		menu.solicitar("salir")
 
 func _unhandled_input(e: InputEvent) -> void:
+	if e is InputEventKey and e.pressed and not e.echo and e.ctrl_pressed and e.keycode==KEY_F7 and not menu.visible and trafico.desvio:
+		var archivo := trafico.desvio.exportar()
+		menu.notificar("Diagnóstico guardado en "+archivo if archivo else "No se pudo guardar el diagnóstico")
+		get_viewport().set_input_as_handled()
+		return
 	if menu.atajo(e):
 		get_viewport().set_input_as_handled()
 		return
