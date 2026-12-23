@@ -322,7 +322,7 @@ func _unhandled_input(e: InputEvent) -> void:
 		else:
 			alternar_menu()
 	elif e.is_action_pressed("regenerar"):
-		if editor.ciudad.siguiente!=1:
+		if (editor.ciudad.siguiente!=1 or not editor.ciudad.talados.is_empty()):
 			_proteger_semilla()
 			return
 		semilla = semilla%99999999+1
@@ -502,7 +502,7 @@ func _proteger_semilla() -> void:
 
 
 func aplicar(v: Dictionary) -> void:
-	if semilla!=int(v.semilla) and editor.ciudad.siguiente!=1:
+	if semilla!=int(v.semilla) and (editor.ciudad.siguiente!=1 or not editor.ciudad.talados.is_empty()):
 		_proteger_semilla()
 		return
 	var cantidad_previa := cantidad
@@ -548,7 +548,7 @@ func aplicar(v: Dictionary) -> void:
 func predeterminado() -> void:
 	camara.restaurar()
 	anterior = 2
-	aplicar({"preset":2,"hora":1,"calidad":1,"capa":0,"semilla":semilla if editor.ciudad.siguiente!=1 else SEMILLA,"zoom":54,"giro":0,"angulo":50,
+	aplicar({"preset":2,"hora":1,"calidad":1,"capa":0,"semilla":semilla if (editor.ciudad.siguiente!=1 or not editor.ciudad.talados.is_empty()) else SEMILLA,"zoom":54,"giro":0,"angulo":50,
 		"sombras":1,"faros":1,"contraste":1.,"saturacion":1.,"arboles":1.,"pasto":1.,"flores":1.,
 		"viento":.52,"cantidad":28,"kmh":64.})
 	lab.sincronizar(ajustes())

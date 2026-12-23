@@ -408,6 +408,19 @@ func confirmar(o: Dictionary) -> bool:
 	_registrar(o,true)
 	return true
 
+signal tala_modificada(puntos: Array)
+var talados := {}
+
+func talar(puntos: Array) -> bool:
+	var nuevos := {}
+	for p: Vector2 in puntos:
+		if p.is_finite() and absf(p.x)<=256 and absf(p.y)<=256 and not talados.has(p):
+			nuevos[p] = true
+	if nuevos.is_empty():
+		return false
+	_registrar({id=-1,clase="tala",puntos=nuevos.keys()},true)
+	return true
+
 func demoler(id: int) -> void:
 	if ocupacion.is_valid() and ocupacion.call(id):
 		return
@@ -463,6 +476,14 @@ func revertir(rehacer := false) -> void:
 
 func _aplicar(o: Dictionary,alta: bool) -> void:
 	revision += 1
+	if o.clase=="tala":
+		for p: Vector2 in o.puntos:
+			if alta:
+				talados[p] = true
+			else:
+				talados.erase(p)
+		tala_modificada.emit(o.puntos)
+		return
 	if alta:
 		objetos[o.id] = o
 	else:

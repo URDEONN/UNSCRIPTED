@@ -5,7 +5,11 @@ const Barrio = preload("res://simulation/urbanismo/barrio.gd")
 const Obras = preload("res://world/urbanismo/obras.gd")
 const Arq = preload("res://world/urbanismo/arquitectura.gd")
 const Geo = preload("res://rendering/geometria.gd")
-const MODOS := ["Elegir","Vías","Parcelas","Viviendas","Comercio","Servicios","Demoler"]
+const MODOS := ["Elegir","Vías","Parcelas","Viviendas","Comercio","Servicios","Demoler","Tala"]
+const TALA := 7
+var radio_tala := 0.
+var elegidos := []
+var confirmar_tala: Button
 var juego: Node
 var ciudad: Ciudad
 var obras: Obras
@@ -59,7 +63,8 @@ const ICONOS := [
 	[1,9,9,2,17,9,15,9,15,16,11,16,11,11,7,11,7,16,3,16,3,9,1,9],
 	[3,9,3,16,15,16,15,9,-1,-1,1,8,4,3,14,3,17,8,1,8,-1,-1,8,9,8,16],
 	[1,7,9,2,17,7,1,7,-1,-1,4,8,4,14,-1,-1,9,8,9,14,-1,-1,14,8,14,14,-1,-1,1,16,17,16],
-	[2,5,16,5,-1,-1,6,3,12,3,-1,-1,4,6,5,16,14,16,14,6,-1,-1,9,8,9,13]
+	[2,5,16,5,-1,-1,6,3,12,3,-1,-1,4,6,5,16,14,16,14,6,-1,-1,9,8,9,13],
+	[9,1,3,9,6,9,2,13,8,13,8,17,10,17,10,13,16,13,12,9,15,9,9,1,-1,-1,3,17,15,5]
 ]
 
 func icono(indice: int) -> ImageTexture:
@@ -107,7 +112,7 @@ func montar(rural: Node) -> void:
 	for i in MODOS.size():
 		var b := boton(barra,MODOS[i],elegir.bind(i))
 		b.icon = icono(i)
-		b.tooltip_text = ("Tecla %d"%(i+1)) if i<6 else "Retirar obra o vía"
+		b.tooltip_text = ("Tecla %d"%(i+1)) if i<6 else ("Retirar obra o vía" if i==6 else "Talar árboles individuales o por área · confirmar antes de cortar")
 	boton(barra,"Deshacer",historia.bind(false))
 	boton(barra,"Rehacer",historia.bind(true))
 	boton(barra,"G · Ajuste",alternar)
@@ -133,6 +138,8 @@ func reiniciar(preparada: Ciudad = null) -> void:
 	if not preparada:
 		juego.trafico.desvio = preload("res://simulation/urbanismo/desvio.gd").new(ciudad)
 	obras = Obras.new(ciudad,juego.terreno,juego.bosque)
+	juego.bosque.talados = ciudad.talados
+	ciudad.tala_modificada.connect(juego.bosque.actualizar_tala)
 	ciudad.cambio.connect(cambio)
 	ciudad.etapa.connect(mostrar)
 	ciudad.acceso_modificado.connect(_actualizar_acceso)
@@ -245,6 +252,9 @@ func abrir() -> void:
 		juego.panel.hide()
 
 func limpiar() -> void:
+	elegidos.clear()
+	if is_instance_valid(confirmar_tala):
+		confirmar_tala.disabled = true
 	inicio = Vector2.INF
 	candidato = -1
 	control = Vector2.INF
@@ -404,6 +414,12 @@ func elegir(i: int) -> void:
 			var b := boton(panel,"%s · %s\n%d × %d m"%[codigo,info[0],info[1].x,info[1].y],modelo.bind(codigo))
 			b.tooltip_text = "%s · %s · %d m² · %d planta(s) · requiere acceso vial"%[ciudad.CLASES[codigo],info[5],ciudad.AREAS[codigo],info[2]]
 			miniatura(b,codigo)
+	elif i==TALA:
+		for radio: int in [0,6,14,24]:
+			boton(panel,"Individual" if not radio else "Radio %d m"%radio,_radio_tala.bind(radio))
+		confirmar_tala = boton(panel,"Confirmar tala",_talar)
+		boton(panel,"Cancelar",cancelar)
+		_radio_tala(0)
 	elif i==0:
 		if seleccion>0 and ciudad.vias.has(seleccion):
 			acciones_solar()
@@ -418,6 +434,40 @@ func elegir(i: int) -> void:
 		boton(panel,"Demoler selección",borrar)
 	indicar()
 	reset_size.call_deferred()
+
+func _radio_tala(radio: int) -> void:
+	limpiar()
+	radio_tala = radio
+	detalle.text = "Haz clic en la base del árbol" if not radio else "Marca el centro del área"
+	for i in 4:
+		panel.get_child(i).modulate = acento if radio==[0,6,14,24][i] else Color.WHITE
+
+func _prever_tala(p: Vector2,g: Geo) -> void:
+	var puntos: Array = juego.bosque.seleccionar(p,radio_tala)
+	var radio := maxf(2.5,radio_tala)
+	for i in 48:
+		linea(g,p+Vector2.from_angle(TAU*i/48.)*radio,p+Vector2.from_angle(TAU*(i+1)/48.)*radio,.075)
+	for q: Vector2 in puntos:
+		for d: Vector2 in [Vector2(.65,.65),Vector2(.65,-.65)]:
+			linea(g,q-d,q+d,.16)
+	tinta.albedo_color = Color("ffe0a2") if not puntos.is_empty() else Color("d97065")
+	marcas.mesh = g.malla()
+	marcas.show()
+	detalle.text = "%d árboles · clic para seleccionar"%puntos.size() if puntos else "No hay árboles disponibles aquí"
+	propuesta = {puntos=puntos}
+
+func _talar() -> void:
+	if modo!=TALA or elegidos.is_empty():
+		return
+	var puntos: Array = juego.bosque.seleccionar(inicio,radio_tala)
+	if puntos!=elegidos:
+		limpiar()
+		detalle.text = "La selección cambió. Vuelve a marcar los árboles."
+		return
+	if ciudad.talar(puntos):
+		juego.menu.cambios = true
+		limpiar()
+		detalle.text = "Tala realizada · Ctrl + Z para deshacer"
 
 func acciones_solar() -> void:
 	boton(panel,"Parcelar vía",distribuir.bind(false)).tooltip_text = "Divide los terrenos disponibles junto a esta vía en parcelas vacías."
@@ -446,7 +496,7 @@ func cerrar_via() -> void:
 	juego.menu.cambios = true
 
 func indicar() -> void:
-	if modo==1:
+	if modo in [1,TALA]:
 		return
 	for b: Button in panel.get_children():
 		var activa := b.text.begins_with(tipo+" · ")
@@ -623,6 +673,15 @@ func punto(pos: Vector2) -> Vector2:
 func confirmar(p: Vector2) -> void:
 	if conversion:
 		return
+	if modo==TALA:
+		limpiar()
+		prever(p)
+		elegidos = propuesta.get("puntos",[]).duplicate()
+		if not elegidos.is_empty():
+			inicio = p
+			confirmar_tala.disabled = false
+			detalle.text = "Selección de %d árboles · confirma la tala o pulsa Esc"%elegidos.size()
+		return
 	if modo==0 or modo==6:
 		seleccion = ciudad.seleccionar(p)
 		if modo==6:
@@ -680,6 +739,9 @@ func _process(_dt: float) -> void:
 				_prever_conversion()
 		marcas.show()
 		return
+	if modo==TALA and inicio.is_finite():
+		marcas.show()
+		return
 	if automatico:
 		return
 	var p := punto(get_viewport().get_mouse_position())
@@ -691,6 +753,9 @@ func _process(_dt: float) -> void:
 		prever(p)
 
 func resumen() -> void:
+	if modo==TALA:
+		estado.text = "TALA   /   %s   ·   %d talados"%["Individual" if not radio_tala else "Radio %d m"%radio_tala,ciudad.talados.size()]
+		return
 	if modo==1:
 		estado.text = resumen_perfil
 		return
@@ -760,6 +825,9 @@ func prever(p: Vector2) -> void:
 	var g := Geo.new()
 	var aviso := ""
 	var error := ""
+	if modo==TALA:
+		_prever_tala(p,g)
+		return
 	if modo==6:
 		var id := ciudad.seleccionar(p)
 		detalle.text = "Demoler #%d"%id if id>0 else ("Circuito rural protegido" if id==0 else "Selecciona una construcción")

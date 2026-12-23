@@ -23,7 +23,7 @@ func capturar(j: Node,id: String,nombre: String,creado: int) -> Dictionary:
 	var s := {formato=VERSION,generador=j.mapa.generador,juego="0.2B.2",dimension=512,id=id,nombre=nombre,
 		creado=creado,fecha=int(Time.get_unix_time_from_system()*1000),mundo=extraer(j,AMBIENTE),
 		camara=extraer(j.camara,CAMARA),pausa=j.anterior_pausa if j.menu.visible else j.pausado,
-		reloj=c.reloj,resto=t.resto,duracion=c.duracion,siguiente=c.siguiente,objetos=[],vehiculos=[],
+		talados=c.talados.keys(),reloj=c.reloj,resto=t.resto,duracion=c.duracion,siguiente=c.siguiente,objetos=[],vehiculos=[],
 		viajes=d.viajes,completos=d.completos,distancia=d.longitud_recorrida,cierres=d.cierres.keys()}
 	for o: Dictionary in c.objetos.values():
 		if o.clase=="via":
@@ -89,6 +89,14 @@ func preparar(s: Dictionary) -> Dictionary:
 	var m: Dictionary = s.mundo
 	var mapa := Ciudad.Mapa.new(m.semilla,s.generador)
 	var c := Ciudad.new(mapa)
+	if s.formato>=3:
+		error = "Registro de tala inválido"
+		if not s.get("talados") is Array or s.talados.size()>65536:
+			return {}
+		for p in s.talados:
+			if not punto(p) or absf(p.x)>256 or absf(p.y)>256 or c.talados.has(p):
+				return {}
+			c.talados[p] = true
 	c.duracion = s.duracion
 	c.reloj = s.reloj
 	for o in s.objetos:

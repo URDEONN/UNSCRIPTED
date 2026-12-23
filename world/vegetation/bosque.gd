@@ -21,6 +21,36 @@ func _init() -> void:
 var regiones := {}
 var region: Vector2i
 var exclusion := {}
+# Las claves son las posiciones XZ originales, independientes de los
+# índices de MultiMesh que cambian cuando una obra recorta una región.
+var talados := {}
+var por_region := {}
+
+func _celda(p: Vector2) -> Vector2i:
+	return Vector2i((p/32.).floor())*32
+
+func actualizar_tala(puntos: Array) -> void:
+	var afectadas := {}
+	for p: Vector2 in puntos:
+		afectadas[_celda(p)] = true
+	for k: Vector2i in afectadas:
+		restaurar_region(k)
+
+func seleccionar(p: Vector2,radio: float) -> Array:
+	var elegidos := []
+	var distancia := maxf(2.5,radio)
+	var origen := _celda(p)
+	for x in range(-32,33,32):
+		for z in range(-32,33,32):
+			for q: Vector2 in por_region.get(origen+Vector2i(x,z),[]):
+				var d := p.distance_to(q)
+				if d>distancia or talados.has(q) or exclusion.has(roundi(q.x)+256+(roundi(q.y)+256)*513):
+					continue
+				if radio==0.:
+					distancia = d
+					elegidos.clear()
+				elegidos.append(q)
+	return elegidos
 var superficie: Comarca
 
 func restaurar_region(pos: Vector2i) -> void:
@@ -31,7 +61,7 @@ func restaurar_region(pos: Vector2i) -> void:
 		var n := 0
 		for item: Array in lista:
 			var p: Vector3 = item[0].origin
-			if exclusion.has(roundi(p.x)+256+(roundi(p.z)+256)*513):
+			if exclusion.has(roundi(p.x)+256+(roundi(p.z)+256)*513) or (lote.get_meta("arbol") and talados.has(Vector2(p.x,p.z))):
 				continue
 			var t: Transform3D = item[0]
 			t.origin.y = superficie.altura(p.x,p.z)
@@ -61,6 +91,8 @@ func grupo(mesh: ArrayMesh, material: ShaderMaterial, lista: Array, sombra := tr
 	add_child(lote)
 	lotes.append(lote)
 	lote.set_meta("original",lista)
+	var indice := arboles.find(mesh)
+	lote.set_meta("arbol",indice>=0 and indice%5!=4)
 	if not regiones.has(region):
 		regiones[region] = []
 	regiones[region].append(lote)
@@ -84,6 +116,7 @@ func limpiar() -> void:
 	for lote in lotes:
 		lote.free()
 	regiones.clear()
+	por_region.clear()
 	lotes.clear()
 	total = 0
 	posiciones.clear()
@@ -103,10 +136,12 @@ func poblar(mapa: Comarca) -> void:
 	for z in range(-256,256,32):
 		for x in range(-256,256,32):
 			_region(mapa,x,z)
+	actualizar_tala(talados.keys())
 
 
 func _region(mapa: Comarca, x: int,z: int) -> void:
 	region = Vector2i(x,z)
+	por_region[region] = []
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(Vector3i(x,z,mapa.semilla))
 	var listas: Array = []
@@ -138,6 +173,7 @@ func _region(mapa: Comarca, x: int,z: int) -> void:
 		if not arbusto:
 			raices.append(p)
 			posiciones.append(p)
+			por_region[region].append(Vector2(p.x,p.z))
 			var t := rng.randf()
 			especie = 0 if t<.46 else (1 if t<.69 else (2 if t<.91 else 3))
 		var tono := rng.randf_range(.76,1.06)
@@ -191,6 +227,6 @@ func efectivas() -> PackedVector3Array:
 	var visibles := PackedVector3Array()
 	for p in posiciones:
 		var k := roundi(p.x)+256+(roundi(p.z)+256)*513
-		if not exclusion.has(k):
+		if not exclusion.has(k) and not talados.has(Vector2(p.x,p.z)):
 			visibles.append(superficie.lugar(p.x,p.z))
 	return visibles
