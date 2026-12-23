@@ -47,6 +47,6 @@ func actualizar(datos: Transito) -> void:
 			var pose := datos.pose(v,false)
 			previas[v.id] = actuales[v.id] if consecutivo else pose
 			actuales[v.id] = pose
-			coche.set_instance_shader_parameter("freno",1. if v.frenando else 0.)
+		coche.set_instance_shader_parameter("freno",1. if v.frenando else 0.)
 		coche.transform = previas[v.id].interpolate_with(actuales[v.id],fraccion)
 	instante = datos.reloj
