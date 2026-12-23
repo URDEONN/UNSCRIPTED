@@ -8,10 +8,8 @@ var planes := {}
 var cierres := {}
 var conflictos := {}
 var reservas := {}
-# Dos líneas de cesión vecinas no pueden encerrar el mismo grupo de coches.
-# Reserva una longitud de cola (hasta diez vehículos mixtos) para que
-# la fila de un acceso no bloquee la salida del siguiente.
-const VECINDAD := 120.
+# Longitud necesaria para la trasera, incluido el parachoques de la malla.
+const RESGUARDO := .22
 const LINEA := 15.
 var ciclos := {}
 var bloqueos := 0
@@ -201,8 +199,12 @@ func _distancia(a: float,b: float) -> float:
 
 func _vecina(n: Vector2i) -> Viaje:
 	for m: Vector2i in reservas:
-		if _distancia(ciudad.red.accesos[n],ciudad.red.accesos[m])<VECINDAD:
-			return reservas[m]
+		var v: Viaje = reservas[m]
+		var separacion := _distancia(ciudad.red.accesos[n],ciudad.red.accesos[m])
+		# Mantener un hueco para dos líneas de detención y el vehículo largo.
+		# Los accesos distantes pueden arbitrar simultáneamente.
+		if separacion<2.*LINEA+2.*largos[5]+v.largo or (not _entrando(v) and separacion<120.):
+			return v
 	return null
 
 func _interfiere(g: Dictionary,signo: int) -> bool:
@@ -239,7 +241,9 @@ func _obstaculo(s: float,g: Dictionary,propio: int) -> int:
 			# el barrido del giro. No se ocupa su carril de salida.
 			var pasado := wrapf((u.s-s)*u.sentido,-ciudad.mapa.longitud*.5,ciudad.mapa.longitud*.5)
 			if pasado>0:
-				umbral = 5.5+largos[u.tipo]*.5
+				# Al girar, la cola del que entra barre hacia fuera. Incluir
+				# ambos voladizos y el recorte del conector.
+				umbral = 4.6+(largos[u.tipo]+largos[flota[propio].tipo])*.5+RESGUARDO
 		if d<umbral:
 			return u.id
 	return -1
@@ -271,6 +275,15 @@ func _ingresar(n: Vector2i,s: float) -> bool:
 			if otro.punto.distance_to(Vector2(n))<17. or (otro.reservado and otro.tramos.back().g.nodo==n):
 				return false
 		var viaje := nuevo(v.id,ids)
+		# Si no cabe la carrocería entre ambas bocas, hay que poder
+		# terminar también el segundo cruce antes de abandonar la ruta.
+		if viaje.tramos[1].hasta-viaje.tramos[1].desde<viaje.largo+RESGUARDO+2.1:
+			var siguiente: Dictionary = viaje.tramos[2].g
+			if zonas.has(siguiente.nodo):
+				if not _admitir_zona(viaje,2,zonas[siguiente.nodo]):
+					continue
+			elif not _paso_libre(viaje,2):
+				continue
 		urbanos[v.id] = viaje
 		reservas[n] = viaje
 		viajes += 1
@@ -400,7 +413,7 @@ func _paso_libre(v: Viaje,k: int) -> bool:
 			continue
 		if otro.indice>0:
 			var anterior: Dictionary = otro.tramos[otro.indice-1]
-			if not anterior.g.is_empty() and otro.distancia-anterior.hasta<otro.largo*.5 and _conflicto(giro,anterior.g):
+			if not anterior.g.is_empty() and otro.distancia-anterior.hasta<otro.largo*.5+RESGUARDO and (otro.indice!=1 or _entrando(otro)) and _conflicto(giro,anterior.g):
 				flota[v.coche].bloqueador = otro.coche
 				return false
 		var j := otro.siguiente_giro()
@@ -502,7 +515,8 @@ func paso(unidades: Array,dt: float) -> bool:
 		var espacio := _limite(v,dt)
 		var meta := minf(v.objetivo(),sqrt(7.*espacio))
 		if v.reservado:
-			meta = minf(meta,4.6)
+			# La velocidad del conector ya limita los giros cerrados.
+			meta = minf(meta,v.tramos.back().vel)
 		var antes: float = u.velocidad
 		u.velocidad = minf(espacio/dt,move_toward(antes,meta,dt*(6. if antes>meta else 2.25)))
 		if u.motivo!="líder":
@@ -535,13 +549,30 @@ func paso(unidades: Array,dt: float) -> bool:
 func _antes(a: Viaje,b: Viaje) -> bool:
 	return a.espera>b.espera if a.espera!=b.espera else a.coche<b.coche
 
+func _entrando(v: Viaje) -> bool:
+	var t: Dictionary = v.tramos[0]
+	if t.g.is_empty() or v.distancia-t.hasta>=v.largo*.5+RESGUARDO:
+		return false
+	if v.indice==0:
+		return true
+	# En un acceso oblicuo el recorte del eje puede prolongarse más allá
+	# de la calzada. Comprobar que la trasera ha salido del barrido rural.
+	var cola := v.punto-v.direccion*(v.largo*.5+RESGUARDO)
+	var nodo: Vector2i = t.g.nodo
+	var s: float = ciudad.red.accesos[nodo]
+	var tangente := ciudad.mapa.eje(s+1.)-ciudad.mapa.eje(s-1.)
+	var dir := Vector2(tangente.x,tangente.z).normalized()
+	var centro := ciudad.mapa.eje(s)
+	var distancia := absf((cola-Vector2(centro.x,centro.z)).cross(dir))
+	return distancia<3.65+1.25*absf(dir.dot(v.direccion))
+
 func _arbitrar() -> void:
 	reservas.clear()
 	var solicitudes: Array[Viaje] = []
 	for v: Viaje in urbanos.values():
 		if v.detenido:
 			continue
-		if not v.tramos[0].g.is_empty() and v.distancia<v.tramos[0].hasta+v.largo*.5+2.:
+		if _entrando(v):
 			reservas[v.tramos[0].g.nodo] = v
 		if v.reservado or v.indice==v.tramos.size()-1:
 			reservas[v.tramos.back().g.nodo] = v
@@ -560,7 +591,7 @@ func limite_cruce(u: RefCounted) -> float:
 		var d := fposmod((ciudad.red.accesos[n]-u.s)*u.sentido,ciudad.mapa.longitud)
 		if d>maxf(85.,LINEA+u.velocidad*u.velocidad/6.+5.):
 			continue
-		var entrando: bool = not v.tramos[0].g.is_empty() and v.tramos[0].g.nodo==n and v.distancia<v.tramos[0].hasta+v.largo*.5+2.
+		var entrando: bool = _entrando(v) and v.tramos[0].g.nodo==n
 		var g: Dictionary = v.tramos[0].g if entrando else v.tramos.back().g
 		if not _interfiere(g,u.sentido):
 			continue

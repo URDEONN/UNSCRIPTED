@@ -135,12 +135,18 @@ func muestra(i: int) -> void:
 		if not reservas.has(k):
 			reservas[k] = [d.reservas[k].coche,i]
 	ocupado += d.reservas.size()
-	if i in [1,5,10,30,60,120,3600,21600,86400,segundos] or i%1800==0:
+	if i in [1,5,10,30,60,120,3600,21600,86400,segundos] or i%1800==0 or acumulada==10:
 		var progreso := 0
 		for u in t.flota:
 			progreso += int(u.recorrido-inicial[u.id][3]>=1.)
 		print("T ",i," progreso ",progreso," parados ",quietos," urbanos ",d.urbanos.size()," media ",velocidad/t.flota.size()," m ",total," retornos ",d.completos," ciclos ",d.ciclos," espera ",maximo," contactos ",contactos," saltos ",saltos," MiB ",OS.get_static_memory_usage()/1048576.)
 		if i==120 or i==segundos or acumulada==10:
+			print("ZONAS ",d.ocupantes," accesos ",d.reservas.keys())
+			for v in d.urbanos.values():
+				if v.detenido:
+					continue
+				var u = t.flota[v.coche]
+				print("U ",v.coche," ",v.punto," ",u.motivo," -> ",u.bloqueador," t ",v.indice,"/",v.tramos.size()," giro ",v.tramos[v.siguiente_giro()].g.id," r ",v.retenido,v.reservado," zona ",v.zona," margen ",v.distancia-v.fin_zona," trasera ",v.distancia-v.tramos[0].hasta-v.largo*.5)
 			for u in t.flota:
 				if u.espera>=15. or u.estado=="sin ruta":
 					print("ESPERA ",u.id," ",u.motivo," -> ",u.bloqueador," ",u.espera," s")
