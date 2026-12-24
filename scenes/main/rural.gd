@@ -17,6 +17,8 @@ var editor := preload("res://ui/urbanismo.gd").new()
 var patron: Node3D
 @export var abrir_lab := false
 var lab := Lab.new()
+var ensayo := preload("res://ui/comparacion.gd").new()
+var hora_temporal := -1.
 var panel := preload("res://ui/monitor.gd").new()
 var preferencias := preload("res://ui/preferencias.gd").new()
 var hud := {}
@@ -81,12 +83,14 @@ var rapidez := 1.3
 
 func _ready() -> void:
 	Mandos.instalar()
-	if "jugando" in OS.get_cmdline_user_args():
+	if DisplayServer.get_name()!="headless" and "--script" not in OS.get_cmdline_args():
 		preferencias.cargar()
 		preset = preferencias.preset
 		calidad = preferencias.calidad
 		sombras = preferencias.sombras
 		preferencias.mostrar(get_window(),preferencias.pantalla)
+	else:
+		preferencias.ruta = "res://.local/preferencias_prueba.cfg"
 	mundo.own_world_3d = true
 	mundo.size = RES[preset]
 	mundo.render_target_update_mode = SubViewport.UPDATE_ALWAYS
@@ -261,7 +265,7 @@ func iluminar() -> void:
 	ambiente.ambient_light_energy = h[3]
 	ambiente.ssao_enabled = calidad == 2 and RenderingServer.get_current_rendering_method()=="forward_plus"
 
-	if not ensayo_luz:
+	if not ensayo_luz or hora_temporal>=0.:
 		_solar()
 	elif hora==NOCHE:
 		ambiente.ambient_light_color = Color("869fca")
@@ -270,6 +274,7 @@ func iluminar() -> void:
 	actualizar_faros()
 
 func ciclo() -> void:
+	hora_temporal = -1.
 	ensayo_luz = false
 	ensayo_faros = -1
 	iluminar()
@@ -277,12 +282,13 @@ func ciclo() -> void:
 
 func _solar() -> void:
 	ultima_luz = reloj.segundos
-	var altura := reloj.altura_solar()
+	var h := reloj.hora() if hora_temporal<0. else hora_temporal
+	var altura := -cos(TAU*h/24.)
 	var dia := smoothstep(-.22,.27,altura)
 	var luz := smoothstep(-.12,.48,altura)
 	var calidez := smoothstep(.03,.85,altura)
-	sol.rotation_degrees = Vector3(-7.-49.*maxf(altura,0.),-34.+92.*sin((reloj.hora()-12.)*PI/12.),0.)
-	sol.light_color = Color("a0bdea").lerp((Color("ffae75") if reloj.hora()<12. else Color("ff854d")).lerp(Color("fff1df"),calidez),dia)
+	sol.rotation_degrees = Vector3(-7.-49.*maxf(altura,0.),-34.+92.*sin((h-12.)*PI/12.),0.)
+	sol.light_color = Color("a0bdea").lerp((Color("ffae75") if h<12. else Color("ff854d")).lerp(Color("fff1df"),calidez),dia)
 	sol.light_energy = lerpf(.115,.89,luz)
 	sol.shadow_opacity = lerpf(.42,.92,dia)
 	ambiente.ambient_light_energy = lerpf(.31,.49,dia)
@@ -292,6 +298,8 @@ func _solar() -> void:
 func actualizar_faros() -> void:
 	var modo := ensayo_faros if ensayo_faros>=0 else modo_faros
 	var oscuro := hora==NOCHE if ensayo_luz else reloj.altura_solar()<.16
+	if hora_temporal>=0.:
+		oscuro = -cos(TAU*hora_temporal/24.)<.16
 	faros = modo==1 or (modo==2 and oscuro)
 	flota.material.set_shader_parameter("faros",faros)
 	if trafico:
@@ -361,6 +369,8 @@ func simular(dt: float) -> void:
 
 func _notification(what: int) -> void:
 	if what==NOTIFICATION_WM_CLOSE_REQUEST and is_node_ready():
+		if lab.visible:
+			alternar_lab()
 		menu.solicitar("salir")
 
 func _unhandled_input(e: InputEvent) -> void:
@@ -494,9 +504,10 @@ func _herramientas() -> void:
 	panel.montar(self)
 	panel.hide()
 	interfaz.add_child(lab)
-	lab.aplicar.connect(aplicar)
+	lab.montar(self)
+	lab.aplicar.connect(func(v: Dictionary) -> void: ensayo.aplicar(self,v))
 	lab.capa.connect(capa)
-	lab.restaurar.connect(predeterminado)
+	lab.restaurar.connect(ensayo.restaurar.bind(self))
 	lab.hide()
 	interfaz.add_child(menu)
 	menu.hide()
@@ -522,11 +533,14 @@ func alternar_lab() -> void:
 			mundo.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 		else:
 			ocultar_hud()
+		ensayo.iniciar(self)
 		lab.show()
 		lab.sincronizar(ajustes())
+		lab.seleccionar(0)
+		preload("res://ui/estilo_comarca.gd").aparecer(lab)
 	else:
 		lab.hide()
-		ciclo()
+		ensayo.restaurar(self)
 		if desde_pausa:
 			var previa := anterior_pausa
 			menu.principal()
@@ -654,8 +668,9 @@ func aplicar(v: Dictionary) -> void:
 	if semilla!=int(v.semilla):
 		semilla = int(v.semilla)
 		generador = Comarca.HISTORICO if semilla==SEMILLA else Comarca.ACTUAL
-		menu.nueva_identidad()
-		menu.cambios = true
+		if not lab.visible:
+			menu.nueva_identidad()
+			menu.cambios = true
 		generar()
 	else:
 		# Aplicar otro ensayo de luz, cámara o velocidad conserva los viajes.
@@ -674,6 +689,7 @@ func aplicar(v: Dictionary) -> void:
 	contraste = v.contraste
 	lienzo.material.set_shader_parameter("saturacion",saturacion)
 	lienzo.material.set_shader_parameter("contraste",contraste)
+	hora_temporal = -1.
 	configurar_medicion({"modo":"lab","hora":v.hora,"preset":v.preset,"zoom":v.zoom,"angulo":v.angulo,"giro":v.giro})
 	paso_fijo = false
 	capa(v.capa)
