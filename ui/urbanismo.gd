@@ -87,7 +87,7 @@ func montar(rural: Node) -> void:
 
 	for etiqueta: Label in [estado,detalle]:
 		etiqueta.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		etiqueta.add_theme_font_size_override("font_size",14)
+		etiqueta.add_theme_font_size_override("font_size",16)
 		etiqueta.mouse_filter = Control.MOUSE_FILTER_STOP
 		etiqueta.mouse_entered.connect(func() -> void: etiqueta.tooltip_text = etiqueta.text)
 	estado.add_theme_color_override("font_color",Estilo.SALVIA)
@@ -112,29 +112,14 @@ func adaptar() -> void:
 func centrar() -> void:
 	var ventana := get_viewport_rect().size
 	pivot_offset = Vector2(size.x*.5,size.y)
-	var limite := minf((ventana.x-20.)/maxf(1.,size.x),(ventana.y-128.)/maxf(1.,size.y))
-	var tope := maxf(.1,limite)
-	var deseada := minf(juego.preferencias.barra*.01,tope)
-	scale = Vector2.ONE*minf(maxf(deseada,_escala_legible()),tope)
+	scale = Vector2.ONE
+	# Sólo la barra principal obedece al porcentaje elegido. Los controles
+	# secundarios conservan su tamaño fijo y pueden ser más anchos.
+	var barra := herramientas.base
+	var limite := minf((ventana.x-20.)/maxf(1.,barra.size.x),(ventana.y-128.)/maxf(1.,barra.size.y))
+	barra.pivot_offset = Vector2(barra.size.x*.5,barra.size.y)
+	barra.scale = Vector2.ONE*minf(juego.preferencias.barra*.01,maxf(.1,limite))
 	position = Vector2((ventana.x-size.x)*.5,ventana.y-size.y-10)
-
-## Escala mínima para que el texto y los botones conserven su tamaño físico.
-func _escala_legible() -> float:
-	var csf := get_window().content_scale_factor
-	var fuente := 99.
-	var alto := 99.
-	for n: Node in find_children("*","Control",true,false):
-		var c := n as Control
-		if c==null or not c.is_visible_in_tree():
-			continue
-		var f := c.get_theme_font_size("font_size")
-		if f>0:
-			fuente = minf(fuente,f)
-		if c is Button or c is OptionButton or c is SpinBox or c is LineEdit:
-			alto = minf(alto,c.get_combined_minimum_size().y)
-	if fuente>=99. or alto>=99.:
-		return 0.
-	return maxf(Estilo.MIN_FUENTE/(fuente*csf),Estilo.MIN_BOTON/(alto*csf))*1.004
 
 func reiniciar(preparada: Ciudad = null,anteriores: Obras = null) -> void:
 	for nodo: Node in modelos.values():
@@ -172,7 +157,7 @@ func reconstruir() -> void:
 func boton(fila: Container,texto: String,accion: Callable) -> Button:
 	var b := Button.new()
 	b.text = texto
-	b.custom_minimum_size.y = 36
+	b.custom_minimum_size.y = 38
 	# Las miniaturas ya tienen color propio. Sólo teñir los pictogramas.
 	if fila==panel:
 		b.add_theme_color_override("icon_pressed_color",Color.WHITE)
@@ -182,7 +167,7 @@ func boton(fila: Container,texto: String,accion: Callable) -> Button:
 	if texto.begins_with("Demoler"):
 		b.add_theme_color_override("font_color",Color("efb898"))
 	b.focus_mode = Control.FOCUS_NONE
-	b.add_theme_font_size_override("font_size",14)
+	b.add_theme_font_size_override("font_size",16)
 	b.pressed.connect(accion)
 	fila.add_child(b)
 	return b

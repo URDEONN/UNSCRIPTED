@@ -77,6 +77,7 @@ func probar() -> void:
 	preparar()
 	await tiempo()
 	await construccion()
+	await barra_estable()
 	await pausa()
 	await laboratorio()
 	await opciones()
@@ -164,6 +165,38 @@ func construccion() -> void:
 	await pulsar(e.barra.get_child(2),MOUSE_BUTTON_WHEEL_UP)
 	exigir(j.camara.objetivo==zoom and c.revision==rev,"rueda sobre panel")
 	e.abrir()
+
+## Regresión: la barra principal obedece sólo al porcentaje elegido.
+func barra_estable() -> void:
+	var pref := j.preferencias
+	var previa := pref.barra
+	var barra := e.herramientas.base
+	for b: int in [40,60,80,100]:
+		pref.barra = b
+		pref.aplicar(j)
+		if not e.visible:
+			e.abrir()
+		e.centrar()
+		await cuadros(6)
+		var ref := barra.get_global_rect()
+		var escala := barra.scale.x
+		for modo: int in 8:
+			e.elegir(modo)
+			await cuadros(4)
+			var r := barra.get_global_rect()
+			exigir(absf(barra.scale.x-escala)<.001,"escala barra b"+str(b)+" modo"+str(modo)+" "+str(barra.scale.x))
+			exigir(absf(r.size.y-ref.size.y)<.5 and absf(r.size.x-ref.size.x)<4. and absf(r.end.y-ref.end.y)<.5,"dimensiones barra b"+str(b)+" modo"+str(modo)+" "+str(r)+" vs "+str(ref))
+		j.menu.principal()
+		await cuadros(4)
+		j.menu.reanudar()
+		await cuadros(4)
+		var r2 := barra.get_global_rect()
+		exigir(absf(r2.size.y-ref.size.y)<.5 and absf(r2.end.y-ref.end.y)<.5,"barra tras menú b"+str(b))
+	pref.barra = previa
+	pref.aplicar(j)
+	e.centrar()
+	if e.visible:
+		e.abrir()
 
 func pausa() -> void:
 	j.pausado = false

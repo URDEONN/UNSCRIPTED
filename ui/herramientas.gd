@@ -36,7 +36,14 @@ func instalar(e: Node) -> void:
 	e.panel.alignment = FlowContainer.ALIGNMENT_CENTER
 	e.panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	e.panel.sort_children.connect(_ordenar)
-	columna.add_child(base)
+	# Un Control plano evita que la VBox resetee la escala de la barra.
+	var envoltura := Control.new()
+	envoltura.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	columna.add_child(envoltura)
+	envoltura.add_child(base)
+	base.set_anchors_preset(Control.PRESET_FULL_RECT)
+	base.minimum_size_changed.connect(func() -> void: envoltura.custom_minimum_size = base.get_combined_minimum_size())
+	envoltura.custom_minimum_size = base.get_combined_minimum_size()
 	Estilo.cristal(base,e.juego,8,6,21,.76)
 	base.add_child(e.barra)
 	e.barra.add_theme_constant_override("separation",0)
