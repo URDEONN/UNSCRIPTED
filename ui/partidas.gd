@@ -329,10 +329,14 @@ func principal() -> void:
 	centrar()
 	_entrada.call_deferred()
 
+var animacion_entrada: Tween
+
 func _entrada() -> void:
 	if visible and pagina=="pausa" and Estilo.animar:
-		var paso := create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-		paso.tween_method(_deslizar,-38.,0.,.17)
+		if animacion_entrada and animacion_entrada.is_valid():
+			animacion_entrada.kill()
+		animacion_entrada = create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		animacion_entrada.tween_method(_deslizar,-38.,0.,.17)
 
 func _deslizar(desfase: float) -> void:
 	if visible and pagina=="pausa":
@@ -497,7 +501,16 @@ func crear_mundo() -> void:
 	solicitar("nuevo")
 
 func opciones() -> void:
-	_pagina("opciones","OPCIONES   /   Autoguardado")
+	_pagina("opciones","OPCIONES")
+	var ajustes := preload("res://ui/opciones.gd").new()
+	lista.add_child(ajustes)
+	ajustes.montar(juego)
+	var fila := HBoxContainer.new()
+	lista.add_child(fila)
+	var texto := Label.new()
+	texto.text = "Autoguardado"
+	texto.custom_minimum_size.x = 275
+	fila.add_child(texto)
 	var eleccion := OptionButton.new()
 	for minutos: int in INTERVALOS:
 		eleccion.add_item("Cada %d minutos"%minutos if minutos else "Desactivado")
@@ -510,7 +523,8 @@ func opciones() -> void:
 		if cfg.save(preferencias)!=OK:
 			notificar("Ajuste temporal. No se pudo guardar la preferencia.")
 	)
-	lista.add_child(eleccion)
+	eleccion.size_flags_horizontal = SIZE_EXPAND_FILL
+	fila.add_child(eleccion)
 	boton("Volver",principal)
 
 func solicitar(accion: String) -> void:

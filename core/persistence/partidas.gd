@@ -152,7 +152,7 @@ func listar(con_hora := true) -> Array:
 		marcas.append(s.fecha)
 		cantidades[s.id] = cantidades.get(s.id,0)+1
 		filas.append({archivo=archivo,valido=true,id=s.id,nombre=s.nombre,etiqueta=etiqueta,fecha=s.fecha,
-			edificios=edificios,semilla=s.mundo.semilla,version=s.juego,auto=archivo.contains("_auto_")})
+			edificios=edificios,semilla=s.mundo.semilla,version=s.juego,solar=s.get("solar",{}),auto=archivo.contains("_auto_")})
 	filas.sort_custom(func(a: Dictionary,b: Dictionary) -> bool:
 		if a.valido!=b.valido:
 			return a.valido

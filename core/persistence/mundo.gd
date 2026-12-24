@@ -21,7 +21,7 @@ func capturar(j: Node,id: String,nombre: String,creado: int) -> Dictionary:
 	var c: Ciudad = j.editor.ciudad
 	var t: Transito = j.trafico
 	var d := t.desvio
-	var s := {formato=VERSION,generador=j.mapa.generador,juego="0.2B.2",dimension=512,id=id,nombre=nombre,
+	var s := {formato=VERSION,generador=j.mapa.generador,juego="0.2B.3",dimension=512,id=id,nombre=nombre,
 		creado=creado,fecha=int(Time.get_unix_time_from_system()*1000),mundo=extraer(j,AMBIENTE),
 		camara=extraer(j.camara,CAMARA),pausa=j.anterior_pausa if j.menu.visible else j.pausado,
 		solar={segundos=j.reloj.segundos,factor=j.reloj.factor,faros=j.modo_faros},
@@ -58,7 +58,7 @@ func cabecera(s: Dictionary) -> bool:
 	error = "Formato o generador incompatible"
 	var antigua: bool = s.get("formato")==1 and s.get("juego")=="0.2B"
 	var anterior: bool = s.get("formato")==2 and s.get("juego")=="0.2B.1"
-	var actual: bool = s.get("formato")==VERSION and s.get("juego")=="0.2B.2"
+	var actual: bool = s.get("formato")==VERSION and s.get("juego") in ["0.2B.2","0.2B.3"]
 	if not (antigua or anterior or actual) or s.get("dimension")!=512:
 		return false
 	if not entero(s.get("generador"),1,Ciudad.Mapa.ACTUAL if actual else Ciudad.Mapa.HISTORICO):
