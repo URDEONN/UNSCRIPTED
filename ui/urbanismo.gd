@@ -107,9 +107,14 @@ func montar(rural: Node) -> void:
 
 func adaptar() -> void:
 	herramientas.adaptar()
+	centrar()
 
 func centrar() -> void:
-	position = Vector2((get_viewport_rect().size.x-size.x)*.5,get_viewport_rect().size.y-size.y-10)
+	var ventana := get_viewport_rect().size
+	pivot_offset = Vector2(size.x*.5,size.y)
+	var limite := minf((ventana.x-20.)/maxf(1.,size.x),(ventana.y-128.)/maxf(1.,size.y))
+	scale = Vector2.ONE*minf(juego.preferencias.barra*.01,maxf(.1,limite))
+	position = Vector2((ventana.x-size.x)*.5,ventana.y-size.y-10)
 
 func reiniciar(preparada: Ciudad = null) -> void:
 	for nodo: Node in modelos.values():

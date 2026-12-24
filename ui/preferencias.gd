@@ -5,10 +5,11 @@ const Mandos = preload("res://core/mandos.gd")
 const TAM := [Vector2i(1280,720),Vector2i(1366,768),Vector2i(1600,900),Vector2i(1920,1080),Vector2i(2560,1440)]
 const ESCALAS := [.85,1.,1.15,1.3]
 const LIMITES := [0,60,90,120,144]
-const VALORES := ["monitor","escala","vidrio","movimiento","animar","contraste","ayuda","teclas","pantalla","preset","calidad","sombras"]
+const VALORES := ["monitor","escala","barra","vidrio","movimiento","animar","contraste","ayuda","teclas","pantalla","preset","calidad","sombras"]
 var ruta := "user://interfaz.cfg"
 var monitor := 0
 var escala := 1
+var barra := 80
 var vidrio := 2
 var movimiento := false
 var animar := true
@@ -30,6 +31,7 @@ func cargar() -> void:
 			set(clave,valor)
 	monitor = clampi(monitor,0,2)
 	escala = clampi(escala,0,3)
+	barra = clampi(barra,40,150)
 	vidrio = clampi(vidrio,0,2)
 	preset = clampi(preset,0,4)
 	calidad = clampi(calidad,0,2)

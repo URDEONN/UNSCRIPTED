@@ -65,6 +65,7 @@ func elegir(i: int) -> void:
 			Estilo.principal(boton(contenido,"Probar cambios durante 12 segundos",probar))
 		2:
 			_escala()
+			_barra()
 			_vidrio()
 			_opcion("Animaciones",["Desactivadas","Activadas"],int(p.animar),_cambiar.bind("animar"))
 			_opcion("Ayuda contextual",["Reducida","Completa"],int(p.ayuda),_cambiar.bind("ayuda"))
@@ -109,6 +110,34 @@ func _opcion(s: String,lista: Array,actual: int,fn: Callable) -> void:
 
 func _escala() -> void:
 	_opcion("Escala de la interfaz",["85 %","100 %","115 %","130 %"],p.escala,_cambiar.bind("escala"))
+
+func _barra() -> void:
+	var fila := HBoxContainer.new()
+	contenido.add_child(fila)
+	var titulo_barra := Label.new()
+	titulo_barra.text = "Barra de construcción"
+	titulo_barra.custom_minimum_size.x = 275
+	fila.add_child(titulo_barra)
+	var ajuste := HSlider.new()
+	ajuste.size_flags_horizontal = SIZE_EXPAND_FILL
+	ajuste.min_value = 40
+	ajuste.max_value = 150
+	ajuste.step = 1
+	ajuste.value = p.barra
+	ajuste.tooltip_text = "Solo la barra y sus miniaturas. Se ajusta al espacio disponible."
+	fila.add_child(ajuste)
+	var numero := SpinBox.new()
+	numero.suffix = "%"
+	numero.custom_minimum_size.x = 115
+	fila.add_child(numero)
+	ajuste.share(numero)
+	ajuste.value_changed.connect(func(v: float) -> void:
+		p.barra = roundi(v)
+		j.editor.centrar())
+	var inicial := p.barra
+	ajuste.tree_exiting.connect(func() -> void:
+		if p.barra!=inicial:
+			p.guardar())
 
 func _vidrio() -> void:
 	_opcion("Vidrio grafito",["Desactivado","Reducido","Completo"],p.vidrio,_cambiar.bind("vidrio"))
