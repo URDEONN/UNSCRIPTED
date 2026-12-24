@@ -207,7 +207,7 @@ func generar(preparado := {}) -> void:
 		camara.actualizar()
 	bosque.exclusion.clear()
 	if editor.is_inside_tree():
-		editor.reiniciar(preparado.get("ciudad"))
+		editor.reiniciar(preparado.get("ciudad"),preparado.get("obras"))
 	mundo.add_child(terreno)
 	terreno.construir(mapa)
 	if not bosque.is_inside_tree():
@@ -417,7 +417,7 @@ func _unhandled_input(e: InputEvent) -> void:
 		camara.restaurar()
 	elif e.is_action_pressed("pausa"):
 		pausado = not pausado
-	elif e.is_action_pressed("seguir") and cantidad>0:
+	elif e.is_action_pressed("seguir") and not flota.coches.is_empty():
 		camara.seguimiento = (camara.seguimiento+2)%(flota.coches.size()+1)-1
 		if camara.seguimiento>=0:
 			camara.nivel = 2
@@ -440,6 +440,9 @@ func _unhandled_input(e: InputEvent) -> void:
 		else:
 			alternar_menu()
 	elif e.is_action_pressed("regenerar"):
+		if ensayo.mantenido:
+			menu.notificar("F8 · Restaura el ensayo antes de cambiar de mundo")
+			return
 		if (editor.ciudad.siguiente!=1 or not editor.ciudad.talados.is_empty()):
 			_proteger_semilla()
 			return
@@ -557,7 +560,8 @@ func alternar_lab() -> void:
 		preload("res://ui/estilo_comarca.gd").aparecer(lab)
 	else:
 		lab.hide()
-		ensayo.restaurar(self)
+		if not ensayo.mantenido:
+			ensayo.restaurar(self)
 		if desde_pausa:
 			var previa := anterior_pausa
 			menu.principal()
@@ -565,6 +569,8 @@ func alternar_lab() -> void:
 		else:
 			restaurar_hud()
 		desde_pausa = false
+		if ensayo.mantenido:
+			menu.notificar("Ensayo activo · F8 para restaurar")
 	mando_tiempo.actualizar()
 
 func visibilidad(activa: bool) -> void:

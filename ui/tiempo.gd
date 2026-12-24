@@ -131,7 +131,7 @@ func actualizar() -> void:
 	visible = not juego.lab.visible and not juego.menu.visible
 	_accesos()
 	var r = juego.reloj
-	hora.text = r.texto().replace("   "," · ")+(" · F6" if juego.ensayo_luz else "")+"  ▾"
+	hora.text = r.texto().replace("   "," · ")+(" · F8" if juego.ensayo.mantenido else (" · F6" if juego.ensayo_luz else ""))+"  ▾"
 	hora.icon = dia if r.altura_solar()>0. else noche
 	pausa.icon = seguir if juego.pausado else detener
 	pausa.text = "REANUDAR" if juego.pausado else ("LÍMITE" if r.limitada else "PAUSA")

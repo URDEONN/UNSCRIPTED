@@ -116,7 +116,7 @@ func centrar() -> void:
 	scale = Vector2.ONE*minf(juego.preferencias.barra*.01,maxf(.1,limite))
 	position = Vector2((ventana.x-size.x)*.5,ventana.y-size.y-10)
 
-func reiniciar(preparada: Ciudad = null) -> void:
+func reiniciar(preparada: Ciudad = null,anteriores: Obras = null) -> void:
 	for nodo: Node in modelos.values():
 		nodo.free()
 	modelos.clear()
@@ -125,12 +125,17 @@ func reiniciar(preparada: Ciudad = null) -> void:
 	ciudad = preparada if preparada else Ciudad.new(juego.mapa)
 	if not preparada:
 		juego.trafico.desvio = preload("res://simulation/urbanismo/desvio.gd").new(ciudad)
-	obras = Obras.new(ciudad,juego.terreno,juego.bosque)
 	juego.bosque.talados = ciudad.talados
-	ciudad.tala_modificada.connect(juego.bosque.actualizar_tala)
-	ciudad.cambio.connect(cambio)
-	ciudad.etapa.connect(mostrar)
-	ciudad.acceso_modificado.connect(_actualizar_acceso)
+	if anteriores:
+		# La ciudad suspendida conserva su historial y las señales originales.
+		obras = anteriores
+		obras.terreno = juego.terreno
+	else:
+		obras = Obras.new(ciudad,juego.terreno,juego.bosque)
+		ciudad.tala_modificada.connect(juego.bosque.actualizar_tala)
+		ciudad.cambio.connect(cambio)
+		ciudad.etapa.connect(mostrar)
+		ciudad.acceso_modificado.connect(_actualizar_acceso)
 	seleccion = -1
 	limpiar()
 	if is_inside_tree() and visible:

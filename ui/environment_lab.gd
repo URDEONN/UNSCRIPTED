@@ -40,6 +40,7 @@ var estado_sol := TextureRect.new()
 var modos := []
 var sombra := CheckButton.new()
 var confirmar: Button
+var mantener: Button
 var nueva: Button
 var quitar: Button
 var volver: Button
@@ -126,13 +127,16 @@ func montar(j: Node) -> void:
 	mensaje.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	columna.add_child(HSeparator.new())
 	var pie := _fila(columna)
-	volver = _boton(pie,"VOLVER AL CICLO SOLAR",_ciclo)
+	volver = _boton(pie,"CICLO SOLAR",_ciclo)
 	Estilo.plano(volver,16)
 	volver.size_flags_horizontal = SIZE_EXPAND_FILL
 	volver.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	volver.add_theme_color_override("font_color",Estilo.SOL)
 	var r := _boton(pie,"RESTAURAR",_restaurar)
 	r.add_theme_font_override("font",Estilo.TITULO)
+	mantener = _boton(pie,"MANTENER",_mantener)
+	mantener.add_theme_font_override("font",Estilo.TITULO)
+	mantener.tooltip_text = "Aplica el ensayo y déjalo activo al salir de F8 hasta pulsar Restaurar."
 	confirmar = _boton(pie,"APLICAR",_aplicar)
 	confirmar.add_theme_font_override("font",Estilo.TITULO)
 	Estilo.principal(confirmar)
@@ -161,11 +165,12 @@ func seleccionar(i: int) -> void:
 		paginas[k].visible = k==i
 		pestanas[k].set_pressed_no_signal(k==i)
 	Estilo.aparecer(paginas[i])
-	mensaje.text = "Vista temporal · Los cambios se descartan al cerrar."
+	mensaje.text = "Ensayo activo · Restaurar vuelve a la partida original." if juego.ensayo.mantenido else "Aplicar para comparar · Mantener para seguir jugando con los cambios."
 	if pagina==2 and _protegida():
 		mensaje.text = "Semilla protegida por construcciones o tala. Crea otro mundo."
 	volver.visible = i==0
 	confirmar.visible = i!=5
+	mantener.visible = i!=5 and not juego.ensayo.mantenido
 	quitar.text = "Eliminar"
 	reset_size.call_deferred()
 
@@ -298,11 +303,12 @@ func sincronizar(v: Dictionary) -> void:
 		elif campos[k] is OptionButton:
 			campos[k].select(int(valor))
 	sombra.button_pressed = bool(v.sombras)
-	_faros(v.faros)
+	_faros(juego.ensayo_faros if juego.ensayo.mantenido and juego.ensayo_faros>=0 and not v.has("solar") else v.faros)
 	campos.escenario.disabled = _protegida()
 	campos.semilla.editable = not _protegida()
 	campos.semilla.tooltip_text = "Semilla protegida · Crea otro mundo" if _protegida() else "Se aplicará sobre una copia temporal"
-	sol.set_value_no_signal(v.get("solar",floori(juego.reloj.hora()*60.)))
+	var hora_actual: float = juego.hora_temporal if juego.hora_temporal>=0. else juego.reloj.hora()
+	sol.set_value_no_signal(v.get("solar",floori(hora_actual*60.)))
 	preset_solar = v.get("preset_solar",juego.ensayo_luz and juego.hora_temporal<0.)
 	if not preset_solar:
 		campos.hora.select(_periodo(sol.value))
@@ -399,18 +405,33 @@ func _ciclo() -> void:
 	sincronizando = false
 	mensaje.text = "Ciclo solar de la partida"
 
+func _mantener() -> void:
+	_aplicar()
+	if juego.ensayo.aplicado:
+		juego.ensayo.mantenido = true
+		juego.alternar_lab()
+
 func _aplicar() -> void:
+	juego.ensayo.aplicado = false
 	var v := valores()
 	if (v.semilla!=juego.semilla or v.escenario!=int(juego.mapa.lineal)) and _protegida():
 		juego._proteger_semilla()
 		return
+	var con_ciclo: bool = not juego.ensayo_luz and not preset_solar
 	aplicar.emit(v)
-	if not preset_solar:
+	if not juego.ensayo.aplicado:
+		return
+	if con_ciclo:
+		juego.ciclo()
+		_faros(v.faros)
+	elif not preset_solar:
 		_solar(sol.value)
-	mensaje.text = "Comparación temporal · Cierra para volver a la partida."
+	mensaje.text = "Ensayo activo · F8 para volver al juego." if juego.ensayo.mantenido else "Comparación temporal · Mantener conserva los cambios al cerrar."
 
 func _restaurar() -> void:
 	restaurar.emit()
+	juego.menu.aviso.hide()
+	mantener.visible = pagina!=5
 	sincronizar(juego.ajustes())
 	mensaje.text = "Ensayo restaurado."
 

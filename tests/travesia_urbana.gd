@@ -7,7 +7,9 @@ const Datos = preload("res://simulation/vehicles/transito.gd")
 func _initialize() -> void:
 	var m := Mapa.new(37127,Mapa.TRAVESIA)
 	var c := Ciudad.new(m)
-	var t := Datos.new(m,28,64.)
+	var densidad := 32. if "densidad" in OS.get_cmdline_user_args() else -1.
+	var t := Datos.new(m,28,64.,Datos.CANTIDAD_TIPOS,densidad)
+	var prevista := roundi(m.longitud*.032)*2 if densidad>0. else 56
 	t.desvio = Datos.Desvio.new(c)
 	var eje: Curve2D = c.vias[0].curva
 	var medio := eje.get_baked_length()*.5
@@ -32,5 +34,5 @@ func _initialize() -> void:
 			if not t.desvio.urbanos.has(u.id):
 				minimo = minf(minimo,u.separacion)
 	print("Travesía 120 s · flota ",t.flota.size()," accesos ",c.red.accesos.size()," sentidos ",sentidos.keys()," urbanos máx ",maximo," viajes ",t.desvio.viajes," completados ",t.desvio.completos," margen rural ",minimo)
-	var ok := c.red.accesos.size()==2 and t.flota.size()==56 and sentidos.size()==2 and t.desvio.completos>0 and minimo>=0.
+	var ok := c.red.accesos.size()==2 and t.flota.size()==prevista and sentidos.size()==2 and t.desvio.completos>0 and minimo>=0.
 	quit(0 if ok else 1)
