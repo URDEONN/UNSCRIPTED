@@ -110,6 +110,10 @@ func seleccionar(i: int) -> void:
 	datos.text = fila.nombre+"  ·  "+fila.id.left(6)+"\n"
 	datos.text += fila.clase+("  ·  "+fila.etiqueta if fila.etiqueta else "")+"\n"
 	datos.text += "%s   ·   %s\n%d edificios   ·   Semilla %d"%[fila.hora,fila.version,fila.edificios,fila.semilla]
+	if fila.get("solar") is Dictionary and fila.solar.get("segundos") is float:
+		var reloj := preload("res://core/reloj.gd").new()
+		reloj.segundos = fila.solar.segundos
+		datos.text += "\nHora del mundo · "+reloj.texto()
 	if not foto.visible:
 		datos.text += "\nSin miniatura"
 	if fila.hora.begins_with("≈"):

@@ -139,3 +139,11 @@ Raíz `C:\Users\eduar\Documents\UNSCRIPTED\captures\diagnostics\`. Los nombres i
 |20261219_180103_546756_MCP_TEST.png|768×432, segunda prueba MCP|
 
 SHA-256 de ambos cubos `f06ca68d2c8f5dd57f156ac17e333acbafd39fc7dbc313f2c6e50b09bb2343b9`.
+
+## Interfaz 02B.3
+
+En Windows PowerShell, `.\tools\Sprint-02B3.ps1` sin argumentos abre el juego. Jugar, Barrio, Laboratorio y Galeria son interactivos. Miniaturas actualiza la caché de PreviewLab y -Forzar regenera las 47 vistas.
+
+Pruebas recorre la escena con eventos de ratón y teclado, mide cien ciclos de pausa y F8 tras el calentamiento, prueba pantalla completa con reversión y compara dos renders del catálogo. Capturas añade los PNG privados de las escenas. Comparar acepta -Referencias con una carpeta externa y usa las capturas before y after de `.local/captures/sprint_02b3/`. La referencia conceptual se revisa a ojo. Rendimiento registra dos series con VSync desactivado. Regresion invoca la batería 02B.2 y Validar combina la comprobación visual con esa batería.
+
+Partidas es opcional. Recibe -CarpetaPartidas con A.uns, B.uns y C.uns o localiza los casos por contenido. Crea copias privadas, las abre mediante el catálogo y comprueba la recarga en otro proceso. Solo se admite evidencia local.

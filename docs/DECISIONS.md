@@ -41,3 +41,7 @@
 |12 · Cruces compartidos|La interpolación de códigos de material creaba manchas entre tierra y asfalto.|Usar campos de distancia por perfil sobre la misma triangulación. El asfalto tiene prioridad y la acera se estrecha junto a perfiles sin vereda.|
 |13 · Navegación 02B|La excursión única perdía vigencia al prolongar la calle.|Planificar por carril y tiempo de viaje. Reservar movimientos conflictivos y conservar al vehículo aislado en espera de una conexión.|
 |14 · Partidas locales|Perder un archivo durante una sustitución dañaría el mundo.|Crear generaciones independientes por ID, verificar los bytes y preparar la simulación antes de cambiar la escena. Separar los ensayos de F8.|
+
+## 02B.3 · Interfaz y estado
+
+Los controles del CanvasLayer comparten un Theme nativo. La cabecera reutiliza la textura limpia del mundo detenido. Las vistas de construcción se generan fuera del juego y se identifican por perfil, geometría, sentido o variante. La comparación de F8 conserva el estado vivo y separa la flota y el terreno cuando se aplican parámetros de simulación. Las preferencias del cliente son independientes del esquema 3.

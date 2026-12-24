@@ -11,7 +11,7 @@ config_version=5
 [application]
 
 config/name="UNSCRIPTED"
-config/version="0.2B.2"
+config/version="0.2B.3"
 run/main_scene="res://scenes/main/rural.tscn"
 config/features=PackedStringArray("4.8", "Forward Plus")
 

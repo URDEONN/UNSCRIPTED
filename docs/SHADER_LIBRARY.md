@@ -14,3 +14,7 @@
 |Propuesto S02|Distorsión térmica|Ruido, pantalla, intensidad, máscara y tiempo.|Copia de pantalla y lecturas extra. Desactivable en calidad baja.|
 
 La retícula se vio en Forward+ y se ejecutó con Mobile y Compatibility. Para calificar cambios comparar capturas de cámara fija y desplazamiento en cada backend. Medir con el shader activado y desactivado con la misma carga. El presupuesto de la escena completa no mide un shader aislado.
+
+## Interfaz 02B.3
+
+En rendering/shaders, vidrio.gdshader muestrea la textura del mundo en cada panel con tres niveles de calidad. portada.gdshader compone el panorama monocromo y su fundido. miniatura.gdshader resalta la silueta alfa de la muestra seleccionada. Se usan sobre controles 2D sin modificar los materiales del mundo.

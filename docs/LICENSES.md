@@ -15,3 +15,11 @@ Las utilidades instaladas por pip para uso local se mantienen separadas. Consult
 ## Autoría de 02A
 
 Se generan localmente las formas de edificios, cierres, vehículos de calibración mediante los modelos propios de 01, iconos, señalética y materiales. Sin recursos importados ni nuevas obligaciones de redistribución. Se revisaron las licencias MIT de los núcleos de Godot Road Generator, Building Generator, CityCrafter3D (en addons/citycrafter) y Terrain3D. Las licencias de código no se extendieron a sus bibliotecas de muestra. Ningún modelo, textura ni ejemplo de Kenney se utilizó o incorporó. Las cinco fotografías privadas disponibles y los vídeos sólo se emplearon para observación. Los ejecutables, fotografías, capturas y secuencias permanecen fuera de Git.
+
+## Recursos de interfaz 02B.3
+
+- Inter Variable de rsms/inter, Bebas Neue y Barlow Condensed de google/fonts. SIL OFL 1.1. Textos junto a las fuentes en ui/fonts.
+- Iconos de Lucide (ISC y avisos de origen incluidos) y Phosphor (MIT). Véanse ui/icons/Lucide-LICENSE.txt y Phosphor-Icons-LICENSE.txt.
+- Encuadre de PreviewLab adaptado de ProtoForge Kit Browser, revisión f72ec64. Licencia MIT junto a la escena en scenes/laboratories.
+- Comparador de capturas de Godot Visual Regression, revisión cd5098e. Licencia MIT en tests/Godot-Visual-Regression-LICENSE.txt.
+- Miniaturas producidas con los generadores de UNSCRIPTED. Las referencias privadas no se distribuyen.

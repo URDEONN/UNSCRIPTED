@@ -14,6 +14,8 @@ var creado := 0
 var pendiente := ""
 var archivo := ""
 var entrada: LineEdit
+var portada: Control
+var ancho_pausa := -1
 var fondo := ColorRect.new()
 var intervalo := 10
 var contador := 0.
@@ -52,7 +54,7 @@ func montar(j: Node) -> void:
 	juego = j
 	set_process(false)
 	theme = Estilo.tema()
-	add_theme_stylebox_override("panel",Estilo.panel(18,15))
+	Estilo.cristal(self,j,18,15,22)
 	add_child(lista)
 	lista.custom_minimum_size.x = 370
 	lista.add_theme_constant_override("separation",6)
@@ -62,7 +64,7 @@ func montar(j: Node) -> void:
 	resized.connect(centrar)
 	get_viewport().size_changed.connect(centrar)
 	get_tree().auto_accept_quit = false
-	fondo.color = Color("09191177")
+	fondo.color = Color("08090a49")
 	j.interfaz.add_child(fondo)
 	fondo.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	fondo.hide()
@@ -94,7 +96,35 @@ func nueva_identidad() -> void:
 	cambios = false
 
 func centrar() -> void:
-	position = (get_viewport_rect().size-size)*.5
+	var pantalla := get_viewport_rect().size
+	position = Vector2(ceilf(pantalla.x*.015),maxf(6.,(pantalla.y-size.y)*.5)) if pagina=="pausa" else (pantalla-size)*.5
+	if pagina=="pausa" and is_instance_valid(portada):
+		var k := clampf(minf(pantalla.x/1672.,pantalla.y/940.),.55,1.6)
+		if ancho_pausa==roundi(462*k):
+			return
+		lista.custom_minimum_size.x = roundf(462*k)
+		if lista.get_child_count()==9:
+			ancho_pausa = roundi(462*k)
+		reset_size.call_deferred()
+		portada.custom_minimum_size.y = roundf(350*k)
+		for n in lista.get_children():
+			if n is Button:
+				n.custom_minimum_size.y = roundf(58*k)
+				n.add_theme_font_size_override("font_size",roundi(27*k))
+				n.add_theme_constant_override("icon_max_width",roundi(36*k))
+				n.add_theme_constant_override("h_separation",roundi(34*k))
+				if n.has_node("Atajo"):
+					var pista := n.get_node("Atajo") as Label
+					pista.add_theme_font_size_override("font_size",roundi(19*k))
+					pista.offset_left = -56*k
+					pista.offset_right = -16*k
+					pista.offset_top = -15*k
+					pista.offset_bottom = 15*k
+				var vacio := Estilo.caja(Color.TRANSPARENT,roundi(32*k),0)
+				for estado: String in ["normal","hover","pressed"]:
+					n.add_theme_stylebox_override(estado,vacio)
+		var estilo: StyleBoxFlat = get_theme_stylebox("panel")
+		estilo.content_margin_bottom = 67*k
 
 func notificar(texto: String) -> void:
 	aviso.text = texto
@@ -109,7 +139,7 @@ func sucio() -> bool:
 func reloj(dt: float) -> void:
 	if aviso.visible and Time.get_ticks_msec()>hasta:
 		aviso.hide()
-	if intervalo==0 or visible or procesando or not sucio():
+	if juego.lab.visible or intervalo==0 or visible or procesando or not sucio():
 		return
 	contador += dt
 	if contador>=intervalo*60:
@@ -117,7 +147,7 @@ func reloj(dt: float) -> void:
 		guardar("",true)
 
 func guardar(nuevo := "",auto := false) -> bool:
-	if procesando:
+	if procesando or juego.lab.visible:
 		return false
 	procesando = true
 	var otro := not nuevo.is_empty()
@@ -184,49 +214,64 @@ func _aplicar(mundo: Dictionary) -> void:
 	creado = s.creado
 	_limpio()
 	hide()
+	_restaurar_vista()
 	procesando = false
 	notificar("Partida recuperada · "+nombre)
 
 func boton(texto: String,accion: Callable,icono := "",tecla := "") -> Button:
 	var b := Button.new()
-	b.text = texto
+	b.text = texto.to_upper() if pagina=="pausa" else texto
 	b.pressed.connect(accion)
 	b.focus_mode = Control.FOCUS_ALL
 	b.custom_minimum_size.y = 38
 	if icono:
-		b.icon = Estilo.icono(icono)
+		b.icon = Estilo.icono(icono,56 if pagina=="pausa" else 20)
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	if tecla:
+	if pagina=="pausa":
+		Estilo.plano(b,27)
+		b.tooltip_text = tecla if tecla!="F8" else "F8 · Comparación temporal"
+	if tecla=="F8":
 		var pista := Label.new()
+		pista.name = "Atajo"
 		pista.text = tecla
-		pista.add_theme_font_size_override("font_size",13)
+		pista.add_theme_font_size_override("font_size",18)
+		pista.add_theme_font_override("font",Estilo.TITULO)
 		pista.add_theme_color_override("font_color",Estilo.PINO if icono=="seguir" else Estilo.NIEBLA)
-		pista.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		pista.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		pista.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		pista.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		b.add_child(pista)
-		pista.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		pista.offset_right = -14
-	if icono=="seguir" or accion==crear_mundo or accion==_crear:
+		pista.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
+		var marco := Estilo.caja(Color("191919c0"),3,1,5)
+		marco.set_border_width_all(1)
+		marco.border_color = Estilo.NIEBLA
+		pista.add_theme_stylebox_override("normal",marco)
+	if accion==crear_mundo or accion==_crear:
 		Estilo.principal(b)
-	elif icono=="salir" or texto.begins_with("Eliminar"):
+	elif texto.begins_with("Eliminar") or "sin guardar" in texto:
 		b.add_theme_color_override("font_color",Color("edb198"))
 	lista.add_child(b)
 	return b
 
 func _pagina(clave: String,titulo: String) -> void:
 	pagina = clave
+	ancho_pausa = -1
 	for n in lista.get_children():
 		lista.remove_child(n)
 		n.queue_free()
+	var fondo_pagina: StyleBoxFlat = get_theme_stylebox("panel")
+	fondo_pagina.content_margin_left = 1 if clave=="pausa" else 22
+	fondo_pagina.content_margin_right = fondo_pagina.content_margin_left
+	fondo_pagina.content_margin_top = 1 if clave=="pausa" else 18
+	fondo_pagina.content_margin_bottom = 18
+	lista.custom_minimum_size.x = 435
+	lista.add_theme_constant_override("separation",0 if clave=="pausa" else 10)
 	if clave=="pausa":
-		var paisaje := Control.new()
-		paisaje.custom_minimum_size.y = 84
-		paisaje.draw.connect(_portada.bind(paisaje))
-		paisaje.resized.connect(paisaje.queue_redraw)
-		lista.add_child(paisaje)
+		portada = preload("res://ui/portada.gd").new()
+		lista.add_child(portada)
+		portada.montar(juego)
 	else:
-		var encabezado := Label.new()
+		var encabezado := Estilo.rotulo("",24)
 		encabezado.text = titulo.replace("   /   ","    ·    ")
 		encabezado.add_theme_color_override("font_color",Estilo.SALVIA)
 		encabezado.tooltip_text = encabezado.text
@@ -234,8 +279,10 @@ func _pagina(clave: String,titulo: String) -> void:
 		encabezado.mouse_filter = Control.MOUSE_FILTER_STOP
 		encabezado.custom_minimum_size.y = 31
 		lista.add_child(encabezado)
+	centrar()
 	reset_size.call_deferred()
 	centrar.call_deferred()
+	Estilo.aparecer(lista)
 	_enfocar.call_deferred(clave)
 
 func _enfocar(clave: String) -> void:
@@ -254,36 +301,22 @@ func _enfocar(clave: String) -> void:
 			control.grab_focus()
 			return
 
-func _portada(p: Control) -> void:
-	# Viñeta dibujada sólo cuando cambia el tamaño o se abre la pausa.
-	var w := p.size.x
-	var fuente := get_theme_default_font()
-	p.draw_string(fuente,Vector2(5,22),"UNSCRIPTED",HORIZONTAL_ALIGNMENT_LEFT,-1,21,Estilo.PAPEL)
-	p.draw_string(fuente,Vector2(5,46),"EN PAUSA",HORIZONTAL_ALIGNMENT_LEFT,-1,13,Estilo.SOL)
-	p.draw_circle(Vector2(w-58,21),14,Estilo.SOL)
-	for i in 3:
-		var linea := PackedVector2Array([Vector2(w-182,54)])
-		for x in range(-180,0,3):
-			var h := (15.-i*3.+sin(x*.047+i*2.)*8.+cos(x*.11+i)*3.)*minf(1.,(x+180)/95.)
-			linea.append(Vector2(w+x,54-maxf(1.,roundf(h))*2.))
-		linea.append(Vector2(w-3,54))
-		p.draw_colored_polygon(linea,[Color("638172"),Color("3e6154"),Color("284636")][i])
-	for x in [20,31,43,97,112,124,132]:
-		var h: int = 12+x%17
-		p.draw_colored_polygon(PackedVector2Array([Vector2(w-x-7,54),Vector2(w-x,54-h),Vector2(w-x+7,54)]),Estilo.PINO)
-	var comarca := nombre if nombre else "Comarca %d"%juego.semilla
-	var fecha: String = juego.reloj.texto()
-	p.draw_string(fuente,Vector2(5,75),comarca,HORIZONTAL_ALIGNMENT_LEFT,w-138,15,Estilo.NIEBLA)
-	p.draw_string(fuente,Vector2(w-128,75),fecha,HORIZONTAL_ALIGNMENT_RIGHT,124,14,Estilo.NIEBLA)
+func _restaurar_vista() -> void:
+	juego.mundo.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	juego.restaurar_hud()
 
 func abrir() -> void:
 	if visible:
 		return
+	if juego.lab.visible:
+		juego.alternar_lab()
 	juego.visibilidad(true)
 	juego.anterior_pausa = juego.pausado
 	juego.pausado = true
 	juego.camara.arrastrando = false
-	juego.lab.hide()
+	juego.ocultar_hud()
+	aviso.hide()
+	juego.mundo.render_target_update_mode = SubViewport.UPDATE_ONCE
 	fondo.show()
 	show()
 	juego.mando_tiempo.actualizar()
@@ -292,6 +325,7 @@ func reanudar() -> void:
 	hide()
 	pendiente = ""
 	juego.pausado = juego.anterior_pausa
+	_restaurar_vista()
 	juego.mando_tiempo.actualizar()
 
 func _notification(what: int) -> void:
@@ -301,15 +335,37 @@ func _notification(what: int) -> void:
 func principal() -> void:
 	abrir()
 	pendiente = ""
+	if pagina=="pausa" and is_instance_valid(portada):
+		portada.actualizar(juego)
+		centrar()
+		reset_size.call_deferred()
+		_enfocar.call_deferred("pausa")
+		_entrada.call_deferred()
+		return
 	_pagina("pausa","UNSCRIPTED    /    PAUSA")
 	boton("Reanudar",reanudar,"seguir","Esc")
 	boton("Guardar partida",rapido,"guardar","Ctrl + S")
-	boton("Guardar como…",como,"copia","Ctrl + Mayús + S")
-	boton("Cargar partida…",selector,"cargar","Ctrl + O")
-	boton("Continuar última partida",solicitar.bind("ultima"),"ultima")
+	boton("Guardar como",como,"copia","Ctrl + Mayús + S")
+	boton("Cargar partida",selector,"cargar","Ctrl + O")
 	boton("Nuevo mundo",nuevo_mundo,"nuevo")
+	boton("Laboratorio de entorno",juego.alternar_lab,"laboratorio","F8")
 	boton("Opciones",opciones,"ajustes")
 	boton("Salir",solicitar.bind("salir"),"salir")
+	centrar()
+	_entrada.call_deferred()
+
+var animacion_entrada: Tween
+
+func _entrada() -> void:
+	if visible and pagina=="pausa" and Estilo.animar:
+		if animacion_entrada and animacion_entrada.is_valid():
+			animacion_entrada.kill()
+		animacion_entrada = create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		animacion_entrada.tween_method(_deslizar,-38.,0.,.17)
+
+func _deslizar(desfase: float) -> void:
+	if visible and pagina=="pausa":
+		position.x = ceilf(get_viewport_rect().size.x*.015)+desfase
 
 func rapido() -> void:
 	if guardar() and visible:
@@ -350,6 +406,8 @@ func selector(grupo := "") -> void:
 
 func mostrar_catalogo(filas: Array,grupo: String) -> void:
 	_pagina("carga","CARGAR   /   "+("Versiones del mundo" if grupo else "Mundos")+"    ·    Hora local")
+	if not grupo and not filas.is_empty():
+		boton("Continuar última partida",solicitar.bind("ultima"),"ultima")
 	var catalogo := Catalogo.new()
 	lista.add_child(catalogo)
 	catalogo.montar(self,filas,grupo)
@@ -401,6 +459,11 @@ func nuevo_mundo() -> void:
 	abrir()
 	_pagina("nuevo","NUEVO MUNDO   /   Semilla actual %d"%juego.semilla)
 	entrada = LineEdit.new()
+	var nota := Label.new()
+	nota.visible = get_viewport_rect().size.y>=610
+	nota.text = "La semilla define el terreno y la ruta.\nSe creará una partida independiente."
+	nota.add_theme_color_override("font_color",Estilo.NIEBLA)
+	lista.add_child(nota)
 	entrada.max_length = 64
 	entrada.accessibility_name = "Nombre del nuevo mundo"
 	entrada.placeholder_text = "Nombre del nuevo mundo"
@@ -415,7 +478,8 @@ func nuevo_mundo() -> void:
 	boton("Semilla aleatoria",aleatoria)
 	boton("Previsualizar relieve, bosque y carretera · v2",_previsualizar)
 	previa = TextureRect.new()
-	previa.custom_minimum_size = Vector2(168,168)
+	previa.custom_minimum_size = Vector2(112,108) if get_viewport_rect().size.y<610 else Vector2(168,168)
+	previa.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	previa.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	previa.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	lista.add_child(previa)
@@ -462,7 +526,16 @@ func crear_mundo() -> void:
 	solicitar("nuevo")
 
 func opciones() -> void:
-	_pagina("opciones","OPCIONES   /   Autoguardado")
+	_pagina("opciones","OPCIONES")
+	var ajustes := preload("res://ui/opciones.gd").new()
+	lista.add_child(ajustes)
+	ajustes.montar(juego)
+	var fila := HBoxContainer.new()
+	lista.add_child(fila)
+	var texto := Label.new()
+	texto.text = "Autoguardado"
+	texto.custom_minimum_size.x = 275
+	fila.add_child(texto)
 	var eleccion := OptionButton.new()
 	for minutos: int in INTERVALOS:
 		eleccion.add_item("Cada %d minutos"%minutos if minutos else "Desactivado")
@@ -475,7 +548,8 @@ func opciones() -> void:
 		if cfg.save(preferencias)!=OK:
 			notificar("Ajuste temporal. No se pudo guardar la preferencia.")
 	)
-	lista.add_child(eleccion)
+	eleccion.size_flags_horizontal = SIZE_EXPAND_FILL
+	fila.add_child(eleccion)
 	boton("Volver",principal)
 
 func solicitar(accion: String) -> void:

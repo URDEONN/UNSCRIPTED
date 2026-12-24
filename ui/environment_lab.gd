@@ -27,148 +27,441 @@ var comparaciones := OptionButton.new()
 var conf := ConfigFile.new()
 
 
-static func estilo() -> StyleBoxFlat:
-	var caja := StyleBoxFlat.new()
-	caja.bg_color = Color("141e1dfa")
-	caja.border_color = Color("93aa77")
-	caja.border_width_top = 3
-	caja.set_corner_radius_all(6)
-	caja.content_margin_left = 18
-	caja.content_margin_right = 18
-	caja.content_margin_top = 14
-	caja.content_margin_bottom = 14
-	return caja
+const Estilo = preload("res://ui/estilo_comarca.gd")
+const SECCIONES := ["LUZ","CÁMARA","NATURALEZA","TRÁFICO","DIAGNÓSTICO","ENSAYOS"]
+var juego: Node
+var nombre := LineEdit.new()
+var paginas: Array[VBoxContainer] = []
+var pestanas: Array[Button] = []
+var pagina := 0
+var sol := HSlider.new()
+var lectura := Estilo.rotulo("",20)
+var estado_sol := TextureRect.new()
+var modos := []
+var sombra := CheckButton.new()
+var confirmar: Button
+var nueva: Button
+var quitar: Button
+var volver: Button
+var sincronizando := false
+var preset_solar := false
+var columna_actual: VBoxContainer
+var informe := Label.new()
 
-
-func _ready() -> void:
-	add_theme_stylebox_override("panel",estilo())
-	set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE)
-	offset_left = 22
-	offset_right = 432
-	offset_top = 22
-	offset_bottom = -22
-	var scroll := ScrollContainer.new()
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	add_child(scroll)
-	scroll.add_child(columna)
-	columna.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	columna.add_theme_constant_override("separation",6)
-	var titulo := Label.new()
-	titulo.text = "EnvironmentLab"
-	titulo.add_theme_font_size_override("font_size",24)
-	columna.add_child(titulo)
-	_seccion("COMPARACIÓN    /    F8 para cerrar")
-	_opcion("capa","Vista técnica",VISTAS)
-	campos.capa.item_selected.connect(func(i: int) -> void: capa.emit(i))
-	_opcion("preset","Resolución",["480 × 270","640 × 360","960 × 540","1920 × 1080","720 × 720"])
-	_opcion("calidad","Calidad",["Baja","Media","Alta"])
-	_opcion("hora","Iluminación",["Mañana","Mediodía","Tarde","Nublado","Noche"])
-	_numero("angulo","Inclinación",45,70,1)
-	_numero("giro","Giro",-360,360,1)
-	_numero("zoom","Altura de vista",6,94,1)
-	_opcion("sombras","Sombras",["Sin sombras","Proyectadas"])
-	_opcion("faros","Faros",["Apagados","Encendidos","Automáticos"])
-	_numero("saturacion","Saturación",0,1.8,.05)
-	_numero("contraste","Contraste",.5,1.6,.05)
-	_seccion("TERRENO Y CIRCULACIÓN")
-	_numero("semilla","Semilla",1,99999999,1)
-	_numero("arboles","Bosque",0,2,.1)
-	_numero("pasto","Pasto",0,2,.1)
-	_numero("flores","Flores",0,2,.1)
-	_numero("viento","Viento",0,2,.01)
-	_numero("cantidad","Por carril",0,64,1)
-	_numero("kmh","Velocidad km/h",10,95,1)
-	var fila := HBoxContainer.new()
-	columna.add_child(fila)
-	_boton(fila,"Aplicar",func() -> void: aplicar.emit(valores()))
-	_boton(fila,"Restaurar",func() -> void: restaurar.emit())
-	_boton(fila,"Guardar",_guardar)
-	var carga := HBoxContainer.new()
-	columna.add_child(carga)
-	carga.add_child(comparaciones)
-	comparaciones.size_flags_horizontal = SIZE_EXPAND_FILL
-	_boton(carga,"Cargar",_cargar)
+func montar(j: Node) -> void:
+	juego = j
+	theme = Estilo.tema()
+	Estilo.cristal(self,j,19,14,20,.84)
+	position = Vector2(17,18)
+	add_child(columna)
+	columna.add_theme_constant_override("separation",11)
+	var fila := _fila(columna)
+	var titulo := Estilo.rotulo("LABORATORIO DE ENTORNO",25)
+	fila.add_child(titulo)
+	titulo.size_flags_horizontal = SIZE_EXPAND_FILL
+	var atajo := Estilo.rotulo("F8",19)
+	atajo.modulate = Estilo.SOL
+	fila.add_child(atajo)
+	fila.add_child(VSeparator.new())
+	var x := _boton(fila,"",juego.alternar_lab)
+	x.icon = Estilo.icono("cerrar",23)
+	x.tooltip_text = "Cerrar laboratorio · Esc"
+	Estilo.plano(x)
+	columna.add_child(HSeparator.new())
+	var rejilla := GridContainer.new()
+	rejilla.columns = 3
+	columna.add_child(rejilla)
+	for i in SECCIONES.size():
+		var b := _boton(rejilla,SECCIONES[i],seleccionar.bind(i))
+		b.size_flags_horizontal = SIZE_EXPAND_FILL
+		b.toggle_mode = true
+		Estilo.plano(b)
+		b.custom_minimum_size.y = 36
+		b.draw.connect(_linea.bind(b))
+		pestanas.append(b)
+	columna.add_child(HSeparator.new())
+	for i in SECCIONES.size():
+		columna_actual = VBoxContainer.new()
+		columna_actual.add_theme_constant_override("separation",10)
+		paginas.append(columna_actual)
+		columna.add_child(columna_actual)
+		match i:
+			0: _luz()
+			1:
+				_numero("angulo","Inclinación",45,70,1)
+				_numero("giro","Giro",-180,180,1)
+				_numero("altura","Altura del foco",-10,10,.1)
+				_numero("zoom","Zoom",6,125,1)
+				_opcion("preset","Resolución",["480 × 270","640 × 360","960 × 540","1920 × 1080","720 × 720"])
+				_opcion("calidad","Calidad",["Baja","Media","Alta"])
+				_boton(columna_actual,"Restaurar cámara",_camara)
+			2:
+				_numero("semilla","Semilla",1,2147483647,1)
+				_numero("arboles","Bosque",0,2,.1)
+				_numero("pasto","Pasto",0,2,.1)
+				_numero("flores","Flores",0,2,.1)
+				_numero("viento","Viento",0,2,.01)
+				nueva = _boton(columna_actual,"Crear otro mundo…",_nuevo)
+			3:
+				_numero("cantidad","Por carril",0,64,1)
+				_numero("kmh","Velocidad km/h",10,95,1)
+				columna_actual.add_child(informe)
+				informe.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+				campos.cantidad.value_changed.connect(_trafico)
+			4:
+				_opcion("capa","Vista técnica",VISTAS)
+				campos.capa.item_selected.connect(func(i: int) -> void: capa.emit(i))
+				_boton(columna_actual,"Carriles y circulación · F7",func() -> void:
+					campos.capa.select(4)
+					capa.emit(4))
+				_boton(columna_actual,"Exportar diagnóstico · Ctrl + F7",_exportar)
+			5: _ensayos()
 	columna.add_child(mensaje)
-	mensaje.modulate = Color("d2dfaa")
+	mensaje.add_theme_color_override("font_color",Estilo.NIEBLA)
+	mensaje.add_theme_font_size_override("font_size",14)
+	mensaje.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	columna.add_child(HSeparator.new())
+	var pie := _fila(columna)
+	volver = _boton(pie,"VOLVER AL CICLO SOLAR",_ciclo)
+	Estilo.plano(volver,16)
+	volver.size_flags_horizontal = SIZE_EXPAND_FILL
+	volver.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	volver.add_theme_color_override("font_color",Estilo.SOL)
+	var r := _boton(pie,"RESTAURAR",_restaurar)
+	r.add_theme_font_override("font",Estilo.TITULO)
+	confirmar = _boton(pie,"APLICAR",_aplicar)
+	confirmar.add_theme_font_override("font",Estilo.TITULO)
+	Estilo.principal(confirmar)
+	get_viewport().size_changed.connect(_ajustar)
+	_ajustar()
+	seleccionar(0)
 	if conf.load(archivo)==OK:
-		for nombre in conf.get_sections():
-			comparaciones.add_item(nombre)
+		_lista()
 
+func _ajustar() -> void:
+	custom_minimum_size.x = clampf(get_viewport_rect().size.x*.30,468.,565.)
+	var compacto := get_viewport_rect().size.y<670
+	columna.add_theme_constant_override("separation",4 if compacto else 11)
+	for p in paginas:
+		p.add_theme_constant_override("separation",5 if compacto else 11)
+	position = Vector2(10,6) if compacto else Vector2(18,18)
+	reset_size.call_deferred()
 
-func _seccion(texto: String) -> void:
-	var titulo := Label.new()
-	titulo.text = texto
-	titulo.add_theme_font_size_override("font_size",13)
-	titulo.modulate = Color("bed690")
-	columna.add_child(titulo)
+func _linea(b: Button) -> void:
+	if b.button_pressed:
+		b.draw_line(Vector2(11,b.size.y-2),Vector2(b.size.x-11,b.size.y-2),Estilo.SOL,4)
 
+func seleccionar(i: int) -> void:
+	pagina = i
+	for k in paginas.size():
+		paginas[k].visible = k==i
+		pestanas[k].set_pressed_no_signal(k==i)
+	Estilo.aparecer(paginas[i])
+	mensaje.text = "Vista temporal · Los cambios se descartan al cerrar."
+	if pagina==2 and _protegida():
+		mensaje.text = "Semilla protegida por construcciones o tala. Crea otro mundo."
+	volver.visible = i==0
+	confirmar.visible = i!=5
+	quitar.text = "Eliminar"
+	reset_size.call_deferred()
 
-func _boton(fila: Control, texto: String, accion: Callable) -> void:
+func _fila(padre: Control) -> HBoxContainer:
+	var f := HBoxContainer.new()
+	f.add_theme_constant_override("separation",10)
+	padre.add_child(f)
+	return f
+
+func _boton(padre: Control,texto: String,fn: Callable) -> Button:
 	var b := Button.new()
-	b.focus_mode = Control.FOCUS_NONE
 	b.text = texto
-	b.size_flags_horizontal = SIZE_EXPAND_FILL
-	b.pressed.connect(accion)
-	fila.add_child(b)
+	b.pressed.connect(fn)
+	padre.add_child(b)
+	return b
 
+func _campo(clave: String,n: String,c: Control) -> HBoxContainer:
+	var f := _fila(columna_actual)
+	var l := Estilo.rotulo(n.to_upper(),18)
+	l.custom_minimum_size.x = 140
+	f.add_child(l)
+	f.add_child(c)
+	c.size_flags_horizontal = SIZE_EXPAND_FILL
+	campos[clave] = c
+	return f
 
-func _campo(clave: String,nombre: String,valor: Control) -> void:
-	var fila := HBoxContainer.new()
-	var label := Label.new()
-	label.text = nombre
-	label.custom_minimum_size.x = 153
-	fila.add_child(label)
-	fila.add_child(valor)
-	valor.size_flags_horizontal = SIZE_EXPAND_FILL
-	columna.add_child(fila)
-	campos[clave] = valor
-
-
-func _opcion(clave: String,nombre: String,items: Array) -> void:
+func _opcion(clave: String,n: String,items: Array) -> OptionButton:
 	var op := OptionButton.new()
 	op.fit_to_longest_item = false
-	for texto: String in items:
-		op.add_item(texto)
-	_campo(clave,nombre,op)
+	for s in items:
+		op.add_item(s)
+	_campo(clave,n,op)
+	return op
 
+func _numero(clave: String,n: String,minimo: float,maximo: float,paso: float) -> void:
+	var r: Range = SpinBox.new() if clave=="semilla" else HSlider.new()
+	r.min_value = minimo
+	r.max_value = maximo
+	r.step = paso
+	var f := _campo(clave,n,r)
+	if r is HSlider:
+		var l := Estilo.rotulo("",18)
+		l.custom_minimum_size.x = 48
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		f.add_child(l)
+		r.value_changed.connect(func(v: float) -> void: l.text = str(snappedf(v,paso)).replace(".",","))
+		r.value_changed.emit(r.value)
+		if clave in ["saturacion","contraste","angulo","giro","altura","zoom","viento"]:
+			r.value_changed.connect(_vista)
 
-func _numero(clave: String,nombre: String,desde: float,hasta: float,paso: float) -> void:
-	var entrada := SpinBox.new()
-	entrada.max_value = hasta
-	entrada.min_value = desde
-	entrada.step = paso
-	_campo(clave,nombre,entrada)
+func _luz() -> void:
+	columna_actual.add_child(Estilo.rotulo("VISTA TEMPORAL",19))
+	var f := _fila(columna_actual)
+	var op := OptionButton.new()
+	for h: String in ["Mañana","Mediodía","Tarde","Nublado","Noche"]:
+		op.add_item(h)
+	campos.hora = op
+	f.add_child(estado_sol)
+	estado_sol.modulate = Estilo.SOL
+	estado_sol.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
+	f.add_child(op)
+	op.size_flags_horizontal = SIZE_EXPAND_FILL
+	op.item_selected.connect(_hora)
+	f.add_child(lectura)
+	sol.max_value = 1439
+	sol.step = 1
+	sol.custom_minimum_size.y = 23
+	sol.value_changed.connect(_solar)
+	var grad := GradientTexture1D.new()
+	grad.gradient = Gradient.new()
+	grad.gradient.colors = PackedColorArray([Color("ffb229"),Color("102864")])
+	var banda := StyleBoxTexture.new()
+	banda.texture = grad
+	banda.content_margin_top = 5
+	banda.content_margin_bottom = 5
+	sol.add_theme_stylebox_override("slider",banda)
+	for k: String in ["grabber_area","grabber_area_highlight"]:
+		sol.add_theme_stylebox_override(k,StyleBoxEmpty.new())
+	columna_actual.add_child(sol)
+	columna_actual.add_child(HSeparator.new())
+	_campo("sombras","Sombras",sombra)
+	Estilo.plano(sombra)
+	sombra.size_flags_horizontal = SIZE_EXPAND | SIZE_SHRINK_END
+	sombra.alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	for k: String in ["checked","unchecked","checked_disabled","unchecked_disabled"]:
+		var si := k.begins_with("checked")
+		sombra.add_theme_icon_override(k,Estilo.svg('<rect x="0" y="6" width="24" height="12" rx="6" fill="%s"/><circle cx="%d" cy="12" r="5" fill="#fff6df"/>'%["#f5ad32" if si else "#55565a",18 if si else 6],42))
+	sombra.toggled.connect(_vista)
+	var fila := HBoxContainer.new()
+	_campo("faros","Faros",fila)
+	fila.size_flags_horizontal = SIZE_EXPAND | SIZE_SHRINK_END
+	fila.custom_minimum_size.x = 235
+	for i in [2,1,0]:
+		var b := _boton(fila,["NO","SÍ","AUTO"][i],_faros.bind(i))
+		b.toggle_mode = true
+		b.size_flags_horizontal = SIZE_EXPAND_FILL
+		b.add_theme_font_override("font",Estilo.TITULO)
+		modos.append(b)
+	_numero("saturacion","Saturación",0,1.8,.05)
+	_numero("contraste","Contraste",.5,1.6,.05)
 
+func _ensayos() -> void:
+	nombre.placeholder_text = "Nombre del ensayo"
+	nombre.max_length = 42
+	columna_actual.add_child(nombre)
+	_boton(columna_actual,"Guardar ensayo nuevo",_guardar)
+	columna_actual.add_child(comparaciones)
+	comparaciones.fit_to_longest_item = false
+	var fila := _fila(columna_actual)
+	_boton(fila,"Cargar",_cargar)
+	_boton(fila,"Renombrar",_renombrar)
+	quitar = _boton(fila,"Eliminar",_eliminar)
+	quitar.add_theme_color_override("font_color",Estilo.PELIGRO)
+	comparaciones.item_selected.connect(func(_i: int) -> void: quitar.text = "Eliminar")
+
+var modo_faros := 2
+
+func _protegida() -> bool:
+	return juego.editor.ciudad!=null and (juego.editor.ciudad.siguiente!=1 or not juego.editor.ciudad.talados.is_empty())
 
 func sincronizar(v: Dictionary) -> void:
+	sincronizando = true
 	foco = v.get("foco",Vector3.ZERO)
 	for k: String in campos:
-		if campos[k] is SpinBox:
-			campos[k].value = v[k]
-		else:
-			campos[k].select(int(v[k]))
-
+		var valor = v.get(k,foco.y if k=="altura" else 0)
+		if campos[k] is Range:
+			campos[k].value = valor
+		elif campos[k] is OptionButton:
+			campos[k].select(int(valor))
+	sombra.button_pressed = bool(v.sombras)
+	_faros(v.faros)
+	campos.semilla.editable = not _protegida()
+	campos.semilla.tooltip_text = "Semilla protegida · Crea otro mundo" if _protegida() else "Se aplicará sobre una copia temporal"
+	sol.set_value_no_signal(v.get("solar",floori(juego.reloj.hora()*60.)))
+	preset_solar = v.get("preset_solar",juego.ensayo_luz and juego.hora_temporal<0.)
+	if not preset_solar:
+		campos.hora.select(_periodo(sol.value))
+	_mostrar_sol()
+	_trafico(campos.cantidad.value)
+	sincronizando = false
 
 func valores() -> Dictionary:
-	var v := {"foco":foco}
+	var v := {"foco":foco,"sombras":int(sombra.button_pressed),"faros":modo_faros,"solar":sol.value,"preset_solar":preset_solar}
 	for k: String in campos:
-		v[k] = campos[k].value if campos[k] is SpinBox else campos[k].selected
+		if campos[k] is Range:
+			v[k] = campos[k].value
+		elif campos[k] is OptionButton:
+			v[k] = campos[k].selected
+	v.foco.y = v.altura
 	return v
 
+func _mostrar_sol() -> void:
+	lectura.text = "%02d:%02d"%[int(sol.value)/60,int(sol.value)%60]
+	estado_sol.texture = Estilo.icono("sol" if sol.value>=360 and sol.value<1080 else "luna",24)
+
+func _hora(i: int) -> void:
+	sol.set_value_no_signal([540,720,960,780,1320][i])
+	_mostrar_sol()
+	preset_solar = true
+	juego.hora = i
+	juego.ensayo_luz = true
+	juego.hora_temporal = -1.
+	juego.iluminar()
+
+func _periodo(v: float) -> int:
+	return 4 if v<360 or v>=1110 else (0 if v<660 else (1 if v<900 else 2))
+
+func _solar(v: float) -> void:
+	_mostrar_sol()
+	preset_solar = false
+	campos.hora.select(_periodo(v))
+	juego.ensayo_luz = true
+	juego.hora_temporal = v/60.
+	juego.iluminar()
+
+func _vista(_valor: Variant=null) -> void:
+	if sincronizando:
+		return
+	juego.sombras = sombra.button_pressed
+	juego.sol.shadow_enabled = juego.sombras
+	for k: String in ["contraste","saturacion"]:
+		juego.set(k,campos[k].value)
+		juego.lienzo.material.set_shader_parameter(k,campos[k].value)
+	juego.viento = campos.viento.value
+	if pagina==1:
+		var cam = juego.camara
+		cam.foco = Vector3(foco.x,campos.altura.value,foco.z)
+		cam.giro = campos.giro.value
+		cam.angulo = campos.angulo.value
+		cam.size = campos.zoom.value
+		cam.objetivo = cam.size
+		cam.actualizar()
+	juego.actualizar_faros()
+
+func _faros(i: int) -> void:
+	modo_faros = i
+	for k in 3:
+		modos[k].set_pressed_no_signal(k==2-i)
+	if not sincronizando:
+		juego.ensayo_faros = i
+		juego.actualizar_faros()
+
+func _camara() -> void:
+	juego.camara.restaurar()
+	foco = juego.camara.foco
+	for k: String in ["angulo","giro","zoom","altura"]:
+		campos[k].value = {"angulo":50,"giro":0,"zoom":54,"altura":0}[k]
+
+func _trafico(n: float) -> void:
+	informe.text = "%d vehículos en total. "%(n*2)
+	informe.text += "Aplicar reiniciará la circulación en una copia temporal." if n!=juego.cantidad else "La velocidad conserva las rutas."
+
+func _exportar() -> void:
+	var ruta: String = juego.trafico.desvio.exportar()
+	mensaje.text = "Informe en "+ruta if ruta else "No se pudo exportar"
+
+func _ciclo() -> void:
+	juego.ciclo()
+	sol.set_value_no_signal(floori(juego.reloj.hora()*60.))
+	_mostrar_sol()
+	preset_solar = false
+	campos.hora.select(_periodo(sol.value))
+	sincronizando = true
+	_faros(juego.modo_faros)
+	sincronizando = false
+	mensaje.text = "Ciclo solar de la partida"
+
+func _aplicar() -> void:
+	var v := valores()
+	if v.semilla!=juego.semilla and _protegida():
+		juego._proteger_semilla()
+		return
+	aplicar.emit(v)
+	if not preset_solar:
+		_solar(sol.value)
+	mensaje.text = "Comparación temporal · Cierra para volver a la partida."
+
+func _restaurar() -> void:
+	restaurar.emit()
+	sincronizar(juego.ajustes())
+	mensaje.text = "Ensayo restaurado."
+
+func _nuevo() -> void:
+	juego.alternar_lab()
+	juego.menu.nuevo_mundo()
+
+func _lista(actual := "") -> void:
+	comparaciones.clear()
+	for n in conf.get_sections():
+		comparaciones.add_item(n)
+		if n==actual:
+			comparaciones.select(comparaciones.item_count-1)
+	quitar.text = "Eliminar"
+
+func _persistir(actual: String) -> void:
+	if conf.save(archivo)!=OK:
+		mensaje.text = "No se pudo escribir el archivo de ensayos"
+		return
+	_lista(actual)
+	mensaje.text = "Ensayo guardado." if actual else "Ensayo eliminado."
+
+func _valido(n: String) -> bool:
+	if n.is_empty() or n.contains("[") or n.contains("]") or n.contains(";") or conf.has_section(n):
+		mensaje.text = "Elige un nombre válido y distinto."
+		return false
+	return true
 
 func _guardar() -> void:
-	var nombre := "Ensayo %03d" % (comparaciones.item_count+1)
-	conf.set_value(nombre,"ajustes",valores())
-	if conf.save(archivo)!=OK:
-		mensaje.text = "No se pudo escribir el archivo"
-		return
-	comparaciones.add_item(nombre)
-	comparaciones.select(comparaciones.item_count-1)
-	mensaje.text = nombre+" guardado"
+	var n := nombre.text.strip_edges()
+	if n.is_empty():
+		n = "Vista "+Time.get_datetime_string_from_system(false,true)
+	if _valido(n):
+		conf.set_value(n,"ajustes",valores())
+		_persistir(n)
 
+func _renombrar() -> void:
+	var n := nombre.text.strip_edges()
+	if comparaciones.selected>=0 and _valido(n):
+		var anterior := comparaciones.text
+		conf.set_value(n,"ajustes",conf.get_value(anterior,"ajustes"))
+		conf.erase_section(anterior)
+		_persistir(n)
+
+func _eliminar() -> void:
+	if comparaciones.selected<0:
+		return
+	if quitar.text=="Eliminar":
+		quitar.text = "Confirmar"
+		mensaje.text = "Pulsa Confirmar para eliminar «%s»."%comparaciones.text
+		return
+	conf.erase_section(comparaciones.text)
+	_persistir("")
 
 func _cargar() -> void:
-	if comparaciones.selected>=0:
-		var v: Dictionary = conf.get_value(comparaciones.text,"ajustes")
-		sincronizar(v)
-		aplicar.emit(valores())
+	if comparaciones.selected<0:
+		mensaje.text = "Selecciona un ensayo guardado."
+		return
+	var v = conf.get_value(comparaciones.text,"ajustes",{})
+	if not v is Dictionary or not v.has_all(["hora","semilla","sombras","faros","kmh","cantidad"]):
+		mensaje.text = "Ensayo incompatible."
+		return
+	sincronizar(v)
+	mensaje.text = "Valores cargados · Revisa los cambios antes de aplicar."

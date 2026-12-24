@@ -6,7 +6,7 @@ const Barrio = preload("res://simulation/urbanismo/barrio.gd")
 const Obras = preload("res://world/urbanismo/obras.gd")
 const Arq = preload("res://world/urbanismo/arquitectura.gd")
 const Geo = preload("res://rendering/geometria.gd")
-const MODOS := ["Elegir","Vías","Parcelas","Viviendas","Comercio","Servicios","Demoler","Tala"]
+const MODOS := ["Elegir","Vías","Parcelas","Casas","Comercio","Servicios","Demoler","Tala"]
 const TALA := 7
 var radio_tala := 0.
 var elegidos := []
@@ -56,27 +56,13 @@ var candidato := -1
 var cierre: Button
 var resultado := ""
 var mostrar_hasta := 0
-const ICONOS := [
-	[3,2,14,9,9,10,13,15,10,16,7,11,3,15,3,2],
-	[2,16,6,2,12,2,16,16,-1,-1,9,4,9,7,-1,-1,9,11,9,15],
-	[2,6,10,2,16,6,8,10,2,6,2,12,8,16,16,12,16,6,-1,-1,8,10,8,16],
-	[1,9,9,2,17,9,15,9,15,16,11,16,11,11,7,11,7,16,3,16,3,9,1,9],
-	[3,9,3,16,15,16,15,9,-1,-1,1,8,4,3,14,3,17,8,1,8,-1,-1,8,9,8,16],
-	[1,7,9,2,17,7,1,7,-1,-1,4,8,4,14,-1,-1,9,8,9,14,-1,-1,14,8,14,14,-1,-1,1,16,17,16],
-	[2,5,16,5,-1,-1,6,3,12,3,-1,-1,4,6,5,16,14,16,14,6,-1,-1,9,8,9,13],
-	[9,1,3,9,6,9,2,13,8,13,8,17,10,17,10,13,16,13,12,9,15,9,9,1,-1,-1,3,17,15,5]
-]
+const Catalogo = preload("res://ui/previews/catalogo.gd")
+const Ficha = preload("res://ui/previews/ficha.gd")
+var herramientas := preload("res://ui/herramientas.gd").new()
 
-func icono(indice: int) -> ImageTexture:
-	var im := Image.create(19,19,false,Image.FORMAT_RGBA8)
-	var puntos: Array = ICONOS[indice]
-	for i in range(2,puntos.size(),2):
-		var a := Vector2(puntos[i-2],puntos[i-1])
-		var b := Vector2(puntos[i],puntos[i+1])
-		if a.x>=0 and b.x>=0:
-			for j in 41:
-				im.set_pixelv(Vector2i(a.lerp(b,j/40.).round()),Color.WHITE)
-	return ImageTexture.create_from_image(im)
+func _exit_tree() -> void:
+	Catalogo.cache.clear()
+	Estilo.iconos.clear()
 
 func montar(rural: Node) -> void:
 	juego = rural
@@ -98,7 +84,7 @@ func montar(rural: Node) -> void:
 	marcas.material_override = tinta
 	fantasma.material_override = fabrica.material
 	theme = Estilo.tema(true)
-	add_theme_stylebox_override("panel",Estilo.panel(11,9))
+
 	for etiqueta: Label in [estado,detalle]:
 		etiqueta.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		etiqueta.add_theme_font_size_override("font_size",14)
@@ -108,27 +94,7 @@ func montar(rural: Node) -> void:
 	detalle.add_theme_color_override("font_color",Estilo.NIEBLA)
 	panel.add_theme_constant_override("h_separation",5)
 	panel.add_theme_constant_override("v_separation",5)
-	barra.add_theme_constant_override("separation",4)
-	var columna := VBoxContainer.new()
-	add_child(columna)
-	for nodo: Control in [estado,detalle,panel,barra]:
-		columna.add_child(nodo)
-	columna.add_theme_constant_override("separation",5)
-	for i in MODOS.size():
-		var b := boton(barra,MODOS[i],elegir.bind(i))
-		b.icon = icono(i)
-		b.tooltip_text = ("%s · %d"%[MODOS[i],i+1]) if i<6 else ("Retirar obra o vía" if i==6 else "Talar árboles individuales o por área · confirmar antes de cortar")
-	for item: Array in [
-		["deshacer","Deshacer · Ctrl + Z",historia.bind(false)],
-		["rehacer","Rehacer · Ctrl + Y",historia.bind(true)],
-		["ajuste","Ajuste magnético · G",alternar],
-		["cerrar","Cerrar construcción · B",abrir]]:
-		var accion := boton(barra,"",item[2])
-		accion.icon = Estilo.icono(item[0])
-		accion.tooltip_text = item[1]
-		accion.accessibility_name = item[1]
-	barra.get_child(MODOS.size()+2).toggle_mode = true
-	barra.get_child(MODOS.size()+2).set_pressed_no_signal(ajuste)
+	herramientas.instalar(self)
 	get_viewport().size_changed.connect(adaptar)
 	adaptar()
 	set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
@@ -140,24 +106,7 @@ func montar(rural: Node) -> void:
 	hide()
 
 func adaptar() -> void:
-	var w := get_viewport_rect().size.x
-	custom_minimum_size.x = minf(1120.,w-28.)
-	for i in MODOS.size():
-		var b := barra.get_child(i) as Button
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.accessibility_name = MODOS[i]
-		b.text = MODOS[i] if w>=1040. or i==modo else ""
-		b.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT if b.text else HORIZONTAL_ALIGNMENT_CENTER
-		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	for b: Button in panel.get_children():
-		_adaptar_muestra(b,w)
-	reset_size.call_deferred()
-
-func _adaptar_muestra(b: Button,w: float) -> void:
-	if not b.icon is ViewportTexture:
-		return
-	b.add_theme_constant_override("icon_max_width",52 if w<1040. else 96)
-	b.add_theme_font_size_override("font_size",13 if w<1040. else 14)
+	herramientas.adaptar()
 
 func centrar() -> void:
 	position = Vector2((get_viewport_rect().size.x-size.x)*.5,get_viewport_rect().size.y-size.y-10)
@@ -208,68 +157,14 @@ func boton(fila: Container,texto: String,accion: Callable) -> Button:
 	fila.add_child(b)
 	return b
 
-func muestra_vial(nombre: String,arqueada: bool,modelo_vial := "doble",invertida := false) -> ImageTexture:
-	var clave := nombre+str(arqueada)+modelo_vial+str(invertida)
-	if miniaturas.has(clave):
-		return miniaturas[clave]
-	var datos := Ciudad.perfil_vial(nombre,modelo_vial,invertida)
-	var im := Image.create(64,38,false,Image.FORMAT_RGB8)
-	var eje := Curve2D.new()
-	eje.add_point(Vector2(-3,30),Vector2.ZERO,Vector2(45,0) if arqueada else Vector2.ZERO)
-	eje.add_point(Vector2(68,7),Vector2(-21,2) if arqueada else Vector2.ZERO)
-	var central: float = datos.calzada*.5
-	var dirigida := modelo_vial in ["unica","par"]
-	for y in 38:
-		for x in 64:
-			var p := Vector2(x,y)
-			var s := eje.get_closest_offset(p)
-			var d := p.distance_to(eje.sample_baked(s))*.39
-			var color := Color("61683d")
-			if d<datos.ancho*.5:
-				color = Color("555353")
-				if nombre=="Tierra":
-					var rodadura: float = absf(absf(d-absf(datos.laterales[0]))-.8)
-					color = Color("977447") if rodadura<.44 else Color("bb996a")
-				elif d>central:
-					color = Color("c1bbae") if datos.vereda>0 else Color("807363")
-				elif datos.berma>0 and d>central-.45:
-					color = Color("d4d1bf")
-				elif datos.carriles==2 and (nombre=="Ruta" or dirigida) and d<.25 and fmod(s,11.)<6.:
-					color = Color("ddd6b8")
-				if dirigida:
-					var u := (s-eje.get_baked_length()*.5)*(-1. if invertida else 1.)
-					var v: float = absf(d-absf(datos.laterales[0]))
-					if (u>0 and u<6 and v<(6.-u)*.21) or (u>=-6 and u<=0 and v<.45):
-						color = Color("afffea")
-			im.set_pixel(x,y,color.lightened((hash(Vector2i(x,y))%9)*.009))
-	miniaturas[clave] = ImageTexture.create_from_image(im)
-	return miniaturas[clave]
-
-func miniatura(b: Button,codigo: String) -> void:
-	var vista := SubViewport.new()
-	vista.size = Vector2i(96,64)
-	vista.transparent_bg = true
-	vista.own_world_3d = true
-	vista.render_target_update_mode = SubViewport.UPDATE_ONCE
-	b.add_child(vista)
-	vista.add_child(fabrica.instancia({p=Vector2.ZERO,cota=0,giro=0,id=1,tipo=codigo,etapa=5,tam=ciudad.MODELOS[codigo][1]}))
-	var luz := DirectionalLight3D.new()
-	luz.rotation_degrees = Vector3(-54,28,0)
-	luz.light_energy = 2
-	vista.add_child(luz)
-	var cielo := WorldEnvironment.new()
-	cielo.environment = Environment.new()
-	cielo.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	cielo.environment.ambient_light_color = Color("d7d8d4")
-	cielo.environment.ambient_light_energy = .68
-	vista.add_child(cielo)
-	var cam := Camera3D.new()
-	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
-	cam.size = 19
-	vista.add_child(cam)
-	cam.look_at_from_position(Vector3(12,16,23),Vector3(0,2,0))
-	b.icon = vista.get_texture()
-	_adaptar_muestra(b,get_viewport_rect().size.x)
+func ficha(texto: String,clave: String,accion: Callable) -> Ficha:
+	var b := Ficha.new()
+	panel.add_child(b)
+	var textura := Catalogo.obtener(clave)
+	miniaturas[clave] = textura
+	b.preparar(textura,texto,clave)
+	b.pressed.connect(accion)
+	return b
 
 func abrir() -> void:
 	visible = not visible
@@ -281,7 +176,7 @@ func abrir() -> void:
 		m.visible = visible
 	if visible:
 		juego.camara.seguimiento = -1
-		juego.panel.hide()
+		herramientas.actualizar()
 
 func limpiar() -> void:
 	elegidos.clear()
@@ -300,6 +195,7 @@ func _perfil() -> String:
 	return "doble" if not unica else ("unica" if estrecha else "par")
 
 func _vaciar_panel() -> void:
+	panel.custom_minimum_size.y = 0
 	for b in panel.get_children():
 		panel.remove_child(b)
 		b.queue_free()
@@ -307,16 +203,14 @@ func _vaciar_panel() -> void:
 func _selector() -> void:
 	_vaciar_panel()
 	resumen_perfil = _descripcion(Ciudad.perfil_vial(tipo,_perfil(),inversa))
-	for nombre: String in ["Calle","Ruta","Tierra"]:
-		var b := boton(panel,"Carretera" if nombre=="Ruta" else nombre,_superficie.bind(nombre))
+	for nombre: String in ["Calle","Tierra","Ruta"]:
 		var codigo := "par" if estrecha and nombre=="Ruta" else _perfil()
-		b.icon = muestra_vial(nombre,curva,codigo,inversa)
-		b.toggle_mode = true
-		b.set_pressed_no_signal(nombre==tipo)
-		b.tooltip_text = "Carretera de dos carriles con bermas" if nombre=="Ruta" else nombre
+		var b := ficha(nombre,Catalogo.via(nombre,curva,codigo,inversa),_superficie.bind(nombre))
+		b.marcar(nombre==tipo)
+		b.tooltip_text = nombre+" · "+_descripcion(Ciudad.perfil_vial(nombre,codigo,inversa))
 	if not conversion:
-		var trazado := boton(panel,"Curvo" if curva else "Recto",_trazado)
-		trazado.tooltip_text = "Trazado · la curva requiere un punto de control intermedio"
+		var trazado := ficha("Recta" if curva else "Curva",Catalogo.via(tipo,not curva,_perfil(),inversa),_trazado)
+		trazado.tooltip_text = "Cambiar el trazado de "+tipo+" · la curva requiere un punto de control"
 	boton(panel,"Sentido único" if unica else "Doble sentido",_circulacion).tooltip_text = "Alternar circulación"
 	var carriles := boton(panel,"1 carril" if estrecha else "2 carriles",_carriles)
 	carriles.disabled = not unica or tipo=="Ruta"
@@ -333,6 +227,8 @@ func _selector() -> void:
 		detalle.text = "Inicio → control → final   ·   Mayús ajusta el ángulo" if curva else "Inicio → final   ·   Mayús ajusta el ángulo"
 		marcas.hide()
 		cursor = Vector2.INF
+	herramientas.actualizar()
+	panel.queue_sort()
 	reset_size.call_deferred()
 
 func _superficie(nombre: String) -> void:
@@ -422,6 +318,8 @@ func elegir(i: int) -> void:
 		tab.toggle_mode = true
 		tab.set_pressed_no_signal(i==j)
 	adaptar()
+	if i==6:
+		detalle.text = "Demoler · selecciona una obra o una vía desocupada"
 	if i==1:
 		tipo = "Calle"
 		curva = false
@@ -442,9 +340,9 @@ func elegir(i: int) -> void:
 		detalle.text = "R para girar   ·   G para ajuste   ·   Se requiere un acceso a la calle"
 		for codigo: String in tipos:
 			var info: Array = ciudad.MODELOS[codigo]
-			var b := boton(panel,"%s · %s\n%d × %d m"%[codigo,info[0],info[1].x,info[1].y],modelo.bind(codigo))
+			var b := ficha(info[0],codigo+"_"+str(ciudad.siguiente%3),modelo.bind(codigo))
 			b.tooltip_text = "%s · %s · %d m² · %d planta(s) · requiere acceso vial"%[ciudad.CLASES[codigo],info[5],ciudad.AREAS[codigo],info[2]]
-			miniatura(b,codigo)
+			b.tooltip_text += " · %d × %d m"%[info[1].x,info[1].y]
 	elif i==TALA:
 		for radio: int in [0,6,14,24]:
 			boton(panel,"Individual" if not radio else "Radio %d m"%radio,_radio_tala.bind(radio))
@@ -464,6 +362,7 @@ func elegir(i: int) -> void:
 			boton(panel,"Terminar obra",terminar)
 		boton(panel,"Demoler selección",borrar)
 	indicar()
+	herramientas.actualizar()
 	reset_size.call_deferred()
 
 func _radio_tala(radio: int) -> void:
@@ -531,7 +430,10 @@ func indicar() -> void:
 	if modo not in [2,3,4,5]:
 		return
 	for b: Button in panel.get_children():
-		var activa := b.text.begins_with(tipo+" · ")
+		if b is Ficha:
+			b.marcar(b.clave.begins_with(tipo+"_"))
+			continue
+		var activa := false
 		if modo==2:
 			if "×" not in b.text:
 				continue
@@ -561,7 +463,7 @@ func actualizar_reticula() -> void:
 
 func alternar() -> void:
 	ajuste = not ajuste
-	barra.get_child(MODOS.size()+2).set_pressed_no_signal(ajuste)
+	herramientas.auxiliar.get_child(2).set_pressed_no_signal(ajuste)
 	cursor = Vector2.INF
 
 func cuadricula() -> void:
@@ -745,6 +647,12 @@ func confirmar(p: Vector2) -> void:
 	if ciudad.confirmar(propuesta):
 		seleccion = propuesta.id
 		limpiar()
+		if modo in [3,4,5]:
+			var previo := tipo
+			var angulo := giro
+			elegir(modo)
+			modelo(previo)
+			giro = angulo
 		if modo==1:
 			inicio = ciudad.vias[seleccion].curva.sample_baked(ciudad.vias[seleccion].largo)
 			if ciudad.red.avisos.has(seleccion):
@@ -764,6 +672,7 @@ func _process(_dt: float) -> void:
 		cursor = Vector2.INF
 		return
 	resumen()
+	herramientas.actualizar()
 	if Time.get_ticks_msec()<mostrar_hasta:
 		detalle.text = resultado
 	if Time.get_ticks_msec() < aviso_vial_hasta:

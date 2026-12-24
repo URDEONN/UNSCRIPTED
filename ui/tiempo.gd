@@ -8,6 +8,7 @@ var seguir := Estilo.icono("seguir")
 var juego: Node
 const HORARIO := {6:"Amanecer",9:"Mañana",12:"Mediodía",16:"Tarde",18:"Atardecer",22:"Noche"}
 var hora := MenuButton.new()
+var accesos := HBoxContainer.new()
 var pausa := Button.new()
 var luces := Button.new()
 var velocidades := {}
@@ -16,10 +17,10 @@ func montar(j: Node) -> void:
 	juego = j
 	j.interfaz.add_child(self)
 	theme = Estilo.tema(true)
-	add_theme_stylebox_override("panel",Estilo.panel(5,5))
+	Estilo.cristal(self,j,10,6,15,.76)
 	var fila := HBoxContainer.new()
 	add_child(fila)
-	fila.add_theme_constant_override("separation",3)
+	fila.add_theme_constant_override("separation",5)
 	fila.add_child(hora)
 	hora.custom_minimum_size.x = 148
 	hora.add_theme_color_override("icon_normal_color",Estilo.SOL)
@@ -35,36 +36,73 @@ func montar(j: Node) -> void:
 	menu.add_separator()
 	menu.add_item("Volver al ciclo solar",0)
 	menu.id_pressed.connect(_elegir_hora)
+	fila.add_child(VSeparator.new())
 	fila.add_child(pausa)
+	Estilo.plano(pausa,18)
 	pausa.tooltip_text = "Pausa o reanuda · Espacio"
 	pausa.pressed.connect(_pausar)
 	for factor: int in j.reloj.VELOCIDADES:
 		var b := Button.new()
-		b.custom_minimum_size.x = 40
+		b.custom_minimum_size.x = 43
+		b.add_theme_stylebox_override("normal",Estilo.caja(Color("15161777"),6,3))
 		b.text = "×%d"%factor
 		b.toggle_mode = true
 		b.pressed.connect(_velocidad.bind(factor))
 		fila.add_child(b)
 		velocidades[factor] = b
+	fila.add_child(VSeparator.new())
 	fila.add_child(luces)
+	Estilo.plano(luces,18)
 	luces.icon = Estilo.icono("faros")
 	luces.pressed.connect(_faros)
 	luces.tooltip_text = "Faros del mundo · Automáticos, apagados o encendidos"
-	for b: Button in fila.get_children():
+	for b in fila.get_children():
+		if not b is Button:
+			continue
 		b.focus_mode = Control.FOCUS_NONE
 		b.custom_minimum_size.y = 34
-		b.add_theme_font_size_override("font_size",14)
+		b.add_theme_font_size_override("font_size",17 if b!=hora else 16)
+	hora.add_theme_stylebox_override("normal",StyleBoxEmpty.new())
 	set_anchors_preset(Control.PRESET_CENTER_TOP)
 	grow_horizontal = Control.GROW_DIRECTION_BOTH
 	resized.connect(centrar)
 	get_viewport().size_changed.connect(centrar)
+	j.interfaz.add_child(accesos)
+	accesos.theme = theme
+	accesos.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	accesos.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	accesos.offset_left = -18
+	accesos.offset_top = -14
+	accesos.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	accesos.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	accesos.offset_right = -18
+	accesos.offset_bottom = -14
+	for item: Array in [["CONSTRUIR","Construcción · B",j.editor.abrir],["MENÚ","Pausa y partidas · Esc",j.menu.principal]]:
+		var acceso := Button.new()
+		acceso.text = item[0]
+		acceso.tooltip_text = item[1]
+		acceso.focus_mode = Control.FOCUS_NONE
+		acceso.mouse_force_pass_scroll_events = false
+		acceso.add_theme_font_override("font",Estilo.TITULO)
+		acceso.add_theme_font_size_override("font_size",17)
+		acceso.add_theme_stylebox_override("normal",Estilo.panel(14,7,9))
+		acceso.pressed.connect(item[2])
+		accesos.add_child(acceso)
+	j.editor.visibility_changed.connect(_accesos)
+	visibility_changed.connect(_accesos)
 	actualizar()
+
+func _accesos() -> void:
+	accesos.visible = visible and not juego.editor.visible and not juego.menu.visible and not juego.lab.visible
 
 func centrar() -> void:
 	var x := (get_viewport_rect().size.x-size.x)*.5
-	if juego.leyenda.visible:
-		x = minf(x,juego.leyenda.position.x-size.x-8.)
-	position = Vector2(maxf(8.,x),8.)
+	if juego.leyenda.visible and x+size.x+10>juego.leyenda.position.x:
+		juego.leyenda.position.y = 72.
+
+	position = Vector2(maxf(8.,x),10.)
+	if juego.panel.visible:
+		juego.panel.position.y = 70 if x<juego.panel.size.x+28 else 12
 
 func _elegir_hora(h: int) -> void:
 	if HORARIO.has(h):
@@ -91,13 +129,14 @@ func _faros() -> void:
 
 func actualizar() -> void:
 	visible = not juego.lab.visible and not juego.menu.visible
+	_accesos()
 	var r = juego.reloj
-	hora.text = r.texto()+(" · F6" if juego.ensayo_luz else "")+"  ▾"
+	hora.text = r.texto().replace("   "," · ")+(" · F6" if juego.ensayo_luz else "")+"  ▾"
 	hora.icon = dia if r.altura_solar()>0. else noche
 	pausa.icon = seguir if juego.pausado else detener
-	pausa.text = "Reanudar" if juego.pausado else ("Límite" if r.limitada else "Pausa")
+	pausa.text = "REANUDAR" if juego.pausado else ("LÍMITE" if r.limitada else "PAUSA")
 	for n: int in velocidades:
 		velocidades[n].set_pressed_no_signal(n==r.factor and not juego.pausado)
-	luces.text = ["Sin faros","Con faros","Faros auto"][juego.modo_faros]
+	luces.text = ["SIN FAROS","CON FAROS","FAROS AUTO"][juego.modo_faros]
 	reset_size()
 	centrar()

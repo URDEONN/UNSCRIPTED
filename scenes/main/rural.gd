@@ -17,7 +17,12 @@ var editor := preload("res://ui/urbanismo.gd").new()
 var patron: Node3D
 @export var abrir_lab := false
 var lab := Lab.new()
-var panel := Label.new()
+var ensayo := preload("res://ui/comparacion.gd").new()
+var hora_temporal := -1.
+var panel := preload("res://ui/monitor.gd").new()
+var preferencias := preload("res://ui/preferencias.gd").new()
+var hud := {}
+var desde_pausa := false
 var leyenda := Label.new()
 var cambios_capa := -1
 var menu := preload("res://ui/partidas.gd").new()
@@ -78,6 +83,14 @@ var rapidez := 1.3
 
 func _ready() -> void:
 	Mandos.instalar()
+	if DisplayServer.get_name()!="headless" and "--script" not in OS.get_cmdline_args():
+		preferencias.cargar()
+		preset = preferencias.preset
+		calidad = preferencias.calidad
+		sombras = preferencias.sombras
+		preferencias.mostrar(get_window(),preferencias.pantalla)
+	else:
+		preferencias.ruta = "res://.local/preferencias_prueba.cfg"
 	mundo.own_world_3d = true
 	mundo.size = RES[preset]
 	mundo.render_target_update_mode = SubViewport.UPDATE_ALWAYS
@@ -119,6 +132,8 @@ func _ready() -> void:
 	editor.montar(self)
 	mando_tiempo.montar(self)
 	menu.montar(self)
+	preferencias.aplicar(self)
+	get_viewport().size_changed.connect(preferencias.escalar.bind(get_window()))
 	if abrir_lab:
 		alternar_lab()
 	if barrio or urbano:
@@ -250,7 +265,7 @@ func iluminar() -> void:
 	ambiente.ambient_light_energy = h[3]
 	ambiente.ssao_enabled = calidad == 2 and RenderingServer.get_current_rendering_method()=="forward_plus"
 
-	if not ensayo_luz:
+	if not ensayo_luz or hora_temporal>=0.:
 		_solar()
 	elif hora==NOCHE:
 		ambiente.ambient_light_color = Color("869fca")
@@ -259,6 +274,7 @@ func iluminar() -> void:
 	actualizar_faros()
 
 func ciclo() -> void:
+	hora_temporal = -1.
 	ensayo_luz = false
 	ensayo_faros = -1
 	iluminar()
@@ -266,12 +282,13 @@ func ciclo() -> void:
 
 func _solar() -> void:
 	ultima_luz = reloj.segundos
-	var altura := reloj.altura_solar()
+	var h := reloj.hora() if hora_temporal<0. else hora_temporal
+	var altura := -cos(TAU*h/24.)
 	var dia := smoothstep(-.22,.27,altura)
 	var luz := smoothstep(-.12,.48,altura)
 	var calidez := smoothstep(.03,.85,altura)
-	sol.rotation_degrees = Vector3(-7.-49.*maxf(altura,0.),-34.+92.*sin((reloj.hora()-12.)*PI/12.),0.)
-	sol.light_color = Color("a0bdea").lerp((Color("ffae75") if reloj.hora()<12. else Color("ff854d")).lerp(Color("fff1df"),calidez),dia)
+	sol.rotation_degrees = Vector3(-7.-49.*maxf(altura,0.),-34.+92.*sin((h-12.)*PI/12.),0.)
+	sol.light_color = Color("a0bdea").lerp((Color("ffae75") if h<12. else Color("ff854d")).lerp(Color("fff1df"),calidez),dia)
 	sol.light_energy = lerpf(.115,.89,luz)
 	sol.shadow_opacity = lerpf(.42,.92,dia)
 	ambiente.ambient_light_energy = lerpf(.31,.49,dia)
@@ -281,6 +298,8 @@ func _solar() -> void:
 func actualizar_faros() -> void:
 	var modo := ensayo_faros if ensayo_faros>=0 else modo_faros
 	var oscuro := hora==NOCHE if ensayo_luz else reloj.altura_solar()<.16
+	if hora_temporal>=0.:
+		oscuro = -cos(TAU*hora_temporal/24.)<.16
 	faros = modo==1 or (modo==2 and oscuro)
 	flota.material.set_shader_parameter("faros",faros)
 	if trafico:
@@ -311,7 +330,7 @@ func _process(dt: float) -> void:
 				capa(modo)
 			else:
 				explicar()
-	if paso_fijo or menu.visible or get_viewport().gui_get_focus_owner() is LineEdit:
+	if paso_fijo or menu.visible or lab.visible or get_viewport().gui_get_focus_owner() is LineEdit:
 		return
 	if camara.seguimiento>=0:
 		camara.foco = flota.coches[camara.seguimiento].position
@@ -350,6 +369,8 @@ func simular(dt: float) -> void:
 
 func _notification(what: int) -> void:
 	if what==NOTIFICATION_WM_CLOSE_REQUEST and is_node_ready():
+		if lab.visible:
+			alternar_lab()
 		menu.solicitar("salir")
 
 func _unhandled_input(e: InputEvent) -> void:
@@ -358,7 +379,15 @@ func _unhandled_input(e: InputEvent) -> void:
 		menu.notificar("Diagnóstico guardado en "+archivo if archivo else "No se pudo guardar el diagnóstico")
 		get_viewport().set_input_as_handled()
 		return
-	if menu.atajo(e):
+	if e.is_action_pressed("laboratorio"):
+		alternar_lab()
+		return
+	if lab.visible and e.is_action_pressed("salir"):
+		alternar_lab()
+		return
+	if lab.visible and e is InputEventKey and not (e.keycode in [KEY_F7,KEY_F5,KEY_F6,KEY_F2]):
+		return
+	if not lab.visible and menu.atajo(e):
 		get_viewport().set_input_as_handled()
 		return
 	if menu.visible and not e.is_action_pressed("salir"):
@@ -394,13 +423,13 @@ func _unhandled_input(e: InputEvent) -> void:
 		visibilidad(not interfaz.visible)
 	elif e.is_action_pressed("datos"):
 		panel.visible = not panel.visible
+		preferencias.monitor = (1 if panel.compacto else 2) if panel.visible else 0
+		preferencias.guardar()
 		estadisticas()
 	elif e.is_action_pressed("foto"):
 		guardar()
 	elif e.is_action_pressed("rutas"):
 		capa(0 if guias.modo==4 else 4)
-	elif e.is_action_pressed("laboratorio"):
-		alternar_lab()
 	elif e.is_action_pressed("salir"):
 		if lab.visible:
 			alternar_lab()
@@ -423,6 +452,10 @@ func _unhandled_input(e: InputEvent) -> void:
 		encuadrar()
 	elif e.is_action_pressed("hora"):
 		hora = (hora+1)%HORAS.size()
+		hora_temporal = -1.
+		if lab.visible:
+			lab.campos.hora.select(hora)
+			lab._hora(hora)
 		ensayo_luz = true
 		iluminar()
 
@@ -451,7 +484,8 @@ func configurar_medicion(o: Dictionary) -> bool:
 	camara.angulo = float(o.get("angulo",camara.angulo))
 	camara.actualizar()
 	interfaz.visible = not o.has("sin_ui")
-	controlado = o.get("modo","foto")=="foto"
+	if o.get("modo")!="lab":
+		controlado = o.get("modo","foto")=="foto"
 	paso_fijo = not controlado
 	if o.get("modo")!="lab":
 		reiniciar()
@@ -472,14 +506,13 @@ func _herramientas() -> void:
 	leyenda.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	leyenda.hide()
 	interfaz.add_child(panel)
-	panel.position = Vector2(24,24)
-	panel.add_theme_stylebox_override("normal",Lab.estilo())
-	panel.add_theme_font_size_override("font_size",17)
+	panel.montar(self)
 	panel.hide()
 	interfaz.add_child(lab)
-	lab.aplicar.connect(aplicar)
+	lab.montar(self)
+	lab.aplicar.connect(func(v: Dictionary) -> void: ensayo.aplicar(self,v))
 	lab.capa.connect(capa)
-	lab.restaurar.connect(predeterminado)
+	lab.restaurar.connect(ensayo.restaurar.bind(self))
 	lab.hide()
 	interfaz.add_child(menu)
 	menu.hide()
@@ -496,14 +529,31 @@ func alternar_menu() -> void:
 
 func alternar_lab() -> void:
 	visibilidad(true)
-	lab.visible = not lab.visible
-	if lab.visible:
-		panel.hide()
+	if not lab.visible:
+		if menu.visible and menu.pagina!="pausa":
+			return
+		desde_pausa = menu.visible
+		if desde_pausa:
+			menu.hide()
+			mundo.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+		else:
+			ocultar_hud()
+		ensayo.iniciar(self)
+		lab.show()
 		lab.sincronizar(ajustes())
+		lab.seleccionar(0)
+		preload("res://ui/estilo_comarca.gd").aparecer(lab)
 	else:
-		ciclo()
+		lab.hide()
+		ensayo.restaurar(self)
+		if desde_pausa:
+			var previa := anterior_pausa
+			menu.principal()
+			anterior_pausa = previa
+		else:
+			restaurar_hud()
+		desde_pausa = false
 	mando_tiempo.actualizar()
-
 
 func visibilidad(activa: bool) -> void:
 	interfaz.visible = activa
@@ -530,16 +580,27 @@ func guardar() -> void:
 
 
 func estadisticas() -> void:
-	var fps := Engine.get_frames_per_second()
-	var llamadas := Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)
-	panel.text = "UNSCRIPTED     /     %d FPS    ·    %.2f ms\n" % [fps,1000./maxi(1,fps)]
-	panel.text += "%s    ·    %s    ·    %d llamadas\n" % [mundo.size,["Baja","Media","Alta"][calidad],llamadas]
-	panel.text += "Semilla %d    ·    %d instancias\n" % [semilla,bosque.total]
-	panel.text += "%d vehículos    ·    %.1f s    ·    %s" % [flota.coches.size(),tiempo,"Pausa" if pausado else "En marcha"]
-	if camara.seguimiento>=0:
-		var v := trafico.flota[camara.seguimiento]
-		panel.text += "\n#%d    %.1f km/h    %.1f m    %s" % [v.id,v.velocidad*3.6,v.separacion,v.estado]
+	panel.actualizar()
 
+func ajustar_vidrio(i: int) -> void:
+	preferencias.vidrio = i
+	preferencias.aplicar(self)
+
+func ocultar_hud() -> void:
+	if not hud.is_empty():
+		return
+	for nodo: Control in [editor,panel,leyenda]:
+		hud[nodo] = nodo.visible
+		nodo.hide()
+
+func restaurar_hud() -> void:
+	for nodo: Control in hud:
+		nodo.visible = hud[nodo]
+	hud.clear()
+	if guias.modo:
+		explicar()
+	if editor.visible:
+		editor.actualizar_reticula()
 
 func capa(i: int) -> void:
 	guias.seleccionado = camara.seguimiento
@@ -612,8 +673,9 @@ func aplicar(v: Dictionary) -> void:
 	if semilla!=int(v.semilla):
 		semilla = int(v.semilla)
 		generador = Comarca.HISTORICO if semilla==SEMILLA else Comarca.ACTUAL
-		menu.nueva_identidad()
-		menu.cambios = true
+		if not lab.visible:
+			menu.nueva_identidad()
+			menu.cambios = true
 		generar()
 	else:
 		# Aplicar otro ensayo de luz, cámara o velocidad conserva los viajes.
@@ -632,6 +694,7 @@ func aplicar(v: Dictionary) -> void:
 	contraste = v.contraste
 	lienzo.material.set_shader_parameter("saturacion",saturacion)
 	lienzo.material.set_shader_parameter("contraste",contraste)
+	hora_temporal = -1.
 	configurar_medicion({"modo":"lab","hora":v.hora,"preset":v.preset,"zoom":v.zoom,"angulo":v.angulo,"giro":v.giro})
 	paso_fijo = false
 	capa(v.capa)
