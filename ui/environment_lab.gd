@@ -96,6 +96,7 @@ func montar(j: Node) -> void:
 				_opcion("calidad","Calidad",["Baja","Media","Alta"])
 				_boton(columna_actual,"Restaurar cámara",_camara)
 			2:
+				_opcion("escenario","Escenario",["Circuito rural","Travesía"])
 				_numero("semilla","Semilla",1,2147483647,1)
 				_numero("arboles","Bosque",0,2,.1)
 				_numero("pasto","Pasto",0,2,.1)
@@ -104,10 +105,13 @@ func montar(j: Node) -> void:
 				nueva = _boton(columna_actual,"Crear otro mundo…",_nuevo)
 			3:
 				_numero("cantidad","Por carril",0,64,1)
+				_numero("densidad_transito","Veh/km y carril",4,200,1)
 				_numero("kmh","Velocidad km/h",10,95,1)
 				columna_actual.add_child(informe)
 				informe.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 				campos.cantidad.value_changed.connect(_trafico)
+				campos.densidad_transito.value_changed.connect(_trafico)
+				campos.escenario.item_selected.connect(_trafico)
 			4:
 				_opcion("capa","Vista técnica",VISTAS)
 				campos.capa.item_selected.connect(func(i: int) -> void: capa.emit(i))
@@ -286,6 +290,8 @@ func sincronizar(v: Dictionary) -> void:
 	sincronizando = true
 	foco = v.get("foco",Vector3.ZERO)
 	for k: String in campos:
+		if not v.has(k) and k in ["escenario","densidad_transito"]:
+			continue
 		var valor = v.get(k,foco.y if k=="altura" else 0)
 		if campos[k] is Range:
 			campos[k].value = valor
@@ -293,6 +299,7 @@ func sincronizar(v: Dictionary) -> void:
 			campos[k].select(int(valor))
 	sombra.button_pressed = bool(v.sombras)
 	_faros(v.faros)
+	campos.escenario.disabled = _protegida()
 	campos.semilla.editable = not _protegida()
 	campos.semilla.tooltip_text = "Semilla protegida · Crea otro mundo" if _protegida() else "Se aplicará sobre una copia temporal"
 	sol.set_value_no_signal(v.get("solar",floori(juego.reloj.hora()*60.)))
@@ -370,9 +377,12 @@ func _camara() -> void:
 	for k: String in ["angulo","giro","zoom","altura"]:
 		campos[k].value = {"angulo":50,"giro":0,"zoom":54,"altura":0}[k]
 
-func _trafico(n: float) -> void:
-	informe.text = "%d vehículos en total. "%(n*2)
-	informe.text += "Aplicar reiniciará la circulación en una copia temporal." if n!=juego.cantidad else "La velocidad conserva las rutas."
+func _trafico(_n: float) -> void:
+	var abierta: bool = campos.escenario.selected==1
+	campos.densidad_transito.get_parent().visible = abierta
+	campos.cantidad.get_parent().visible = not abierta
+	var reinicia: bool = abierta!=juego.mapa.lineal or (campos.densidad_transito.value!=juego.densidad_transito if abierta else campos.cantidad.value!=juego.cantidad)
+	informe.text = "Se reiniciará el tráfico de prueba." if reinicia else "%d vehículos · La velocidad conserva las rutas."%juego.trafico.flota.size()
 
 func _exportar() -> void:
 	var ruta: String = juego.trafico.desvio.exportar()
@@ -391,7 +401,7 @@ func _ciclo() -> void:
 
 func _aplicar() -> void:
 	var v := valores()
-	if v.semilla!=juego.semilla and _protegida():
+	if (v.semilla!=juego.semilla or v.escenario!=int(juego.mapa.lineal)) and _protegida():
 		juego._proteger_semilla()
 		return
 	aplicar.emit(v)

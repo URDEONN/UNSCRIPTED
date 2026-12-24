@@ -7,7 +7,7 @@ func demanda(t: Trafico,c: Ciudad) -> int:
 	var d := t.desvio
 	var usados := {}
 	for u in t.flota:
-		if u.id==0 or u.tipo==5:
+		if u.id==0 or Trafico.es_pesado(u.tipo):
 			continue
 		for n: Vector2i in c.red.accesos:
 			var entrada := c.red.rural(n,true,u.sentido)

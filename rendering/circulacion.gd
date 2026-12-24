@@ -2,8 +2,19 @@ extends Node3D
 
 const Transito = preload("res://simulation/vehicles/transito.gd")
 const Taller = preload("res://rendering/taller.gd")
+const Cat = preload("res://simulation/vehicles/catalogo_vehiculos.gd")
+const Var = preload("res://rendering/vehiculos/variantes.gd")
+const PALETA := [
+	Color("e4e3dc"),Color("b5babd"),Color("4b5158"),Color("68707a"),
+	Color("2f3338"),Color("b9aa8d"),Color("8e312e"),Color("9a4e33"),
+	Color("b88948"),Color("2d4661"),Color("3b5d6c"),Color("355344"),
+	Color("5b6446"),Color("8a5437")
+]
+const PALETA_CARGA := [Color("e6e5df"),Color("cfd2d0"),Color("c4b79e"),Color("839099"),Color("7f4438")]
+const PALETA_BUS := [Color("a63632"),Color("2f6069"),Color("355278"),Color("b07a32")]
 var coches: Array[MeshInstance3D] = []
 var modelos: Array[ArrayMesh] = []
+var taller := Taller.new()
 var material := ShaderMaterial.new()
 var previas: Array[Transform3D] = []
 var actuales: Array[Transform3D] = []
@@ -11,10 +22,18 @@ var instante := -1.
 
 
 func _init() -> void:
-	var taller := Taller.new()
 	material.shader = preload("res://rendering/shaders/chapa.gdshader")
-	for i in 6:
-		modelos.append(taller.modelo(i))
+	# Mantener modelos base pregenerados para escenas de calibración/inspección.
+	for i in Transito.CANTIDAD_TIPOS:
+		modelos.append(taller.modelo(i,0))
+
+
+static func color_para(semilla: int,id: int,tipo: int) -> Variant:
+	var def := Cat.obtener(tipo)
+	var v := Var.resolver(def,semilla+id*31)
+	if not v.usar_tinte:
+		return null
+	return v.pintura
 
 
 func montar(datos: Transito) -> void:
@@ -28,9 +47,19 @@ func montar(datos: Transito) -> void:
 	actuales.clear()
 	instante = -1.
 	for v in datos.flota:
+		var def := Cat.obtener(v.tipo)
+		var sem_var: int = v.variante if v.variante>0 else datos.mapa.semilla+v.id*31
+		var var_info := Var.resolver(def,sem_var)
 		var coche := MeshInstance3D.new()
-		coche.mesh = modelos[v.tipo]
+		coche.mesh = taller.modelo(v.tipo,sem_var)
 		coche.material_override = material
+		if var_info.usar_tinte:
+			coche.set_instance_shader_parameter("usar_tinte",1.)
+			coche.set_instance_shader_parameter("tinte_chapa",var_info.pintura)
+			coche.set_instance_shader_parameter("desgaste",var_info.desgaste)
+		else:
+			coche.set_instance_shader_parameter("usar_tinte",0.)
+			coche.set_instance_shader_parameter("desgaste",0.)
 		add_child(coche)
 		coches.append(coche)
 		actuales.append(datos.pose(v,false))
@@ -56,10 +85,16 @@ func actualizar(datos: Transito) -> void:
 		var coche := coches[v.id]
 		if cambio:
 			var pose := datos.pose(v,false)
-			previas[v.id] = actuales[v.id] if consecutivo else pose
+			# En vías abiertas el reciclaje teletransporta fuera del mapa:
+			# no interpolar el salto ni mostrar el vehículo en el vacío.
+			var salto := pose.origin.distance_to(actuales[v.id].origin)>24.
+			previas[v.id] = actuales[v.id] if consecutivo and not salto else pose
 			actuales[v.id] = pose
 		coche.set_instance_shader_parameter("freno",1. if v.frenando else 0.)
 		coche.transform = previas[v.id].interpolate_with(actuales[v.id],fraccion)
+		if datos.mapa.lineal:
+			var p := coche.transform.origin
+			coche.visible = absf(p.x)<=256.25 and absf(p.z)<=256.25
 	instante = datos.reloj
 
 
@@ -81,6 +116,7 @@ func proyectar(datos: Transito,camara: Camera3D,encendidos: bool) -> void:
 	var escala := pantalla.y if camara.keep_aspect==Camera3D.KEEP_HEIGHT else pantalla.x
 	var mitad := pantalla*(camara.size*.5/maxf(1.,escala))
 	var vista := camara.get_camera_transform().affine_inverse()
+	var candidatos: Array = []
 	for v in datos.flota:
 		var p := vista*coches[v.id].global_position
 		var margen: float = ALCANCE+Transito.LARGOS[v.tipo]*.5+1.
@@ -88,9 +124,12 @@ func proyectar(datos: Transito,camara: Camera3D,encendidos: bool) -> void:
 			continue
 		if -p.z<camara.near-margen or -p.z>camara.far+margen:
 			continue
-		cercanos.append(v.id)
+		candidatos.append([-p.z,v.id])
+	candidatos.sort_custom(func(a: Array,b: Array) -> bool: return a[0]<b[0])
+	for c: Array in candidatos:
 		if cercanos.size()>=LIMITE_FAROS:
 			break
+		cercanos.append(c[1])
 	while proyectores.size()<cercanos.size():
 		var luz := SpotLight3D.new()
 		luz.light_color = Color("ffe0b2")
@@ -108,5 +147,5 @@ func proyectar(datos: Transito,camara: Camera3D,encendidos: bool) -> void:
 		if luz.visible:
 			var id := cercanos[i]
 			var tipo := datos.flota[id].tipo
-			var origen := Vector3(0,[.91,.92,1.08,1.12,1.17,1.45][tipo]*.78,-Transito.LARGOS[tipo]*.5-.14)
+			var origen := Vector3(0,Transito.ALTURA_CINTURA[tipo]*.78,-Transito.LARGOS[tipo]*.5-.14)
 			luz.transform = coches[id].transform*Transform3D(Basis(Vector3.RIGHT,deg_to_rad(-6.)),origen)

@@ -1,5 +1,20 @@
 # Registro de decisiones
 
+## Travesía (generador 3)
+
+- El generador 3 convive con los circuitos 1 y 2 como escenario alternativo: misma superficie, aplanado y vegetación, sólo cambia el trazado. La curva abierta de ~1440 m une esquinas opuestas y sus extensiones de 320 m por los tangentes quedan fuera del mapa; la malla de distancias se limita al terreno para no indexar fuera de rango.
+- El tráfico lineal reutiliza el mismo `Transito` con bandera `lineal`: abscisa sin envolver, líderes abiertos y reciclaje en los extremos. El orden de la flota se recalcula sólo al reciclar y cada 30 pasos porque el orden por abscisa es estable entre teletransportes.
+- El reciclaje exige hueco libre por delante y por detrás en la plaza de destino (`HUECO_MINIMO`, `DESTINO`, `RETIRO`); sin hueco el vehículo se detiene en su línea de retención y reintenta cada paso, evitando solapes y teletransportaciones visibles. Las conexiones exteriores (`entrada`/`salida` de `Comarca`) quedan registradas como puntos de enganche para la Fase B sin implementar comercio, transporte ni NPC todavía.
+- El desvío urbano se limita al generador 3 porque sus itinerarios, reservas y retornos asumen un circuito cerrado; en los generadores 1 y 2 sigue funcionando completo. Es una limitación temporal de la Fase A.
+- Con ~1440 m de vía la capacidad práctica ronda los 200 vehículos con el seguimiento actual (hueco deseado ~5–10 m por sentido). A 256 la demanda satura el trazado y se produce atascamiento con solapes transitorios menores a ~0,5 m, límite del modelo que no corrige posiciones. La densidad del tráfico se configura en vehículos por sentido en lugar de una cantidad fija.
+
+## Catálogo vehicular de 59 modelos
+
+- Un único catálogo de datos (`simulation/vehicles/catalogo_vehiculos.gd`) describe los 59 modelos; el generador (`rendering/taller.gd`) y las variantes (`rendering/vehiculos/variantes.gd`) no conocen el estado de tráfico. La selección ponderada del pool civil vive en `PESOS_CATEGORIA` y excluye transporte público y emergencias hasta que existan servicios y rutas.
+- Las variantes usan flujos hash independientes por atributo (patrón de `vg_variation.gd`/`VGDamagePlan` de SimpleGodot3DVehicleGen, MIT, como referencia sin código copiado), de modo que cambiar la condición no altera la pintura ni la identidad del modelo.
+- La compatibilidad vial urbana sólo distingue vehículo pesado de ligero; la caché de itinerarios en `desvio.gd` se indexa por `Cat.es_pesado(tipo)` y no por un tipo concreto, porque el catálogo ya no tiene un único camión.
+- Los modelos pesados y de servicio marcados sin `trafico` se inspeccionan en el taller vehicular hasta que la navegación admita sus dimensiones.
+
 ## Sprint 02B.2
 
 - La simulación sigue a 30 Hz. El reloj avanza un minuto virtual por segundo simulado para recorrer un día en una sesión de 24 minutos a ×1. El límite de seis pasos por cuadro reduce el ritmo solicitado y se indica en pantalla. El autoguardado y las fechas usan tiempo real.

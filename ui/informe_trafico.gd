@@ -1,6 +1,7 @@
 extends RefCounted
 
-const MODELOS := ["Compacto","Sedán","SUV","Pickup","Furgoneta","Camión"]
+const Transito = preload("res://simulation/vehicles/transito.gd")
+const MODELOS := Transito.NOMBRES
 
 static func resumen(t: RefCounted,seleccion: int) -> String:
 	var d = t.desvio

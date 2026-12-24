@@ -45,6 +45,8 @@ var trafico: Transito
 var flota := preload("res://rendering/circulacion.gd").new()
 var cantidad := 28
 var kmh := 64.0
+# Densidad de la travesía en vehículos por kilómetro y carril.
+var densidad_transito := 32.0
 const RES := [Vector2i(480,270),Vector2i(640,360),Vector2i(960,540),Vector2i(1920,1080),Vector2i(720,720)]
 const HORAS := [
 	[-36,-45,1.05,0.52,"ffdda8"],[-56,-34,0.89,0.49,"fff1df"],
@@ -178,6 +180,8 @@ func restaurar(preparado: Dictionary) -> void:
 		set(campo,s.mundo[campo])
 	hora_guardada = hora
 	generar(preparado)
+	densidad_transito = s.mundo.get("densidad_transito",clampf(roundf(cantidad*1000./mapa.longitud),4.,200.) if mapa.lineal else 32.)
+	cantidad = mini(cantidad,64)
 	camara.velocidad = Vector2.ZERO
 	camara.arrastrando = false
 	for campo: String in menu.almacen.mundo.CAMARA:
@@ -197,8 +201,8 @@ func generar(preparado := {}) -> void:
 		terreno = Terreno.new()
 	mapa = Comarca.new(semilla,generador) if preparado.is_empty() else preparado.ciudad.mapa
 	generador = mapa.generador
-	if preparado.is_empty() and generador==Comarca.ACTUAL:
-		var p := mapa.eje(0.)
+	if preparado.is_empty() and generador!=Comarca.HISTORICO:
+		var p := mapa.eje((mapa.entrada+mapa.salida)*.5 if mapa.lineal else 0.)
 		camara.foco = mapa.lugar(p.x,p.z)
 		camara.actualizar()
 	bosque.exclusion.clear()
@@ -225,7 +229,7 @@ func generar(preparado := {}) -> void:
 
 
 func reiniciar() -> void:
-	trafico = Transito.new(mapa,cantidad,kmh)
+	trafico = Transito.new(mapa,cantidad,kmh,Transito.CANTIDAD_TIPOS,densidad_transito if mapa.lineal else -1.)
 	if editor.ciudad:
 		trafico.desvio = preload("res://simulation/urbanismo/desvio.gd").new(editor.ciudad)
 	flota.montar(trafico)
@@ -332,7 +336,7 @@ func _process(dt: float) -> void:
 				explicar()
 	if paso_fijo or menu.visible or lab.visible or get_viewport().gui_get_focus_owner() is LineEdit:
 		return
-	if camara.seguimiento>=0:
+	if camara.seguimiento>=0 and flota.coches[camara.seguimiento].visible:
 		camara.foco = flota.coches[camara.seguimiento].position
 	camara.mover(dt)
 	if pausado and faros:
@@ -440,7 +444,8 @@ func _unhandled_input(e: InputEvent) -> void:
 			_proteger_semilla()
 			return
 		semilla = semilla%99999999+1
-		generador = Comarca.ACTUAL
+		if generador!=Comarca.TRAVESIA:
+			generador = Comarca.ACTUAL
 		menu.nueva_identidad()
 		menu.cambios = true
 		generar()
@@ -467,10 +472,17 @@ func configurar_medicion(o: Dictionary) -> bool:
 	hora = clampi(int(o.get("hora",hora)),0,HORAS.size()-1)
 	calidad = int(o.get("calidad",calidad))
 	cantidad = int(o.get("cantidad",cantidad))
+	if o.has("densidad_transito"):
+		densidad_transito = float(o.densidad_transito)
 	if o.has("estres"):
 		densidad = Vector3(1.5,1.6,1.6)
 	if previa!=calidad or o.has("estres"):
 		plantar()
+	if o.has("escenario"):
+		var deseado := Comarca.TRAVESIA if int(o.escenario)==1 else (Comarca.HISTORICO if semilla==SEMILLA else Comarca.ACTUAL)
+		if deseado!=generador:
+			generador = deseado
+			generar()
 	encuadrar()
 	iluminar()
 	if o.has("luz"):
@@ -646,7 +658,8 @@ func ajustes() -> Dictionary:
 	return {"foco":camara.foco,"preset":preset,"hora":hora,"calidad":calidad,"capa":guias.modo,"semilla":semilla,
 		"zoom":camara.objetivo,"giro":wrapf(camara.giro,-180,180),"angulo":camara.angulo,
 		"sombras":int(sombras),"faros":modo_faros,"contraste":contraste,"saturacion":saturacion,
-		"arboles":densidad.x,"pasto":densidad.y,"flores":densidad.z,"viento":viento,"cantidad":cantidad,"kmh":kmh}
+		"arboles":densidad.x,"pasto":densidad.y,"flores":densidad.z,"viento":viento,"cantidad":cantidad,"kmh":kmh,
+		"escenario":1 if generador==Comarca.TRAVESIA else 0,"densidad_transito":densidad_transito}
 
 
 func _proteger_semilla() -> void:
@@ -657,10 +670,12 @@ func _proteger_semilla() -> void:
 
 
 func aplicar(v: Dictionary) -> void:
-	if semilla!=int(v.semilla) and (editor.ciudad.siguiente!=1 or not editor.ciudad.talados.is_empty()):
+	var cambia_mapa := semilla!=int(v.semilla) or int(v.get("escenario",int(mapa.lineal)))!=int(mapa.lineal)
+	if cambia_mapa and (editor.ciudad.siguiente!=1 or not editor.ciudad.talados.is_empty()):
 		_proteger_semilla()
 		return
 	var cantidad_previa := cantidad
+	var densidad_previa := densidad_transito
 	menu.cambios = true
 	camara.foco = v.get("foco",Vector3.ZERO)
 	camara.velocidad = Vector2.ZERO
@@ -670,16 +685,18 @@ func aplicar(v: Dictionary) -> void:
 	calidad = v.calidad
 	cantidad = int(v.cantidad)
 	kmh = v.kmh
-	if semilla!=int(v.semilla):
+	densidad_transito = float(v.get("densidad_transito",densidad_transito))
+	var travesia := int(v.get("escenario",1 if generador==Comarca.TRAVESIA else 0))==1
+	if semilla!=int(v.semilla) or travesia!=(generador==Comarca.TRAVESIA):
 		semilla = int(v.semilla)
-		generador = Comarca.HISTORICO if semilla==SEMILLA else Comarca.ACTUAL
+		generador = Comarca.TRAVESIA if travesia else (Comarca.HISTORICO if semilla==SEMILLA else Comarca.ACTUAL)
 		if not lab.visible:
 			menu.nueva_identidad()
 			menu.cambios = true
 		generar()
 	else:
 		# Aplicar otro ensayo de luz, cámara o velocidad conserva los viajes.
-		if cantidad!=cantidad_previa:
+		if (densidad_transito!=densidad_previa if mapa.lineal else cantidad!=cantidad_previa):
 			reiniciar()
 		elif not is_equal_approx(trafico.limite,kmh/3.6):
 			for u in trafico.flota:
@@ -706,5 +723,5 @@ func predeterminado() -> void:
 	anterior = 2
 	aplicar({"preset":2,"hora":1,"calidad":1,"capa":0,"semilla":semilla if (editor.ciudad.siguiente!=1 or not editor.ciudad.talados.is_empty()) else SEMILLA,"zoom":54,"giro":0,"angulo":50,
 		"sombras":1,"faros":1,"contraste":1.,"saturacion":1.,"arboles":1.,"pasto":1.,"flores":1.,
-		"viento":.52,"cantidad":28,"kmh":64.})
+		"viento":.52,"cantidad":28,"kmh":64.,"escenario":1 if generador==Comarca.TRAVESIA else 0,"densidad_transito":densidad_transito})
 	lab.sincronizar(ajustes())

@@ -19,7 +19,8 @@ func iniciar(j: Node) -> void:
 	j.camara.arrastrando = false
 
 func aplicar(j: Node,v: Dictionary) -> void:
-	if original.is_empty() and (v.cantidad!=j.cantidad or v.semilla!=j.semilla or v.kmh!=j.kmh):
+	var demanda: bool = v.densidad_transito!=j.densidad_transito if j.mapa.lineal else v.cantidad!=j.cantidad
+	if original.is_empty() and (demanda or v.escenario!=int(j.mapa.lineal) or v.semilla!=j.semilla or v.kmh!=j.kmh):
 		var contrato = j.menu.almacen.mundo
 		var datos: Dictionary = contrato.capturar(j,j.menu.id,j.menu.nombre if j.menu.nombre else "Comarca",j.menu.creado)
 		var copia: Dictionary = contrato.preparar(datos)
@@ -49,6 +50,7 @@ func restaurar(j: Node) -> void:
 		j.tiempo = original.datos.mundo.tiempo
 		j.kmh = inicial.kmh
 		j.cantidad = inicial.cantidad
+		j.densidad_transito = inicial.densidad_transito
 		if otro_mapa:
 			# Sólo una comarca sin obras permite sustituir la semilla en el ensayo.
 			j.semilla = inicial.semilla

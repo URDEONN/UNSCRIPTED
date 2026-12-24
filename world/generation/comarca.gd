@@ -14,13 +14,20 @@ var mancha := FastNoiseLite.new()
 var relieve := FastNoiseLite.new()
 const HISTORICO := 1
 const ACTUAL := 2
+const TRAVESIA := 3
 var generador: int
 var semilla: int
+# Vía abierta de extremo a extremo: el tráfico entra y sale fuera del mapa.
+var lineal := false
+# Abscisas donde la vía cruza el borde del terreno visible.
+var entrada := 0.0
+var salida := 0.0
 
 
 func _init(valor: int,version := HISTORICO) -> void:
 	generador = version
 	semilla = valor
+	lineal = version==TRAVESIA
 	for ruido: FastNoiseLite in [humedad, mancha, relieve]:
 		ruido.seed = valor
 		ruido.fractal_octaves = 3
@@ -82,13 +89,71 @@ func _circuito() -> void:
 		var t := (puntos[(i+1)%numero]-puntos[(i-1)%numero])/6.
 		_punto(p.x,p.y,t.x,t.y)
 
+# Carretera abierta de esquina a esquina. La curva sobresale del mapa en
+# ambos extremos para que la entrada y salida del tráfico ocurran fuera de
+# la vista. El trazado interior varía con la semilla.
+const EXTENSION := 320.
+func _travesia() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = semilla*31+7
+	var esquinas := [Vector2(-236,-206),Vector2(236,-206),Vector2(236,206),Vector2(-236,206)]
+	var orden := [0,1,2,3]
+	for i in range(3,0,-1):
+		var j := rng.randi_range(0,i)
+		var aux: int = orden[i]
+		orden[i] = orden[j]
+		orden[j] = aux
+	var a: Vector2 = esquinas[orden[0]]
+	var b: Vector2 = esquinas[(orden[0]+2)%4]
+	var tramo := b-a
+	var perpendicular := tramo.orthogonal().normalized()
+	var numero := rng.randi_range(8,11)
+	var ondas := rng.randi_range(3,4)
+	var fase := rng.randf()*TAU
+	var amplitud := rng.randf_range(52.,92.)
+	var puntos := PackedVector2Array([a])
+	for i in numero:
+		var t := float(i+1)/(numero+1)
+		var envolvente := sin(PI*t)
+		var ola := sin(TAU*ondas*t+fase)*.72+sin(TAU*(ondas+1.7)*t+fase*1.7)*.28
+		var p := a+tramo*t+perpendicular*(ola*amplitud*envolvente)
+		p += tramo.normalized()*sin(TAU*t*1.3+fase)*10.*envolvente
+		puntos.append(p.clamp(Vector2(-230,-198),Vector2(230,198)))
+	puntos.append(b)
+	# Extensiones fuera del mapa siguiendo las tangentes de los extremos.
+	var lista := PackedVector2Array()
+	var t0 := (puntos[1]-puntos[0]).normalized()
+	var t1 := (puntos[puntos.size()-1]-puntos[puntos.size()-2]).normalized()
+	lista.append(puntos[0]-t0*EXTENSION)
+	for p in puntos:
+		lista.append(p)
+	lista.append(puntos[puntos.size()-1]+t1*EXTENSION)
+	for i in lista.size():
+		var p := lista[i]
+		var t := (lista[mini(lista.size()-1,i+1)]-lista[maxi(0,i-1)])/6.
+		_punto(p.x,p.y,t.x,t.y)
+
 func _trazar() -> void:
 	via.bake_interval = 0.4
 	if generador==HISTORICO:
 		_historico()
+	elif lineal:
+		_travesia()
 	else:
 		_circuito()
 	longitud = via.get_baked_length()
+	if lineal:
+		# Localizar el tramo que queda dentro del terreno visible.
+		var primero := -1
+		var ultimo := -1
+		for i in range(0,ceili(longitud)+1,2):
+			var p := via.sample_baked(minf(float(i),longitud))
+			if absf(p.x)<=256. and absf(p.z)<=256.:
+				if primero<0:
+					primero = i
+				ultimo = i
+		entrada = float(primero) if primero>=0 else longitud*.12
+		salida = float(ultimo) if ultimo>=primero else longitud*.88
 	distancias.resize(N*N)
 	distancias.fill(18.0)
 	estaciones.resize(N*N)
@@ -102,6 +167,8 @@ func _trazar() -> void:
 		var inv := 1.0 / v.length_squared()
 		for z in range(roundi(a.z)-13,roundi(a.z)+14):
 			for x in range(roundi(a.x)-13,roundi(a.x)+14):
+				if x<-RADIO or x>RADIO or z<-RADIO or z>RADIO:
+					continue
 				var k := (z+RADIO)*N+x+RADIO
 				var p := Vector3(x,0,z)-a
 				var t := clampf(p.dot(v)*inv,0,1)
@@ -137,6 +204,8 @@ func lugar(x: float, z: float) -> Vector3:
 
 
 func eje(s: float) -> Vector3:
+	if lineal:
+		return via.sample_baked(clampf(s,0.,longitud))
 	return via.sample_baked(fposmod(s, longitud))
 
 

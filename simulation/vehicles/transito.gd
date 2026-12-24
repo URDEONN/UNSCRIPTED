@@ -2,13 +2,65 @@ extends RefCounted
 ## Estado lógico. La abscisa en el eje es circular y aumenta con sentido +1.
 
 const Mapa = preload("res://world/generation/comarca.gd")
-const LARGOS := [3.96,4.68,4.75,5.36,5.88,8.64]
-const BATALLAS := [2.48,2.76,2.81,3.21,3.45,5.15]
+const Cat = preload("res://simulation/vehicles/catalogo_vehiculos.gd")
+const NOMBRES := [
+	"Compacto","Sedán","SUV","Pickup","Furgoneta","Camión",
+	"Hatchback","Familiar","Coupé","Minivan","Pickup doble cabina","Taxi",
+	"Camión plataforma","Microbús urbano",
+	"Kurogane R-34","Boreas ST-05","Kestrel IX","Solstice MK4","Kaze RX","Stallion GT",
+	"Brisa Compact","Lumen Sedán","Pichón City","Alba Compact","Clásico V-16","Chispa Mini",
+	"Cordillera HT","Toro Wide","Sendero Mini 4x4","Cañón L2","Roca 4x4","Bosque AWD",
+	"Portacontenedor","Camión cisterna","Camión tolva","Camión hormigonera","Reparto refrigerado","Camión forestal","Recolector de basura","Grúa de remolque","Portavehículos",
+	"Bus rural chileno","Bus urbano eléctrico","Bus urbano articulado","Bus dos pisos","Furgón escolar","Taxi colectivo",
+	"Patrulla policial","Ambulancia","Carro de bomberos","Seguridad municipal","Barredora urbana","Mantenimiento eléctrico",
+	"Escarabajo clásico","Furgón clásico","Berlina 504","Carrera 91","Monarca G","Bávaro M3"
+]
+const LARGOS := [
+	3.96,4.68,4.75,5.36,5.88,8.64,4.22,4.86,4.48,5.08,5.64,4.68,8.40,8.60,
+	4.60,4.46,4.49,4.52,4.29,4.78,
+	3.84,4.42,3.50,4.37,4.36,3.60,
+	5.32,5.89,3.65,5.28,4.33,4.64,
+	10.80,8.50,8.30,8.40,7.40,9.60,8.55,7.80,11.60,
+	9.60,10.80,14.20,11.40,5.75,4.62,
+	4.78,6.10,8.50,5.42,4.95,7.60,
+	4.06,4.32,4.49,4.42,4.72,4.49
+]
+const BATALLAS := [
+	2.48,2.76,2.81,3.21,3.45,5.15,2.58,2.82,2.68,3.05,3.42,2.76,4.95,4.85,
+	2.67,2.54,2.62,2.55,2.43,2.72,
+	2.45,2.55,2.36,2.57,2.43,2.40,
+	3.09,3.70,2.25,3.00,2.46,2.67,
+	6.40,4.95,4.70,4.80,4.35,5.60,4.90,4.55,6.80,
+	5.30,5.80,8.20,6.20,3.35,2.72,
+	2.82,3.62,4.85,3.18,2.70,4.45,
+	2.40,2.40,2.74,2.35,2.85,2.73
+]
+const ALTURA_CINTURA := [
+	.91,.92,1.08,1.12,1.17,1.45,.93,.94,.84,1.04,1.14,.92,1.42,1.24,
+	.84,.88,.87,.80,.77,.86,
+	.90,.92,.95,.91,.86,.96,
+	1.10,1.24,1.08,1.09,1.14,1.02,
+	1.46,1.44,1.46,1.44,1.34,1.50,1.44,1.36,1.46,
+	1.30,1.28,1.28,1.32,1.16,.91,
+	.95,1.22,1.46,1.10,1.18,1.34,
+	.88,1.12,.89,.80,1.22,.84
+]
+const CANTIDAD_LEGACY := Cat.CANTIDAD_LEGACY_6
+const CANTIDAD_LEGACY_14 := Cat.CANTIDAD_LEGACY_14
+const CANTIDAD_TIPOS := Cat.CANTIDAD_TIPOS
 const PASO := 1.0/30.0
+var catalogo := CANTIDAD_TIPOS
+
+static func es_pesado(tipo: int) -> bool:
+	return Cat.es_pesado(tipo)
+
+static func es_autobus(tipo: int) -> bool:
+	return tipo in [13,41,42,43,44]
 
 class Vehiculo:
 	var id: int
 	var tipo: int
+	var variante := 0
 	var sentido: int
 	var lider: int
 	var s: float
@@ -36,17 +88,20 @@ class Vehiculo:
 	# Hueco entre parachoques. Reacción, reserva creciente con la velocidad
 	# y diferencia de frenado sólo al aproximarse al líder.
 	func distancia_objetivo(vel_lider: float) -> float:
-		var base := 5.8 if tipo==5 else 4.45
+		var base := 5.8 if Cat.es_pesado(tipo) else 4.45
 		var reaccion := .68+clampf(margen-1.35,-.25,.25)*.35
 		var cierre := maxf(0.,velocidad-vel_lider)*velocidad/(2.*freno)
 		return base+velocidad*(reaccion+.045*velocidad)+cierre
 
 var flota: Array[Vehiculo] = []
 var mapa: Mapa
+var lineal := false
 var resto := 0.0
 var limite: float
 var minima := INF
 var reloj := 0.
+var ticks := 0
+var suciedad_orden := true
 const Desvio = preload("res://simulation/urbanismo/desvio.gd")
 var desvio: Desvio:
 	set(valor):
@@ -57,35 +112,104 @@ var desvio: Desvio:
 			desvio.flota = flota
 
 
-func _init(m: Mapa, cantidad := 28, kmh := 64.0) -> void:
+func _init(m: Mapa, cantidad := 28, kmh := 64.0, total_tipos := CANTIDAD_TIPOS, densidad := -1.) -> void:
 	mapa = m
 	limite = kmh/3.6
+	lineal = mapa.lineal
+	catalogo = CANTIDAD_TIPOS if total_tipos>=CANTIDAD_TIPOS else (CANTIDAD_LEGACY_14 if total_tipos==CANTIDAD_LEGACY_14 else CANTIDAD_LEGACY)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = mapa.semilla+151
-	for signo: int in [1,-1]:
-		var inicio := flota.size()
-		for i in cantidad:
+	var rng_var := RandomNumberGenerator.new()
+	rng_var.seed = mapa.semilla+919
+	# En vías abiertas la cantidad se deriva de la densidad por kilómetro y
+	# carril; -1 conserva la cantidad fija del circuito. La capacidad real
+	# la fija el hueco físico entre parachoques, no la longitud sola.
+	var unidades := cantidad
+	if lineal and densidad>0.:
+		unidades = clampi(roundi(mapa.longitud/1000.*densidad),1,512)
+	if lineal:
+		unidades = mini(unidades,maxi(2,floori((mapa.longitud-8.)/10.5)))
+	var filas: Array = [[],[]]
+	for si in 2:
+		var signo: int = 1 if si==0 else -1
+		var fila: Array[Vehiculo] = []
+		for i in unidades:
 			var v := Vehiculo.new()
-			v.id = flota.size()
 			v.sentido = signo
-			v.tipo = (i*5+(0 if signo==1 else 1))%6
-			v.lider = inicio+(i+1)%cantidad
-			var desfase := -0.7 if signo==1 else 7.0
-			v.s = fposmod(signo*(i*mapa.longitud/cantidad-desfase),mapa.longitud)
-			v.deseada = limite*rng.randf_range(.87,1.05)*(.79 if v.tipo==5 else 1.0)
+			if catalogo==CANTIDAD_TIPOS:
+				# Garantizar al menos un camión pesado por carril en flotas >= 10.
+				if unidades>=10 and i==5:
+					v.tipo = 5 if signo==1 else 12
+				else:
+					v.tipo = Cat.elegir_ponderado(rng_var)
+			else:
+				v.tipo = (i*5+(0 if signo==1 else 1))%catalogo
+			v.variante = rng_var.randi_range(1,999999)
+			var def := Cat.obtener(v.tipo)
+			v.deseada = limite*rng.randf_range(.87,1.05)*float(def.max_vel_factor)
 			v.velocidad = v.deseada*.82
-			v.freno = 3.4 if v.tipo==5 else 4.4
+			v.freno = float(def.freno_base)
 			v.margen = rng.randf_range(1.12,1.61)
+			fila.append(v)
+		if lineal:
+			_colocar(fila,rng)
+		filas[si] = fila
+	if lineal:
+		# Ambos sentidos conservan el mismo número de vehículos.
+		var n: int = mini(filas[0].size(),filas[1].size())
+		filas[0].resize(n)
+		filas[1].resize(n)
+	for si in 2:
+		var signo: int = 1 if si==0 else -1
+		var inicio := flota.size()
+		var desfase := -0.7 if signo==1 else 7.0
+		for i in filas[si].size():
+			var v: Vehiculo = filas[si][i]
+			v.id = flota.size()
+			v.lider = -1 if lineal else inicio+(i+1)%filas[si].size()
+			if not lineal:
+				v.s = fposmod(signo*(i*mapa.longitud/unidades-desfase),mapa.longitud)
 			v.orientacion = direccion(v,v.s)
 			flota.append(v)
+	if lineal:
+		ordenar()
 	for v in flota:
 		v.separacion = distancia(v)
 
 
+# Coloca la fila sobre la vía abierta con un hueco físico real entre
+# parachoques. Si la demanda excede la capacidad, conserva los que caben.
+func _colocar(fila: Array[Vehiculo],rng: RandomNumberGenerator) -> void:
+	var parcial: Array[Vehiculo] = []
+	for ajuste in [1.0,0.72,0.52,0.38]:
+		var cursor := rng.randf_range(1.5,4.)
+		var prueba: Array[Vehiculo] = []
+		var cabe := true
+		for v in fila:
+			var medio: float = LARGOS[v.tipo]*.5
+			if cursor+medio>mapa.longitud-2.:
+				cabe = false
+				break
+			v.s = cursor+medio
+			cursor = v.s+medio+maxf(2.6,rng.randf_range(4.5,7.5)*ajuste)
+			prueba.append(v)
+		if cabe:
+			parcial = prueba
+			break
+		parcial = prueba
+	fila.clear()
+	fila.append_array(parcial)
+
+
 func distancia(v: Vehiculo) -> float:
+	if v.lider<0:
+		# Último vehículo del carril en una vía abierta.
+		return mapa.longitud
 	var otro := flota[v.lider]
 	if otro==v:
 		return mapa.longitud-LARGOS[v.tipo]
+	if lineal:
+		return (otro.s-v.s)*v.sentido-(LARGOS[v.tipo]+LARGOS[otro.tipo])*.5
 	return fposmod((otro.s-v.s)*v.sentido,mapa.longitud)-(LARGOS[v.tipo]+LARGOS[otro.tipo])*.5
 
 
@@ -110,13 +234,19 @@ func avanzar(dt: float) -> void:
 
 func _paso() -> void:
 	reloj += PASO
-	if desvio and desvio.paso(flota,PASO):
+	ticks += 1
+	if lineal:
+		# El orden por carril sólo cambia al reciclar o cada 30 ticks.
+		if suciedad_orden or ticks%30==0:
+			ordenar()
+			suciedad_orden = false
+	elif desvio and desvio.paso(flota,PASO):
 		ordenar()
 	# Leer todos los líderes antes de modificar sus velocidades.
 	for v in flota:
 		if desvio and desvio.urbanos.has(v.id):
 			continue
-		var otro := flota[v.lider]
+		var otro: Vehiculo = flota[v.lider] if v.lider>=0 else null
 		var libre := distancia(v)
 		v.separacion = libre
 		minima = minf(minima,libre)
@@ -130,16 +260,16 @@ func _paso() -> void:
 			objetivo = minf(objetivo,desvio.limite_cruce(v))
 		else:
 			v.cediendo = -1
-		var seguro := v.distancia_objetivo(otro.velocidad)+minf(curva,1.)*v.velocidad*.12
+		var seguro := v.distancia_objetivo(otro.velocidad)+minf(curva,1.)*v.velocidad*.12 if otro else libre
 		v.objetivo_libre = seguro
-		var seguir := otro.velocidad+(libre-seguro)*.49
+		var seguir := otro.velocidad+(libre-seguro)*.49 if otro else INF
 		v.estado = "seguimiento" if seguir<objetivo else ("curva" if objetivo<v.deseada else "crucero")
 		if seguir<objetivo:
 			v.bloqueador = v.lider
 			v.motivo = "líder"
 		elif v.cruce<INF:
 			v.estado = "ceda el paso"
-		var acelerar := 1.18 if v.tipo==5 else 2.1
+		var acelerar := float(Cat.obtener(v.tipo).acel_base)
 		v.aceleracion = clampf((minf(objetivo,seguir)-v.velocidad)*1.45,-v.freno,acelerar)
 		v.frenando = v.aceleracion<-.55
 	for v in flota:
@@ -150,7 +280,11 @@ func _paso() -> void:
 		v.velocidad = minf(v.velocidad,v.cruce/PASO)
 		v.avance = PASO*v.velocidad
 		v.recorrido += v.avance
-		v.s = fposmod(v.s+v.sentido*v.avance,mapa.longitud)
+		v.s += v.sentido*v.avance
+		if lineal:
+			_reciclar(v)
+		else:
+			v.s = fposmod(v.s,mapa.longitud)
 		v.orientacion = direccion(v,v.s)
 		_progreso(v)
 	if desvio and not desvio.finalizadas.is_empty():
@@ -172,8 +306,65 @@ func ordenar() -> void:
 	for signo: int in [-1,1]:
 		var carril: Array[Vehiculo] = []
 		for v in flota:
-			if v.sentido==signo and not desvio.urbanos.has(v.id):
+			if v.sentido==signo and not (desvio and desvio.urbanos.has(v.id)):
 				carril.append(v)
 		carril.sort_custom(func(a: Vehiculo,b: Vehiculo) -> bool: return a.s*signo<b.s*signo)
 		for i in carril.size():
-			carril[i].lider = carril[(i+1)%carril.size()].id
+			if lineal:
+				carril[i].lider = carril[i+1].id if i+1<carril.size() else -1
+			else:
+				carril[i].lider = carril[(i+1)%carril.size()].id
+
+
+# Vía abierta: al salir del tramo visible el vehículo espera fuera del mapa
+# y reaparece espaciado en el extremo contrario. Nunca hay teletransporte
+# visible ni solapamientos: el destino debe quedar libre por delante y por
+# detrás con margen, y quien no encuentra hueco se retiene en el extremo.
+const RETIRO := 10.
+const DESTINO := 45.
+const HUECO_MINIMO := 6.5
+func _reciclar(v: Vehiculo) -> void:
+	var medio: float = LARGOS[v.tipo]*.5
+	var retencion := 0.
+	var destino := 0.
+	if v.sentido==1:
+		retencion = mapa.longitud-medio-RETIRO
+		if v.s+medio<mapa.longitud-RETIRO:
+			return
+		destino = clampf(mapa.entrada-medio-DESTINO,medio+1.,mapa.longitud-medio-1.)
+	else:
+		retencion = medio+RETIRO
+		if v.s-medio>RETIRO:
+			return
+		destino = clampf(mapa.salida+medio+DESTINO,medio+1.,mapa.longitud-medio-1.)
+	var delante := INF
+	var detras := -INF
+	var vecino := -1
+	var vecino_atras := -1
+	for u in flota:
+		if u==v or u.sentido!=v.sentido:
+			continue
+		var d: float = (u.s-destino)*v.sentido
+		if d>0. and d<delante:
+			delante = d
+			vecino = u.id
+		elif d<0. and d>detras:
+			detras = d
+			vecino_atras = u.id
+	var libre := true
+	if vecino>=0:
+		var u := flota[vecino]
+		libre = delante-(LARGOS[v.tipo]+LARGOS[u.tipo])*.5>=HUECO_MINIMO
+	if libre and vecino_atras>=0:
+		var u := flota[vecino_atras]
+		libre = -detras-(LARGOS[v.tipo]+LARGOS[u.tipo])*.5>=HUECO_MINIMO
+	if not libre:
+		# Retenido fuera del mapa: la cola se forma con el seguimiento normal.
+		v.s = retencion
+		v.velocidad = 0.
+		v.avance = 0.
+		return
+	v.s = destino
+	v.lider = -1
+	v.velocidad = minf(v.velocidad,v.deseada)
+	suciedad_orden = true

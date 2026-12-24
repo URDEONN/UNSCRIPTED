@@ -2,6 +2,7 @@ extends RefCounted
 ## Coordinación local de los viajes entre accesos del circuito rural.
 const Ciudad = preload("res://simulation/urbanismo/ciudad.gd")
 const Viaje = preload("res://simulation/urbanismo/viaje.gd")
+const Cat = preload("res://simulation/vehicles/catalogo_vehiculos.gd")
 var ciudad: Ciudad
 var urbanos := {}
 var planes := {}
@@ -135,7 +136,7 @@ func revisar() -> void:
 	_arbitrar()
 
 func _opciones(id: String,tipo: int,signo: int) -> Array:
-	var clave := id+str(tipo==5)+str(signo)
+	var clave := id+str(Cat.es_pesado(tipo))+str(signo)
 	if not planes.has(clave):
 		var t := Time.get_ticks_usec()
 		planes[clave] = ciudad.red.caminos(id,tipo,signo)
@@ -574,6 +575,11 @@ func _limite(v: Viaje,dt: float) -> float:
 
 func paso(unidades: Array,dt: float) -> bool:
 	flota = unidades
+	# La travesía (generador 3) es una vía abierta sin retorno al circuito:
+	# el tráfico urbano con itinerarios circularares queda limitado a los
+	# escenarios 1 y 2 hasta la Fase B.
+	if ciudad.mapa.lineal:
+		return false
 	revisar()
 	var cambio := false
 	pasos += 1

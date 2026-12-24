@@ -48,7 +48,8 @@ func _init(m: Mapa) -> void:
 	for i in range(0,ceili(m.longitud),3):
 		var p := m.eje(i)
 		linea.add_point(Vector2(p.x,p.z))
-	linea.add_point(linea.get_point_position(0))
+	if not m.lineal:
+		linea.add_point(linea.get_point_position(0))
 	vias[0] = dict_via(linea,"Ruta",0,"clasica")
 	_dividir(vias[0])
 	red.reconstruir(vias,mapa)

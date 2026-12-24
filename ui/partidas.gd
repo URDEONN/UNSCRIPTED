@@ -30,6 +30,8 @@ var lector := Thread.new()
 var grupo_pendiente := ""
 var semilla: LineEdit
 var previa: TextureRect
+var escenario_nuevo: OptionButton
+var nuevo_generador := Comarca.ACTUAL
 var nuevo_nombre := ""
 var nueva_semilla := 0
 var inicio_vista := 0
@@ -478,13 +480,19 @@ func nuevo_mundo() -> void:
 	boton("Semilla aleatoria",aleatoria)
 	boton("Previsualizar relieve, bosque y carretera · v2",_previsualizar)
 	previa = TextureRect.new()
-	previa.custom_minimum_size = Vector2(112,108) if get_viewport_rect().size.y<610 else Vector2(168,168)
+	previa.custom_minimum_size = Vector2(112,76) if get_viewport_rect().size.y<610 else Vector2(168,168)
 	previa.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	previa.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	previa.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	lista.add_child(previa)
 	previa.hide()
 	semilla.text_changed.connect(func(_valor: String) -> void: previa.hide())
+	escenario_nuevo = OptionButton.new()
+	escenario_nuevo.add_item("Circuito rural")
+	escenario_nuevo.add_item("Travesía · carretera abierta")
+	escenario_nuevo.selected = 1 if juego.generador==Comarca.TRAVESIA else 0
+	lista.add_child(escenario_nuevo)
+	escenario_nuevo.item_selected.connect(func(_i: int) -> void: previa.hide())
 	boton("Crear mundo independiente",crear_mundo)
 	boton("Cancelar",reanudar)
 
@@ -503,7 +511,7 @@ func _previsualizar() -> void:
 	if not _semilla_valida():
 		return
 	# Muestrear la generación real sin aplicar cambios a la comarca en curso.
-	var mapa := Comarca.new(semilla.text.to_int(),Comarca.ACTUAL)
+	var mapa := Comarca.new(semilla.text.to_int(),Comarca.TRAVESIA if escenario_nuevo.selected==1 else Comarca.ACTUAL)
 	var imagen := Image.create(128,128,false,Image.FORMAT_RGB8)
 	for y in 128:
 		var z := y*4-254
@@ -520,6 +528,7 @@ func crear_mundo() -> void:
 	if not _semilla_valida():
 		return
 	nueva_semilla = semilla.text.to_int()
+	nuevo_generador = Comarca.TRAVESIA if escenario_nuevo.selected==1 else Comarca.ACTUAL
 	nuevo_nombre = entrada.text.strip_edges()
 	if nuevo_nombre.is_empty():
 		nuevo_nombre = "Comarca %d"%nueva_semilla
@@ -589,7 +598,7 @@ func _continuar(salvar: bool) -> void:
 			get_tree().quit()
 		"nuevo":
 			juego.semilla = nueva_semilla
-			juego.generador = Comarca.ACTUAL
+			juego.generador = nuevo_generador
 			juego.camara.restaurar()
 			juego.generar()
 			nueva_identidad()

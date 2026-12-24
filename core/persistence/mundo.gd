@@ -21,13 +21,18 @@ func capturar(j: Node,id: String,nombre: String,creado: int) -> Dictionary:
 	var c: Ciudad = j.editor.ciudad
 	var t: Transito = j.trafico
 	var d := t.desvio
-	var s := {formato=VERSION,generador=j.mapa.generador,juego="0.2B.3",dimension=512,id=id,nombre=nombre,
+	var s := {formato=VERSION,generador=j.mapa.generador,juego="0.2B.3",catalogo=t.catalogo,dimension=512,id=id,nombre=nombre,
 		creado=creado,fecha=int(Time.get_unix_time_from_system()*1000),mundo=extraer(j,AMBIENTE),
 		camara=extraer(j.camara,CAMARA),pausa=j.anterior_pausa if j.menu.visible else j.pausado,
 		solar={segundos=j.reloj.segundos,factor=j.reloj.factor,faros=j.modo_faros},
 		talados=c.talados.keys(),reloj=c.reloj,resto=t.resto,duracion=c.duracion,siguiente=c.siguiente,objetos=[],vehiculos=[],
 		viajes=d.viajes,completos=d.completos,distancia=d.longitud_recorrida,cierres=d.cierres.keys()}
 	s.mundo.hora = j.hora_guardada
+	# En la travesía la flota por sentido la fija la densidad, no el ajuste
+	# "por carril" del laboratorio; se guarda el valor real de la flota.
+	s.mundo.cantidad = t.flota.size()/2
+	if j.mapa.lineal:
+		s.mundo.densidad_transito = j.densidad_transito
 	for o: Dictionary in c.objetos.values():
 		if o.clase=="via":
 			s.objetos.append({id=o.id,tipo=o.tipo,a=o.curva.get_point_position(0),b=o.curva.get_point_position(1),
@@ -36,6 +41,7 @@ func capturar(j: Node,id: String,nombre: String,creado: int) -> Dictionary:
 			s.objetos.append(extraer(o,TERRENO))
 	for u in t.flota:
 		var v := extraer(u,MOVIL)
+		v.variante = u.variante
 		if d.urbanos.has(u.id):
 			var viaje: RefCounted = d.urbanos[u.id]
 			if viaje.detenido:
@@ -61,7 +67,7 @@ func cabecera(s: Dictionary) -> bool:
 	var actual: bool = s.get("formato")==VERSION and s.get("juego") in ["0.2B.2","0.2B.3"]
 	if not (antigua or anterior or actual) or s.get("dimension")!=512:
 		return false
-	if not entero(s.get("generador"),1,Ciudad.Mapa.ACTUAL if actual else Ciudad.Mapa.HISTORICO):
+	if not (entero(s.get("generador"),1,Ciudad.Mapa.TRAVESIA if actual else (Ciudad.Mapa.ACTUAL if anterior else Ciudad.Mapa.HISTORICO)) and entero(s.get("catalogo",Transito.CANTIDAD_LEGACY),Transito.CANTIDAD_LEGACY,Transito.CANTIDAD_TIPOS)):
 		return false
 	error = "Metadatos incompletos"
 	if not (s.get("id") is String and s.id.length()==32 and s.id.is_valid_hex_number() and s.get("nombre") is String and s.nombre.length()>=1 and s.nombre.length()<=64):
@@ -73,7 +79,9 @@ func cabecera(s: Dictionary) -> bool:
 	var m: Dictionary = s.mundo
 	var a: Dictionary = s.camara
 	error = "Parámetros del mundo fuera de rango"
-	if not (entero(m.semilla,1,2147483647) and entero(m.cantidad,0,64) and s.vehiculos.size()==m.cantidad*2 and numero(m.kmh,10,95) and numero(m.tiempo,0,1e12) and numero(m.viento,0,2) and entero(m.hora,0,3)):
+	if not numero(m.get("densidad_transito",32.),4.,200.):
+		return false
+	if not (entero(m.semilla,1,2147483647) and entero(m.cantidad,0,512 if s.generador==Ciudad.Mapa.TRAVESIA else 64) and s.vehiculos.size()==m.cantidad*2 and numero(m.kmh,10,95) and numero(m.tiempo,0,1e12) and numero(m.viento,0,2) and entero(m.hora,0,3)):
 		return false
 	if not (m.densidad is Vector3 and m.densidad.is_finite() and m.densidad==m.densidad.clamp(Vector3.ZERO,Vector3.ONE*2)):
 		return false
@@ -154,11 +162,11 @@ func preparar(s: Dictionary) -> Dictionary:
 	c.siguiente = s.siguiente
 	c.historial.clear()
 	c.futuros.clear()
-	var t := Transito.new(mapa,m.cantidad,m.kmh)
+	var t := Transito.new(mapa,m.cantidad,m.kmh,int(s.get("catalogo",Transito.CANTIDAD_LEGACY)))
 	t.desvio = Transito.Desvio.new(c)
 	t.resto = s.resto
 	error = "Flota o itinerario incompatible"
-	if not _trafico(s,t,c):
+	if t.flota.size()!=s.vehiculos.size() or not _trafico(s,t,c):
 		return {}
 	error = ""
 	return {datos=s,ciudad=c,trafico=t}
@@ -209,7 +217,11 @@ func _trafico(s: Dictionary,t: Transito,c: Ciudad) -> bool:
 	for i in t.flota.size():
 		var o: Variant = s.vehiculos[i]
 		var u := t.flota[i]
-		if not (o is Dictionary and o.has_all(MOVIL) and o.id==i and o.tipo==u.tipo and o.sentido==u.sentido):
+		if not (o is Dictionary and o.has_all(MOVIL) and o.id==i and entero(o.tipo,0,Transito.CANTIDAD_TIPOS-1) and o.sentido==u.sentido):
+			return false
+		if s.get("catalogo",Transito.CANTIDAD_LEGACY)!=Transito.CANTIDAD_TIPOS and o.tipo!=u.tipo:
+			return false
+		if o.has("variante") and not entero(o.variante,0,2147483647):
 			return false
 		if not (numero(o.s,0,c.mapa.longitud) and numero(o.avance,0,2) and numero(o.velocidad,0,50) and numero(o.deseada,0,50) and numero(o.aceleracion,-2000,2000) and numero(o.recorrido,0,1e15) and numero(o.margen,0,4) and numero(o.separacion,0,2000)):
 			return false
@@ -217,6 +229,8 @@ func _trafico(s: Dictionary,t: Transito,c: Ciudad) -> bool:
 			return false
 		for k: String in MOVIL:
 			u[k] = o[k]
+		if o.has("variante"):
+			u.variante = int(o.variante)
 		if o.has("aislado"):
 			var a: Variant = o.aislado
 			if not (a is Dictionary and punto(a.get("p")) and punto(a.get("dir")) and is_equal_approx(a.dir.length(),1.) and a.get("carril") is String and c.red.carriles.has(a.carril)):
