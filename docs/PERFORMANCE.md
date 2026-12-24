@@ -93,3 +93,7 @@ Los primeros intentos con instancia sin montar y ventana de 1920×1055 se aparta
 El coste base de Forward+ es mayor. Se conserva inicialmente por iluminación y margen para VFX. Mobile es el primer candidato de ahorro. Compatibility presentó dos intervalos largos de causa sin determinar. Repetir en orden alternado, con tiempos más largos, perfil eléctrico conocido, sin procesos de carga y con perfilador antes de atribuirlos a GPU, compilación o sistema. Las pasadas son cortas y la escena pequeña. Queda pendiente comprobar el objetivo con vegetación, tráfico, partículas y simulación.
 
 El Sprint 01 añadió la matriz fija y una demostración en movimiento. Aún falta un perfil cronometrado de la cámara en desplazamiento y aislar el coste de cada shader.
+
+## Medición de la interfaz
+
+El perfil 02B.3 usa 60 cuadros de calentamiento y 150 medidos por escenario, con semilla 37127, 56 vehículos, 1920 × 1080 y mundo de 960 × 540. Registra tiempos entre fotogramas y tiempo de CPU del bloque de simulación. La prueba de vidrio recorre los tres niveles en Barrio. Para interpretar una comparación se debe contrastar primero el escenario sin interfaz. La primera apertura de la pausa incluye la preparación de recursos y se registra aparte en microsegundos.

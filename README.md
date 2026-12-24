@@ -1,6 +1,14 @@
 # UNSCRIPTED
 
-Simulador de sociedades autónomas para Windows. **Sprint 02B.2** permite trazar vías de uno o dos sentidos, observar el tráfico y guardar barrios en una comarca de 512 × 512 m. Pulsa **B** para editar y **Esc** para gestionar partidas. [Informe urbano](docs/SPRINT_02A_REPORT.md) y [registro rural](docs/SPRINT_01_REPORT.md).
+Simulador de sociedades autónomas para Windows. **Sprint 02B.3** permite trazar vías de uno o dos sentidos, observar el tráfico y guardar barrios en una comarca de 512 × 512 m. Pulsa **B** para editar y **Esc** para gestionar partidas. [Informe urbano](docs/SPRINT_02A_REPORT.md) y [registro rural](docs/SPRINT_01_REPORT.md).
+
+## Interfaz 02B.3
+
+Usa **Construir** y **Menú** en la esquina inferior derecha o pulsa **B** y **Esc**. En Vías, elige un material y pulsa la muestra de curva o recta para cambiar la geometría. Debajo puedes elegir el sentido y los carriles. Información despliega las estadísticas. El selector de hora del reloj modifica la hora solar aunque el juego esté pausado.
+
+**F8** abre el Laboratorio de entorno. Desde el menú mantiene la pausa y regresa al menú. La vista temporal permite probar luz y cámara sin adelantar el reloj. Aplicar una semilla, cantidad o velocidad distintas usa una copia temporal. Cerrar descarta la comparación. Para conservar ajustes, elige Ensayos → Guardar ensayo nuevo. Los ensayos se guardan aparte de los mundos. El autoguardado queda suspendido mientras el laboratorio está abierto.
+
+En **Esc → Opciones** se ajustan pantalla, escala, vidrio, contraste, movimiento y teclas de cámara e inversión. Las preferencias del equipo se guardan en `user://interfaz.cfg`.
 
 ## Inicio
 
@@ -12,14 +20,14 @@ Set-Location "$HOME\Documents\UNSCRIPTED"
 .\tools\Iniciar-Unscripted.ps1
 ```
 
-También se puede importar project.godot desde el gestor de Godot. La entrada es `res://scenes/main/rural.tscn`. El lanzador de PowerShell pide una ventana sin bordes de 1920 × 1080. El diagnóstico conserva su ventana de 1280 × 720.
+También se puede importar project.godot desde el gestor de Godot. La entrada es `res://scenes/main/rural.tscn`. El lanzador abre en pantalla completa y respeta las preferencias de pantalla guardadas. En Esc → Opciones puedes probar un modo de ventana durante 12 segundos. El diagnóstico conserva su ventana de 1280 × 720.
 
 |Control de la ventana del juego|Acción|
 |---|---|
 |WASD, Mayús, botón central|Desplazar, acelerar, arrastrar|
 |Q/E, rueda, R|Girar, cambiar de nivel de zoom, restaurar cámara|
 |Tab, Espacio|Recorrer vehículos para seguirlos, pausar o reanudar tráfico y viento|
-|F1, F2|Alternar diagnóstico o toda la interfaz|
+|F1, F2|Mostrar el monitor de rendimiento o alternar toda la interfaz. El encabezado pliega el monitor|
 |F3, F4|Siguiente semilla, alternar resolución nativa|
 |F5, F6|Capturar en captures/sprint_01/final, cambiar luz|
 |F7, F8, F9|Ver carriles y tráfico (Tab para el detalle), abrir o cerrar EnvironmentLab, alternar vista cuadrada|
@@ -34,7 +42,7 @@ El reloj superior muestra el día y la hora virtual. **Espacio** o **Pausa** det
 
 Al iniciar se abre la comarca rural histórica 37127. **Nuevo mundo** y **F3** usan el generador 2 con curvas determinadas por la semilla. La vista previa de Nuevo mundo utiliza el mismo trazado que se va a crear. **Esc → Continuar última partida** busca la copia válida más reciente por fecha de escritura. **Nuevo mundo** admite un nombre, una semilla de 1 a 99999999 o aleatoria y una vista previa. Cada mundo recibe un identificador propio. Si hay cambios pendientes puedes guardar, descartarlos o cancelar. El guardado rápido asigna un nombre inicial si hace falta. Para poner un nombre personalizado usa **Guardar como**. Cada mundo tiene dos copias manuales (actual y respaldo) y hasta tres automáticas. **Opciones** permite desactivar el autoguardado o fijar 5, 10, 15 o 30 minutos. El valor inicial es 10.
 
-El selector agrupa por identificador de mundo y ordena por instante descendente. Abre las versiones para ver manuales, respaldos y automáticas, renombrar o retirar una copia. Comprueba el alcance de la confirmación si retiras el mundo completo. Windows convierte la fecha a hora local histórica. El signo ≈ indica una aproximación con el desfase actual. Puedes abrir partidas 02B y 02B.1 y usar **Guardar como** para conservar por separado el original. El esquema 3 guarda la versión de la carretera rural, los árboles talados, la hora del mundo, el ritmo de simulación y el modo de los faros. Los mapas antiguos mantienen su trazado original. Ante un archivo dañado, elige **Respaldo** o **Auto** y guarda como otra partida. Los archivos están en `user://saves/`. Consulta la ruta de Windows con `.\tools\Sprint-02B2.ps1 Ruta`. Una carga reinicia el historial de edición. Los ensayos de F8 siguen separados.
+El selector agrupa por identificador de mundo y ordena por instante descendente. Abre las versiones para ver manuales, respaldos y automáticas, renombrar o retirar una copia. Comprueba el alcance de la confirmación si retiras el mundo completo. Windows convierte la fecha a hora local histórica. El signo ≈ indica una aproximación con el desfase actual. Puedes abrir partidas 02B, 02B.1 y 02B.2 y usar **Guardar como** para conservar por separado el original. El esquema 3 guarda la versión de la carretera rural, los árboles talados, la hora del mundo, el ritmo de simulación y el modo de los faros. Los mapas antiguos mantienen su trazado original. Ante un archivo dañado, elige **Respaldo** o **Auto** y guarda como otra partida. Los archivos están en `user://saves/`. Consulta la ruta de Windows con `.\tools\Sprint-02B2.ps1 Ruta`. Una carga reinicia el historial de edición. Los ensayos de F8 siguen separados.
 
 En la ventana del editor F5, F6 y F8 pueden controlar la ejecución de escenas. Probar las teclas en la ventana independiente con foco. En diagnóstico se conservan WASD, Q/E, rueda, espacio para la esfera, F1, F2, F5 en captures/diagnostics y Escape para cerrar.
 

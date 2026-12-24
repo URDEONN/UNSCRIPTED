@@ -1,5 +1,9 @@
 # Continuidad
 
+## Sprint 02B.3
+
+La pausa, el reloj, el monitor, las herramientas de construcción y F8 comparten la identidad grafito y ámbar. PreviewLab produce 47 miniaturas a partir del juego. El lanzador Sprint-02B3 inicia el mundo de forma predeterminada. Queda pendiente la aprobación artística.
+
 ## Sprint 02B.2
 
 Se integraron la protección de curvas y de maniobras ocupadas, la migración al dividir una calle, la prioridad con esperas simultáneas y el diagnóstico exportable de F7. El reloj solar, la tala, los faros y el generador rural versionado se usan desde la escena principal. Se conserva la geometría histórica al abrir una partida anterior.
