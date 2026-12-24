@@ -24,7 +24,7 @@ func instalar(e: Node) -> void:
 	e.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	e.add_child(columna)
 	columna.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	columna.add_theme_constant_override("separation",14)
+	columna.add_theme_constant_override("separation",10)
 	columna.add_child(datos)
 	datos.add_child(e.estado)
 	datos.add_child(e.detalle)

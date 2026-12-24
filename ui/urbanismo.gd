@@ -22,6 +22,7 @@ var camino_mat := StandardMaterial3D.new()
 var tinta := StandardMaterial3D.new()
 var estado := Label.new()
 var detalle := Label.new()
+var explicacion := Label.new()
 var panel := HFlowContainer.new()
 var barra := HBoxContainer.new()
 var modo := 0
@@ -90,6 +91,14 @@ func montar(rural: Node) -> void:
 		etiqueta.add_theme_font_size_override("font_size",16)
 		etiqueta.mouse_filter = Control.MOUSE_FILTER_STOP
 		etiqueta.mouse_entered.connect(func() -> void: etiqueta.tooltip_text = etiqueta.text)
+	explicacion.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	explicacion.add_theme_font_size_override("font_size",16)
+	explicacion.add_theme_color_override("font_color",Estilo.NIEBLA)
+	explicacion.add_theme_stylebox_override("normal",Estilo.panel(10,5))
+	explicacion.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	explicacion.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	explicacion.hide()
+	juego.interfaz.add_child(explicacion)
 	estado.add_theme_color_override("font_color",Estilo.SALVIA)
 	detalle.add_theme_color_override("font_color",Estilo.NIEBLA)
 	panel.add_theme_constant_override("h_separation",5)
@@ -174,12 +183,26 @@ func boton(fila: Container,texto: String,accion: Callable) -> Button:
 
 func ficha(texto: String,clave: String,accion: Callable) -> Ficha:
 	var b := Ficha.new()
+	b.ajustes = juego.preferencias
 	panel.add_child(b)
 	var textura := Catalogo.obtener(clave)
 	miniaturas[clave] = textura
 	b.preparar(textura,texto,clave)
 	b.pressed.connect(accion)
+	b.mouse_entered.connect(_describir.bind(b,true))
+	b.mouse_exited.connect(_describir.bind(b,false))
 	return b
+
+func _describir(b: Ficha,activa: bool) -> void:
+	explicacion.visible = activa
+	if not activa:
+		return
+	explicacion.text = b.descripcion
+	var medida := explicacion.get_combined_minimum_size()
+	medida.x = minf(medida.x,maxf(1.,panel.size.x))
+	explicacion.size = medida
+	var pos := panel.get_global_rect().position+Vector2((panel.size.x-medida.x)*.5,-medida.y-8)
+	explicacion.global_position = pos
 
 func abrir() -> void:
 	visible = not visible
@@ -194,6 +217,7 @@ func abrir() -> void:
 		herramientas.actualizar()
 
 func limpiar() -> void:
+	explicacion.hide()
 	elegidos.clear()
 	if is_instance_valid(confirmar_tala):
 		confirmar_tala.disabled = true
@@ -222,10 +246,10 @@ func _selector() -> void:
 		var codigo := "par" if estrecha and nombre=="Ruta" else _perfil()
 		var b := ficha(nombre,Catalogo.via(nombre,curva,codigo,inversa),_superficie.bind(nombre))
 		b.marcar(nombre==tipo)
-		b.tooltip_text = nombre+" · "+_descripcion(Ciudad.perfil_vial(nombre,codigo,inversa))
+		b.descripcion = nombre+" · "+_descripcion(Ciudad.perfil_vial(nombre,codigo,inversa))
 	if not conversion:
 		var trazado := ficha("Recta" if curva else "Curva",Catalogo.via(tipo,not curva,_perfil(),inversa),_trazado)
-		trazado.tooltip_text = "Cambiar el trazado de "+tipo+" · la curva requiere un punto de control"
+		trazado.descripcion = "Cambiar el trazado de "+tipo+" · la curva requiere un punto de control"
 	boton(panel,"Sentido único" if unica else "Doble sentido",_circulacion).tooltip_text = "Alternar circulación"
 	var carriles := boton(panel,"1 carril" if estrecha else "2 carriles",_carriles)
 	carriles.disabled = not unica or tipo=="Ruta"
@@ -356,8 +380,8 @@ func elegir(i: int) -> void:
 		for codigo: String in tipos:
 			var info: Array = ciudad.MODELOS[codigo]
 			var b := ficha(info[0],codigo+"_"+str(ciudad.siguiente%3),modelo.bind(codigo))
-			b.tooltip_text = "%s · %s · %d m² · %d planta(s) · requiere acceso vial"%[ciudad.CLASES[codigo],info[5],ciudad.AREAS[codigo],info[2]]
-			b.tooltip_text += " · %d × %d m"%[info[1].x,info[1].y]
+			b.descripcion = "%s · %s · %d m² · %d planta(s) · requiere acceso vial"%[ciudad.CLASES[codigo],info[5],ciudad.AREAS[codigo],info[2]]
+			b.descripcion += " · %d × %d m"%[info[1].x,info[1].y]
 	elif i==TALA:
 		for radio: int in [0,6,14,24]:
 			boton(panel,"Individual" if not radio else "Radio %d m"%radio,_radio_tala.bind(radio))

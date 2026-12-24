@@ -78,6 +78,7 @@ func probar() -> void:
 	await tiempo()
 	await construccion()
 	await barra_estable()
+	await miniaturas()
 	await pausa()
 	await laboratorio()
 	await opciones()
@@ -195,6 +196,77 @@ func barra_estable() -> void:
 	pref.barra = previa
 	pref.aplicar(j)
 	e.centrar()
+	if e.visible:
+		e.abrir()
+
+## Regresión: el tamaño de miniaturas obedece sólo a su porcentaje y no
+## cambia al alternar herramientas; el texto conserva su tamaño.
+func miniaturas() -> void:
+	var pref := j.preferencias
+	var previa := pref.miniaturas
+	var guion := preload("res://ui/previews/ficha.gd")
+	var fuentes := {}
+	for m: int in [40,60,80,100]:
+		pref.miniaturas = m
+		pref.aplicar(j)
+		if not e.visible:
+			e.abrir()
+		e.elegir(1)
+		await cuadros(6)
+		var ref: Vector2 = Vector2.INF
+		var objetivo = null
+		for b in e.panel.get_children():
+			if b.get_script()==guion:
+				ref = b.get_combined_minimum_size()
+				objetivo = b
+				break
+		exigir(ref.is_finite(),"miniaturas modo1 m"+str(m))
+		await foto("miniaturas"+str(m),e)
+		# Alternar herramientas no debe alterar el tamaño configurado.
+		for modo: int in 8:
+			e.elegir(modo)
+			await cuadros(4)
+			for b in e.panel.get_children():
+				if b.get_script()==guion:
+					var s: Vector2 = b.get_combined_minimum_size()
+					exigir(s.is_equal_approx(ref),"miniatura m"+str(m)+" modo"+str(modo)+" "+str(s)+" vs "+str(ref))
+					var f: int = b.titulo.get_theme_font_size("font_size")
+					var llave: String = str(modo)+"|"+b.titulo.text
+					if m==40:
+						fuentes[llave] = f
+					else:
+						exigir(f==fuentes.get(llave,f),"fuente miniatura m"+str(m)+" "+llave)
+		e.elegir(1)
+		await cuadros(6)
+		# La descripción emerge encima de las miniaturas, sin taparlas.
+		objetivo = null
+		for b in e.panel.get_children():
+			if b.get_script()==guion:
+				objetivo = b
+				break
+		if objetivo==null:
+			continue
+		var centro: Vector2 = objetivo.get_global_rect().get_center()
+		var mov := InputEventMouseMotion.new()
+		mov.position = centro
+		root.push_input(mov,true)
+		await cuadros(4)
+		exigir(e.explicacion.visible and not e.explicacion.text.is_empty(),"descripcion emergente m"+str(m))
+		exigir(e.explicacion.get_global_rect().end.y<=objetivo.get_global_rect().position.y+1.,"descripcion tapada m"+str(m))
+		var fuera := InputEventMouseMotion.new()
+		fuera.position = Vector2(5,5)
+		root.push_input(fuera,true)
+		await cuadros(2)
+		exigir(not e.explicacion.visible,"descripcion oculta m"+str(m))
+	pref.miniaturas = 90
+	pref.guardar()
+	var restaurada := Pref.new()
+	restaurada.ruta = pref.ruta
+	restaurada.cargar()
+	exigir(restaurada.miniaturas==90,"preferencia miniaturas persiste")
+	pref.miniaturas = previa
+	pref.aplicar(j)
+	e.adaptar()
 	if e.visible:
 		e.abrir()
 
