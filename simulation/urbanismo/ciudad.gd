@@ -48,7 +48,14 @@ func _init(m: Mapa) -> void:
 	for i in range(0,ceili(m.longitud),3):
 		var p := m.eje(i)
 		linea.add_point(Vector2(p.x,p.z))
-	if not m.lineal:
+	if m.lineal:
+		var fin := m.eje(m.longitud)
+		var ultimo := linea.point_count-1
+		if linea.get_point_position(ultimo).distance_to(Vector2(fin.x,fin.z))<.05:
+			linea.set_point_position(ultimo,Vector2(fin.x,fin.z))
+		else:
+			linea.add_point(Vector2(fin.x,fin.z))
+	else:
 		linea.add_point(linea.get_point_position(0))
 	vias[0] = dict_via(linea,"Ruta",0,"clasica")
 	_dividir(vias[0])

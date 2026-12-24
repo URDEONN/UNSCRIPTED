@@ -199,6 +199,11 @@ func _colocar(fila: Array[Vehiculo],rng: RandomNumberGenerator) -> void:
 		parcial = prueba
 	fila.clear()
 	fila.append_array(parcial)
+	# Distribuir el espacio sobrante para que haya tráfico visible desde el inicio.
+	if not fila.is_empty():
+		var resto_libre: float = mapa.longitud-fila.back().s-LARGOS[fila.back().tipo]*.5
+		for i in fila.size():
+			fila[i].s += resto_libre*(i+.5)/fila.size()
 
 
 func distancia(v: Vehiculo) -> float:
@@ -235,13 +240,11 @@ func avanzar(dt: float) -> void:
 func _paso() -> void:
 	reloj += PASO
 	ticks += 1
-	if lineal:
-		# El orden por carril sólo cambia al reciclar o cada 30 ticks.
-		if suciedad_orden or ticks%30==0:
-			ordenar()
-			suciedad_orden = false
-	elif desvio and desvio.paso(flota,PASO):
+	# Las entradas y salidas urbanas también cambian los líderes de la vía abierta.
+	var cambio := desvio!=null and desvio.paso(flota,PASO)
+	if cambio or (lineal and (suciedad_orden or ticks%30==0)):
 		ordenar()
+		suciedad_orden = false
 	# Leer todos los líderes antes de modificar sus velocidades.
 	for v in flota:
 		if desvio and desvio.urbanos.has(v.id):
@@ -278,15 +281,21 @@ func _paso() -> void:
 			continue
 		v.velocidad = clampf(v.velocidad+v.aceleracion*PASO,0,maxf(0,v.separacion-1.6)/PASO)
 		v.velocidad = minf(v.velocidad,v.cruce/PASO)
+		if lineal and v.lider<0:
+			var hasta_fin: float = (mapa.longitud-v.s if v.sentido>0 else v.s)-LARGOS[v.tipo]*.5-RETIRO
+			v.velocidad = minf(v.velocidad,maxf(0.,hasta_fin)/PASO)
 		v.avance = PASO*v.velocidad
 		v.recorrido += v.avance
 		v.s += v.sentido*v.avance
-		if lineal:
-			_reciclar(v)
-		else:
+		if not lineal:
 			v.s = fposmod(v.s,mapa.longitud)
 		v.orientacion = direccion(v,v.s)
 		_progreso(v)
+	if lineal:
+		# Comprobar el hueco con todas las posiciones del mismo tick.
+		for v in flota:
+			if v.lider<0 and not (desvio and desvio.urbanos.has(v.id)):
+				_reciclar(v)
 	if desvio and not desvio.finalizadas.is_empty():
 		for n: Vector2i in desvio.finalizadas:
 			desvio.reservas.erase(n)
@@ -325,16 +334,13 @@ const DESTINO := 45.
 const HUECO_MINIMO := 6.5
 func _reciclar(v: Vehiculo) -> void:
 	var medio: float = LARGOS[v.tipo]*.5
-	var retencion := 0.
 	var destino := 0.
 	if v.sentido==1:
-		retencion = mapa.longitud-medio-RETIRO
-		if v.s+medio<mapa.longitud-RETIRO:
+		if v.s+medio<mapa.longitud-RETIRO-.0001:
 			return
 		destino = clampf(mapa.entrada-medio-DESTINO,medio+1.,mapa.longitud-medio-1.)
 	else:
-		retencion = medio+RETIRO
-		if v.s-medio>RETIRO:
+		if v.s-medio>RETIRO+.0001:
 			return
 		destino = clampf(mapa.salida+medio+DESTINO,medio+1.,mapa.longitud-medio-1.)
 	var delante := INF
@@ -342,10 +348,10 @@ func _reciclar(v: Vehiculo) -> void:
 	var vecino := -1
 	var vecino_atras := -1
 	for u in flota:
-		if u==v or u.sentido!=v.sentido:
+		if u==v or u.sentido!=v.sentido or (desvio and desvio.urbanos.has(u.id)):
 			continue
 		var d: float = (u.s-destino)*v.sentido
-		if d>0. and d<delante:
+		if d>=0. and d<delante:
 			delante = d
 			vecino = u.id
 		elif d<0. and d>detras:
@@ -360,11 +366,11 @@ func _reciclar(v: Vehiculo) -> void:
 		libre = -detras-(LARGOS[v.tipo]+LARGOS[u.tipo])*.5>=HUECO_MINIMO
 	if not libre:
 		# Retenido fuera del mapa: la cola se forma con el seguimiento normal.
-		v.s = retencion
 		v.velocidad = 0.
 		v.avance = 0.
 		return
 	v.s = destino
+	v.orientacion = direccion(v,v.s)
 	v.lider = -1
 	v.velocidad = minf(v.velocidad,v.deseada)
 	suciedad_orden = true
