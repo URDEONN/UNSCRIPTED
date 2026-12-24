@@ -8,6 +8,7 @@ var seguir := Estilo.icono("seguir")
 var juego: Node
 const HORARIO := {6:"Amanecer",9:"Mañana",12:"Mediodía",16:"Tarde",18:"Atardecer",22:"Noche"}
 var hora := MenuButton.new()
+var accesos := HBoxContainer.new()
 var pausa := Button.new()
 var luces := Button.new()
 var velocidades := {}
@@ -66,7 +67,33 @@ func montar(j: Node) -> void:
 	grow_horizontal = Control.GROW_DIRECTION_BOTH
 	resized.connect(centrar)
 	get_viewport().size_changed.connect(centrar)
+	j.interfaz.add_child(accesos)
+	accesos.theme = theme
+	accesos.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	accesos.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	accesos.offset_left = -18
+	accesos.offset_top = -14
+	accesos.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	accesos.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	accesos.offset_right = -18
+	accesos.offset_bottom = -14
+	for item: Array in [["CONSTRUIR","Construcción · B",j.editor.abrir],["MENÚ","Pausa y partidas · Esc",j.menu.principal]]:
+		var acceso := Button.new()
+		acceso.text = item[0]
+		acceso.tooltip_text = item[1]
+		acceso.focus_mode = Control.FOCUS_NONE
+		acceso.mouse_force_pass_scroll_events = false
+		acceso.add_theme_font_override("font",Estilo.TITULO)
+		acceso.add_theme_font_size_override("font_size",17)
+		acceso.add_theme_stylebox_override("normal",Estilo.panel(14,7,9))
+		acceso.pressed.connect(item[2])
+		accesos.add_child(acceso)
+	j.editor.visibility_changed.connect(_accesos)
+	visibility_changed.connect(_accesos)
 	actualizar()
+
+func _accesos() -> void:
+	accesos.visible = visible and not juego.editor.visible and not juego.menu.visible and not juego.lab.visible
 
 func centrar() -> void:
 	var x := (get_viewport_rect().size.x-size.x)*.5
@@ -102,6 +129,7 @@ func _faros() -> void:
 
 func actualizar() -> void:
 	visible = not juego.lab.visible and not juego.menu.visible
+	_accesos()
 	var r = juego.reloj
 	hora.text = r.texto().replace("   "," · ")+(" · F6" if juego.ensayo_luz else "")+"  ▾"
 	hora.icon = dia if r.altura_solar()>0. else noche

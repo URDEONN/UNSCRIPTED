@@ -36,7 +36,7 @@ var pestanas: Array[Button] = []
 var pagina := 0
 var sol := HSlider.new()
 var lectura := Estilo.rotulo("",20)
-var estado_sol := Estilo.rotulo("",19)
+var estado_sol := TextureRect.new()
 var modos := []
 var sombra := CheckButton.new()
 var confirmar: Button
@@ -96,7 +96,7 @@ func montar(j: Node) -> void:
 				_opcion("calidad","Calidad",["Baja","Media","Alta"])
 				_boton(columna_actual,"Restaurar cámara",_camara)
 			2:
-				_numero("semilla","Semilla",1,99999999,1)
+				_numero("semilla","Semilla",1,2147483647,1)
 				_numero("arboles","Bosque",0,2,.1)
 				_numero("pasto","Pasto",0,2,.1)
 				_numero("flores","Flores",0,2,.1)
@@ -221,6 +221,7 @@ func _luz() -> void:
 	campos.hora = op
 	f.add_child(estado_sol)
 	estado_sol.modulate = Estilo.SOL
+	estado_sol.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
 	f.add_child(op)
 	op.size_flags_horizontal = SIZE_EXPAND_FILL
 	op.item_selected.connect(_hora)
@@ -242,6 +243,8 @@ func _luz() -> void:
 	columna_actual.add_child(sol)
 	columna_actual.add_child(HSeparator.new())
 	_campo("sombras","Sombras",sombra)
+	Estilo.plano(sombra)
+	sombra.size_flags_horizontal = SIZE_EXPAND | SIZE_SHRINK_END
 	sombra.alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	for k: String in ["checked","unchecked","checked_disabled","unchecked_disabled"]:
 		var si := k.begins_with("checked")
@@ -249,6 +252,8 @@ func _luz() -> void:
 	sombra.toggled.connect(_vista)
 	var fila := HBoxContainer.new()
 	_campo("faros","Faros",fila)
+	fila.size_flags_horizontal = SIZE_EXPAND | SIZE_SHRINK_END
+	fila.custom_minimum_size.x = 235
 	for i in [2,1,0]:
 		var b := _boton(fila,["NO","SÍ","AUTO"][i],_faros.bind(i))
 		b.toggle_mode = true
@@ -291,7 +296,9 @@ func sincronizar(v: Dictionary) -> void:
 	campos.semilla.editable = not _protegida()
 	campos.semilla.tooltip_text = "Semilla protegida · Crea otro mundo" if _protegida() else "Se aplicará sobre una copia temporal"
 	sol.set_value_no_signal(v.get("solar",floori(juego.reloj.hora()*60.)))
-	preset_solar = v.get("preset_solar",false)
+	preset_solar = v.get("preset_solar",juego.ensayo_luz and juego.hora_temporal<0.)
+	if not preset_solar:
+		campos.hora.select(_periodo(sol.value))
 	_mostrar_sol()
 	_trafico(campos.cantidad.value)
 	sincronizando = false
@@ -308,7 +315,7 @@ func valores() -> Dictionary:
 
 func _mostrar_sol() -> void:
 	lectura.text = "%02d:%02d"%[int(sol.value)/60,int(sol.value)%60]
-	estado_sol.text = "DÍA" if sol.value>=360 and sol.value<1080 else "NOCHE"
+	estado_sol.texture = Estilo.icono("sol" if sol.value>=360 and sol.value<1080 else "luna",24)
 
 func _hora(i: int) -> void:
 	sol.set_value_no_signal([540,720,960,780,1320][i])
@@ -319,10 +326,13 @@ func _hora(i: int) -> void:
 	juego.hora_temporal = -1.
 	juego.iluminar()
 
+func _periodo(v: float) -> int:
+	return 4 if v<360 or v>=1110 else (0 if v<660 else (1 if v<900 else 2))
+
 func _solar(v: float) -> void:
 	_mostrar_sol()
 	preset_solar = false
-	campos.hora.select(4 if v<360 or v>=1110 else (0 if v<660 else (1 if v<900 else 2)))
+	campos.hora.select(_periodo(v))
 	juego.ensayo_luz = true
 	juego.hora_temporal = v/60.
 	juego.iluminar()
@@ -372,7 +382,8 @@ func _ciclo() -> void:
 	juego.ciclo()
 	sol.set_value_no_signal(floori(juego.reloj.hora()*60.))
 	_mostrar_sol()
-	campos.hora.select(4 if estado_sol.text=="NOCHE" else 1)
+	preset_solar = false
+	campos.hora.select(_periodo(sol.value))
 	sincronizando = true
 	_faros(juego.modo_faros)
 	sincronizando = false

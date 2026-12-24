@@ -79,7 +79,8 @@ func restaurar(j: Node) -> void:
 	j.camara.velocidad = movimiento
 	j.camara.actualizar()
 	j.editor.seleccion = seleccion
-	j.capa(inicial.capa)
+	if j.guias.modo!=inicial.capa or j.guias.modo!=0:
+		j.capa(inicial.capa)
 	for k: String in ["saturacion","contraste"]:
 		j.lienzo.material.set_shader_parameter(k,inicial[k])
 	j.ciclo()

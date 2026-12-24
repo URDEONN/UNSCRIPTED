@@ -81,13 +81,14 @@ func contraer() -> void:
 func actualizar() -> void:
 	if not juego:
 		return
-	if muestras:
+	if muestras and suma>0:
+		fps.text = "%d FPS"%roundi(muestras*1000000./suma)
 		lapso.text = ("%.2f ms"%(suma*.001/muestras)).replace(".",",")
 	elif lapso.text.is_empty():
+		fps.text = "— FPS"
 		lapso.text = "— ms"
 	muestras = 0
 	suma = 0
-	fps.text = "%d FPS"%Engine.get_frames_per_second()
 	bloque.visible = not compacto
 	encabezado.text = (fps.text+"   |   "+lapso.text+"   ▾") if compacto else "RENDIMIENTO                         ▴"
 	encabezado.tooltip_text = "Expandir monitor" if compacto else "Contraer monitor · F1 para ocultar"

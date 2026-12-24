@@ -15,6 +15,7 @@ var pendiente := ""
 var archivo := ""
 var entrada: LineEdit
 var portada: Control
+var ancho_pausa := -1
 var fondo := ColorRect.new()
 var intervalo := 10
 var contador := 0.
@@ -99,7 +100,12 @@ func centrar() -> void:
 	position = Vector2(ceilf(pantalla.x*.015),maxf(6.,(pantalla.y-size.y)*.5)) if pagina=="pausa" else (pantalla-size)*.5
 	if pagina=="pausa" and is_instance_valid(portada):
 		var k := clampf(minf(pantalla.x/1672.,pantalla.y/940.),.55,1.6)
+		if ancho_pausa==roundi(462*k):
+			return
 		lista.custom_minimum_size.x = roundf(462*k)
+		if lista.get_child_count()==9:
+			ancho_pausa = roundi(462*k)
+		reset_size.call_deferred()
 		portada.custom_minimum_size.y = roundf(350*k)
 		for n in lista.get_children():
 			if n is Button:
@@ -107,6 +113,13 @@ func centrar() -> void:
 				n.add_theme_font_size_override("font_size",roundi(27*k))
 				n.add_theme_constant_override("icon_max_width",roundi(36*k))
 				n.add_theme_constant_override("h_separation",roundi(34*k))
+				if n.has_node("Atajo"):
+					var pista := n.get_node("Atajo") as Label
+					pista.add_theme_font_size_override("font_size",roundi(19*k))
+					pista.offset_left = -56*k
+					pista.offset_right = -16*k
+					pista.offset_top = -15*k
+					pista.offset_bottom = 15*k
 				var vacio := Estilo.caja(Color.TRANSPARENT,roundi(32*k),0)
 				for estado: String in ["normal","hover","pressed"]:
 					n.add_theme_stylebox_override(estado,vacio)
@@ -219,16 +232,20 @@ func boton(texto: String,accion: Callable,icono := "",tecla := "") -> Button:
 		b.tooltip_text = tecla if tecla!="F8" else "F8 · Comparación temporal"
 	if tecla=="F8":
 		var pista := Label.new()
+		pista.name = "Atajo"
 		pista.text = tecla
-		pista.add_theme_font_size_override("font_size",14)
+		pista.add_theme_font_size_override("font_size",18)
 		pista.add_theme_font_override("font",Estilo.TITULO)
 		pista.add_theme_color_override("font_color",Estilo.PINO if icono=="seguir" else Estilo.NIEBLA)
-		pista.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		pista.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		pista.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		pista.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		b.add_child(pista)
-		pista.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		pista.offset_right = -14
+		pista.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
+		var marco := Estilo.caja(Color("191919c0"),3,1,5)
+		marco.set_border_width_all(1)
+		marco.border_color = Estilo.NIEBLA
+		pista.add_theme_stylebox_override("normal",marco)
 	if accion==crear_mundo or accion==_crear:
 		Estilo.principal(b)
 	elif texto.begins_with("Eliminar") or "sin guardar" in texto:
@@ -238,6 +255,7 @@ func boton(texto: String,accion: Callable,icono := "",tecla := "") -> Button:
 
 func _pagina(clave: String,titulo: String) -> void:
 	pagina = clave
+	ancho_pausa = -1
 	for n in lista.get_children():
 		lista.remove_child(n)
 		n.queue_free()
@@ -317,6 +335,13 @@ func _notification(what: int) -> void:
 func principal() -> void:
 	abrir()
 	pendiente = ""
+	if pagina=="pausa" and is_instance_valid(portada):
+		portada.actualizar(juego)
+		centrar()
+		reset_size.call_deferred()
+		_enfocar.call_deferred("pausa")
+		_entrada.call_deferred()
+		return
 	_pagina("pausa","UNSCRIPTED    /    PAUSA")
 	boton("Reanudar",reanudar,"seguir","Esc")
 	boton("Guardar partida",rapido,"guardar","Ctrl + S")

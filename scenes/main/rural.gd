@@ -452,6 +452,10 @@ func _unhandled_input(e: InputEvent) -> void:
 		encuadrar()
 	elif e.is_action_pressed("hora"):
 		hora = (hora+1)%HORAS.size()
+		hora_temporal = -1.
+		if lab.visible:
+			lab.campos.hora.select(hora)
+			lab._hora(hora)
 		ensayo_luz = true
 		iluminar()
 
@@ -480,7 +484,8 @@ func configurar_medicion(o: Dictionary) -> bool:
 	camara.angulo = float(o.get("angulo",camara.angulo))
 	camara.actualizar()
 	interfaz.visible = not o.has("sin_ui")
-	controlado = o.get("modo","foto")=="foto"
+	if o.get("modo")!="lab":
+		controlado = o.get("modo","foto")=="foto"
 	paso_fijo = not controlado
 	if o.get("modo")!="lab":
 		reiniciar()
