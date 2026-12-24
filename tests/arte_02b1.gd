@@ -26,7 +26,7 @@ func foto(nombre: String) -> void:
 
 func pulsar(texto: String) -> void:
 	for b: Button in e.panel.get_children():
-		if b.text==texto:
+		if b.text==texto or (b is Editor.Ficha and b.accessibility_name==texto and b.titulo.text==texto.to_upper()):
 			exigir(not b.disabled,"acción activa "+texto)
 			b.pressed.emit()
 			return
@@ -63,11 +63,11 @@ func probar() -> void:
 	pulsar("Doble sentido")
 	pulsar("2 carriles")
 	exigir(e.estrecha and e.unica,"selección de calle única")
-	pulsar("Carretera")
+	pulsar("Ruta")
 	exigir(not e.estrecha and e.unica,"normalizar perfil de carretera")
 	pulsar("Tierra")
 	pulsar("Calle")
-	pulsar("Recto")
+	pulsar("Curva")
 	e.confirmar(Vector2(-82,-190))
 	e.confirmar(Vector2(-14,-222))
 	var origen := e.inicio
