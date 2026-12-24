@@ -77,7 +77,7 @@ func montar(j: Node) -> void:
 		b.size_flags_horizontal = SIZE_EXPAND_FILL
 		b.toggle_mode = true
 		Estilo.plano(b)
-		b.custom_minimum_size.y = 36
+		b.custom_minimum_size.y = 38
 		b.draw.connect(_linea.bind(b))
 		pestanas.append(b)
 	columna.add_child(HSeparator.new())
@@ -123,7 +123,7 @@ func montar(j: Node) -> void:
 			5: _ensayos()
 	columna.add_child(mensaje)
 	mensaje.add_theme_color_override("font_color",Estilo.NIEBLA)
-	mensaje.add_theme_font_size_override("font_size",14)
+	mensaje.add_theme_font_size_override("font_size",16)
 	mensaje.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	columna.add_child(HSeparator.new())
 	var pie := _fila(columna)
@@ -183,6 +183,7 @@ func _fila(padre: Control) -> HBoxContainer:
 func _boton(padre: Control,texto: String,fn: Callable) -> Button:
 	var b := Button.new()
 	b.text = texto
+	b.custom_minimum_size.y = 38
 	b.pressed.connect(fn)
 	padre.add_child(b)
 	return b
@@ -193,6 +194,9 @@ func _campo(clave: String,n: String,c: Control) -> HBoxContainer:
 	l.custom_minimum_size.x = 140
 	f.add_child(l)
 	f.add_child(c)
+	if c is OptionButton or c is SpinBox or c is LineEdit:
+		if c.custom_minimum_size.y<38:
+			c.custom_minimum_size.y = 38
 	c.size_flags_horizontal = SIZE_EXPAND_FILL
 	campos[clave] = c
 	return f
@@ -228,6 +232,7 @@ func _luz() -> void:
 	for h: String in ["Mañana","Mediodía","Tarde","Nublado","Noche"]:
 		op.add_item(h)
 	campos.hora = op
+	op.custom_minimum_size.y = 38
 	f.add_child(estado_sol)
 	estado_sol.modulate = Estilo.SOL
 	estado_sol.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
@@ -275,9 +280,11 @@ func _luz() -> void:
 func _ensayos() -> void:
 	nombre.placeholder_text = "Nombre del ensayo"
 	nombre.max_length = 42
+	nombre.custom_minimum_size.y = 38
 	columna_actual.add_child(nombre)
 	_boton(columna_actual,"Guardar ensayo nuevo",_guardar)
 	columna_actual.add_child(comparaciones)
+	comparaciones.custom_minimum_size.y = 38
 	comparaciones.fit_to_longest_item = false
 	var fila := _fila(columna_actual)
 	_boton(fila,"Cargar",_cargar)

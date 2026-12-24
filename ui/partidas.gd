@@ -74,7 +74,7 @@ func montar(j: Node) -> void:
 	j.interfaz.add_child(aviso)
 	aviso.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	aviso.add_theme_stylebox_override("normal",Estilo.panel(14,8))
-	aviso.add_theme_font_size_override("font_size",14)
+	aviso.add_theme_font_size_override("font_size",16)
 	aviso.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	aviso.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	aviso.position.y = 70
@@ -101,7 +101,8 @@ func centrar() -> void:
 	var pantalla := get_viewport_rect().size
 	position = Vector2(ceilf(pantalla.x*.015),maxf(6.,(pantalla.y-size.y)*.5)) if pagina=="pausa" else (pantalla-size)*.5
 	if pagina=="pausa" and is_instance_valid(portada):
-		var k := clampf(minf(pantalla.x/1672.,pantalla.y/940.),.55,1.6)
+		var csf := get_window().content_scale_factor
+		var k := maxf(clampf(minf(pantalla.x/1672.,pantalla.y/940.),.55,1.6),32./(58.*csf))
 		if ancho_pausa==roundi(462*k):
 			return
 		lista.custom_minimum_size.x = roundf(462*k)
@@ -117,7 +118,7 @@ func centrar() -> void:
 				n.add_theme_constant_override("h_separation",roundi(34*k))
 				if n.has_node("Atajo"):
 					var pista := n.get_node("Atajo") as Label
-					pista.add_theme_font_size_override("font_size",roundi(19*k))
+					pista.add_theme_font_size_override("font_size",maxi(roundi(19*k),ceili(Estilo.MIN_FUENTE/csf)))
 					pista.offset_left = -56*k
 					pista.offset_right = -16*k
 					pista.offset_top = -15*k
@@ -300,6 +301,17 @@ func _pagina(clave: String,titulo: String) -> void:
 	centrar.call_deferred()
 	Estilo.aparecer(lista)
 	_enfocar.call_deferred(clave)
+	_normar.call_deferred()
+
+## Campos y selectores conservan altura táctil tras el escalado de interfaz.
+func _normar() -> void:
+	if not is_inside_tree() or pagina=="pausa":
+		return
+	for n: Node in lista.find_children("*","Control",true,false):
+		var c := n as Control
+		if c is LineEdit or c is OptionButton or c is ItemList or c is SpinBox or c is MenuButton:
+			if c.custom_minimum_size.y<Estilo.MIN_BOTON+6:
+				c.custom_minimum_size.y = Estilo.MIN_BOTON+6
 
 func _enfocar(clave: String) -> void:
 	if not visible or pagina!=clave:
@@ -560,6 +572,7 @@ func opciones() -> void:
 	texto.custom_minimum_size.x = 275
 	fila.add_child(texto)
 	var eleccion := OptionButton.new()
+	eleccion.custom_minimum_size.y = 38
 	for minutos: int in INTERVALOS:
 		eleccion.add_item("Cada %d minutos"%minutos if minutos else "Desactivado")
 	eleccion.select(INTERVALOS.find(intervalo))

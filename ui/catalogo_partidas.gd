@@ -37,7 +37,7 @@ func montar(padre: PanelContainer,contenido: Array,id_mundo: String) -> void:
 	ficha.add_child(foto)
 	datos.custom_minimum_size.x = 256
 	datos.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	datos.add_theme_font_size_override("font_size",15)
+	datos.add_theme_font_size_override("font_size",16)
 	ficha.add_child(datos)
 	var acciones := HBoxContainer.new()
 	add_child(acciones)
@@ -92,7 +92,7 @@ func montar(padre: PanelContainer,contenido: Array,id_mundo: String) -> void:
 func _boton(fila_botones: HBoxContainer,texto: String,accion: Callable) -> Button:
 	var b := Button.new()
 	b.text = texto
-	b.custom_minimum_size.y = 36
+	b.custom_minimum_size.y = 38
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b.focus_mode = Control.FOCUS_ALL
 	b.pressed.connect(accion)

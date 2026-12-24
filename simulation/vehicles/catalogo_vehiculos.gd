@@ -24,6 +24,23 @@ const FAMILIA_ETIQUETAS := {
 
 # Pesos de distribución del tráfico civil (normalizados al seleccionar).
 # Transporte público, emergencias y vehículos extralargos/articulados no entran al pool civil.
+# Referencias reales verificables para mostrar al jugador. Sólo las entradas
+# cuyo `ref` corresponde a un modelo identificable; el resto conserva su
+# nombre ficticio. No altera IDs, dimensiones ni compatibilidad.
+const REALES := {
+	14:"Nissan Skyline GT-R R34",15:"Subaru Impreza WRX STI",16:"Mitsubishi Lancer Evolution IX",
+	17:"Toyota Supra MK4",18:"Mazda RX-7 FD",19:"Ford Mustang GT",
+	20:"Chevrolet Corsa",21:"Toyota Yaris",22:"Suzuki Alto",23:"Hyundai Accent",25:"Kia Morning",
+	26:"Toyota Hilux",27:"Ford F-150 Raptor",28:"Suzuki Jimny",29:"Mitsubishi L200",30:"Jeep Wrangler",31:"Subaru Forester",
+	53:"Volkswagen Escarabajo",54:"Volkswagen Kombi",55:"Peugeot 504",56:"Porsche 911",57:"Mercedes-Benz Clase G",58:"BMW M3 E46",
+}
+
+const CATEGORIAS := {
+	"existentes":"Base","deportivos":"Deportivo","cotidianos":"Cotidiano",
+	"todoterrenos":"Camioneta","industriales":"Industrial","transporte":"Transporte",
+	"emergencias":"Servicio","clasicos":"Clásico",
+}
+
 const PESOS_CATEGORIA := {
 	"cotidianos": 0.55,
 	"todoterrenos": 0.20,
@@ -59,6 +76,7 @@ static func _e(
 		"id": id,
 		"nombre": nombre,
 		"ref": ref_dev,
+		"real": "",
 		"familia": familia,
 		"rareza_cat": rareza_cat,
 		"largo": largo,
@@ -236,6 +254,8 @@ static func todos() -> Array[Dictionary]:
 	c.append(_e(58,"Bávaro M3","ref. BMW M3 E46","clasicos","gama_alta",
 		4.49,2.73,.94,.84,1.37,.34,2,false,true,"particular",46000,4,"coupe","doble","doble","deportiva","lip","deportivo","deportivo",["faldones"],Color("6b7c8a"),{"frente_z":-1.06,"atras_z":1.58,"vel":1.07,"freno":4.9,"acel":2.65,"anio_min":2001,"anio_max":2006}))
 
+	for d: Dictionary in c:
+		d["real"] = str(REALES.get(d.id,""))
 	_cache = c
 	return _cache
 
@@ -265,6 +285,18 @@ static func nombres() -> Array[String]:
 	for d: Dictionary in todos():
 		r.append(d.nombre)
 	return r
+
+## Nombre mostrable: la referencia real cuando existe, si no el ficticio.
+static func nombre_visible(d: Dictionary) -> String:
+	return str(d.get("real","")) if str(d.get("real","")).length()>0 else str(d.nombre)
+
+static func categoria(d: Dictionary) -> String:
+	return str(CATEGORIAS.get(d.familia,"Otros"))
+
+## "Nombre · Categoría" para HUD, informes y taller.
+static func etiqueta(id: int) -> String:
+	var d := obtener(id)
+	return "%s · %s"%[nombre_visible(d),categoria(d)]
 
 static func largos() -> Array[float]:
 	var r: Array[float] = []

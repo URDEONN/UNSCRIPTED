@@ -71,6 +71,9 @@ func instalar(e: Node) -> void:
 		["","Rotar · R",_rotar],["","Cancelar · Esc",e.cancelar],
 		["cerrar","Cerrar construcción · B",e.abrir]]:
 		var b: Button = e.boton(auxiliar,"",item[2])
+		b.add_theme_font_size_override("font_size",16)
+		if b.custom_minimum_size.y<38:
+			b.custom_minimum_size.y = 38
 		if item[0]:
 			b.icon = Estilo.icono(item[0])
 		else:

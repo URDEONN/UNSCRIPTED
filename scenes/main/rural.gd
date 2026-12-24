@@ -517,7 +517,7 @@ func _herramientas() -> void:
 	interfaz.add_child(leyenda)
 	leyenda.add_theme_stylebox_override("normal",preload("res://ui/estilo_comarca.gd").panel(12,9))
 	leyenda.add_theme_constant_override("line_spacing",1)
-	leyenda.add_theme_font_size_override("font_size",15)
+	leyenda.add_theme_font_size_override("font_size",16)
 	leyenda.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	leyenda.hide()
 	interfaz.add_child(panel)

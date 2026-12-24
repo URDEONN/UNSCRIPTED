@@ -113,8 +113,28 @@ func centrar() -> void:
 	var ventana := get_viewport_rect().size
 	pivot_offset = Vector2(size.x*.5,size.y)
 	var limite := minf((ventana.x-20.)/maxf(1.,size.x),(ventana.y-128.)/maxf(1.,size.y))
-	scale = Vector2.ONE*minf(juego.preferencias.barra*.01,maxf(.1,limite))
+	var tope := maxf(.1,limite)
+	var deseada := minf(juego.preferencias.barra*.01,tope)
+	scale = Vector2.ONE*minf(maxf(deseada,_escala_legible()),tope)
 	position = Vector2((ventana.x-size.x)*.5,ventana.y-size.y-10)
+
+## Escala mínima para que el texto y los botones conserven su tamaño físico.
+func _escala_legible() -> float:
+	var csf := get_window().content_scale_factor
+	var fuente := 99.
+	var alto := 99.
+	for n: Node in find_children("*","Control",true,false):
+		var c := n as Control
+		if c==null or not c.is_visible_in_tree():
+			continue
+		var f := c.get_theme_font_size("font_size")
+		if f>0:
+			fuente = minf(fuente,f)
+		if c is Button or c is OptionButton or c is SpinBox or c is LineEdit:
+			alto = minf(alto,c.get_combined_minimum_size().y)
+	if fuente>=99. or alto>=99.:
+		return 0.
+	return maxf(Estilo.MIN_FUENTE/(fuente*csf),Estilo.MIN_BOTON/(alto*csf))*1.004
 
 func reiniciar(preparada: Ciudad = null,anteriores: Obras = null) -> void:
 	for nodo: Node in modelos.values():

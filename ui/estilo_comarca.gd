@@ -16,6 +16,9 @@ static var contraste := false
 static var ayuda := true
 static var vidrio := 2
 static var iconos := {}
+## Tamaños mínimos en píxeles físicos tras todo el escalado de interfaz.
+const MIN_FUENTE := 13.
+const MIN_BOTON := 32.
 
 static func caja(fondo: Color,x: int,y: int,radio := 6) -> StyleBoxFlat:
 	var c := StyleBoxFlat.new()

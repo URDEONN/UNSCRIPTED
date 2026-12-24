@@ -33,6 +33,7 @@ func montar(juego: Node) -> void:
 func boton(padre: Control,texto: String,fn: Callable) -> Button:
 	var b := Button.new()
 	b.text = texto
+	b.custom_minimum_size.y = 38
 	b.size_flags_horizontal = SIZE_EXPAND_FILL
 	b.pressed.connect(fn)
 	padre.add_child(b)
@@ -88,7 +89,7 @@ func _limpiar() -> void:
 func _nota(s: String) -> Label:
 	var nota := Label.new()
 	nota.text = s
-	nota.add_theme_font_size_override("font_size",14)
+	nota.add_theme_font_size_override("font_size",16)
 	nota.add_theme_color_override("font_color",Estilo.NIEBLA)
 	contenido.add_child(nota)
 	return nota
@@ -101,6 +102,7 @@ func _opcion(s: String,lista: Array,actual: int,fn: Callable) -> void:
 	etiqueta.custom_minimum_size.x = 275
 	fila.add_child(etiqueta)
 	var op := OptionButton.new()
+	op.custom_minimum_size.y = 38
 	op.size_flags_horizontal = SIZE_EXPAND_FILL
 	for valor: String in lista:
 		op.add_item(valor)
@@ -128,7 +130,7 @@ func _barra() -> void:
 	fila.add_child(ajuste)
 	var numero := SpinBox.new()
 	numero.suffix = "%"
-	numero.custom_minimum_size.x = 115
+	numero.custom_minimum_size = Vector2(115,38)
 	fila.add_child(numero)
 	ajuste.share(numero)
 	ajuste.value_changed.connect(func(v: float) -> void:
@@ -200,6 +202,7 @@ func _controles() -> void:
 	var fila := HBoxContainer.new()
 	contenido.add_child(fila)
 	var opciones := OptionButton.new()
+	opciones.custom_minimum_size.y = 38
 	for clave: String in ACCIONES:
 		var texto := OS.get_keycode_string(p.teclas.get(clave,Mandos.TECLAS[clave]))
 		opciones.add_item(ACCIONES[clave]+"  ·  "+texto)

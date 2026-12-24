@@ -76,6 +76,19 @@ func _ejecutar() -> void:
 	exigir(pct_com>10. and pct_com<21.,"porcentaje comerciales")
 	exigir(pct_dep>0.3 and pct_dep<2.5,"porcentaje deportivos")
 
+	# Identificación: sólo las referencias verificables muestran nombre real.
+	var con_real := 0
+	for i in total:
+		var d := Cat.obtener(i)
+		exigir(Cat.nombre_visible(d).length()>0,"nombre visible tipo %d"%i)
+		exigir(Cat.etiqueta(i).contains(Cat.categoria(d)),"etiqueta sin categoría %d"%i)
+		if str(d.get("real","")).length()>0:
+			con_real += 1
+			exigir(str(d.ref).begins_with("ref."),"nombre real sin referencia %d"%i)
+	exigir(con_real==Cat.REALES.size(),"referencias reales cargadas")
+	exigir(Cat.etiqueta(14).begins_with("Nissan Skyline GT-R R34"),"nombre real R34")
+	exigir(Cat.etiqueta(5)=="Camión · Base","etiqueta ficticia base")
+
 	if DisplayServer.get_name()=="headless":
 		if fallos==0:
 			print("CATALOGO_59_OK headless")

@@ -102,7 +102,7 @@ func _montar_ui() -> void:
 	var tit := Label.new()
 	tit.text = "TALLER VEHICULAR · 59 MODELOS"
 	tit.add_theme_color_override("font_color",Color("f5ad32"))
-	tit.add_theme_font_size_override("font_size",15)
+	tit.add_theme_font_size_override("font_size",16)
 	col.add_child(tit)
 
 	op_familia.add_item("Todas las familias")
@@ -150,12 +150,14 @@ func _montar_ui() -> void:
 	col.add_child(fila_btn)
 	var b_rand := Button.new()
 	b_rand.text = "Azar"
+	b_rand.custom_minimum_size.y = 38
 	b_rand.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b_rand.pressed.connect(func() -> void:
 		sp_semilla.value = randi_range(1,999999)
 	)
 	fila_btn.add_child(b_rand)
 	btn_galeria.text = "Galería"
+	btn_galeria.custom_minimum_size.y = 38
 	btn_galeria.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	btn_galeria.pressed.connect(func() -> void:
 		galeria_activa = not galeria_activa
@@ -168,10 +170,11 @@ func _montar_ui() -> void:
 	for entry: Array in [["50°",0],["Frente",1],["Lado",2],["Atrás",3],["3/4",4],["Cerca",5]]:
 		var b := Button.new()
 		b.text = entry[0]
+		b.custom_minimum_size.y = 38
 		b.pressed.connect(_set_vista.bind(entry[1]))
 		fila_cam.add_child(b)
 
-	info.add_theme_font_size_override("font_size",13)
+	info.add_theme_font_size_override("font_size",16)
 	info.add_theme_color_override("font_color",Color("e6e4dc"))
 	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	col.add_child(info)
@@ -181,7 +184,10 @@ func _fila(padre: Container,etiqueta: String,ctrl: Control) -> void:
 	var l := Label.new()
 	l.text = etiqueta
 	l.custom_minimum_size.x = 84
-	l.add_theme_font_size_override("font_size",13)
+	l.add_theme_font_size_override("font_size",16)
+	if ctrl is OptionButton or ctrl is SpinBox or ctrl is LineEdit:
+		if ctrl.custom_minimum_size.y<38:
+			ctrl.custom_minimum_size.y = 38
 	ctrl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	h.add_child(l)
 	h.add_child(ctrl)
@@ -240,8 +246,11 @@ func _regenerar() -> void:
 			if arr[Mesh.ARRAY_INDEX]:
 				tris = arr[Mesh.ARRAY_INDEX].size()/3
 		var traf := "Civil ponderado" if def.trafico else "Solo taller / servicio"
+		var cabecera := Cat.nombre_visible(def)
+		if str(def.get("real","")).length()>0:
+			cabecera += "\nFicticio: %s · %s"%[def.nombre,Cat.categoria(def)]
 		info.text = "%s\nFamilia: %s · %s\nRef dev: %s\n%.2f × %.2f × %.2f m · Batalla %.2f m · %d ejes\nTriángulos: %d · Superficies: %d · Mat: 1\nCondición: %s · Llanta: %s\nTráfico: %s · Caché: %d"%[
-			def.nombre,def.familia,def.uso,def.ref,
+			cabecera,def.familia,def.uso,def.ref,
 			def.largo,def.w*2.,def.techo,def.batalla,def.ejes,
 			tris,m.get_surface_count(),
 			Var.etiqueta_condicion(v.condicion),v.llanta,traf,Taller.tamano_cache()
