@@ -1,0 +1,155 @@
+extends RefCounted
+const Estilo = preload("res://ui/estilo_comarca.gd")
+const Ficha = preload("res://ui/previews/ficha.gd")
+const FORMAS := [
+	"cursor",
+	'<path fill="white" fill-rule="evenodd" d="M1 21L8 3H16L23 21ZM11.5 4h1v3h-1ZM11.3 9h1.4v4h-1.4ZM11 15h2v5h-2Z"/>',
+	'<path fill="white" opacity=".58" d="M3 4h18v16H3z"/><g fill="white"><circle cx="3" cy="4" r="2.5"/><circle cx="21" cy="4" r="2.5"/><circle cx="3" cy="20" r="2.5"/><circle cx="21" cy="20" r="2.5"/></g>',
+	'<path fill="white" fill-rule="evenodd" d="M1 11L12 2L23 11V12H21V21H3V12H1ZM9 11H11.5V14H9ZM12.5 11H15V14H12.5ZM9 15H11.5V18H9ZM12.5 15H15V18H12.5Z"/>',
+	"storefront","bank",
+	'<path fill="white" d="M1 19L12 8L9 5L14 1L23 10L19 15L15 11L4 22Q3 23 1 21Z"/>',
+	"axe"
+]
+var auxiliar := HBoxContainer.new()
+var base := PanelContainer.new()
+var columna := VBoxContainer.new()
+var datos := VBoxContainer.new()
+var info: Button
+var abrir_info := false
+var editor: Node
+
+func instalar(e: Node) -> void:
+	editor = e
+	e.add_theme_stylebox_override("panel",StyleBoxEmpty.new())
+	e.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	e.add_child(columna)
+	columna.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	columna.add_theme_constant_override("separation",14)
+	columna.add_child(datos)
+	datos.add_child(e.estado)
+	datos.add_child(e.detalle)
+	datos.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for l: Label in [e.estado,e.detalle]:
+		l.add_theme_stylebox_override("normal",Estilo.panel(10,5))
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	columna.add_child(e.panel)
+	e.panel.alignment = FlowContainer.ALIGNMENT_CENTER
+	e.panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	e.panel.sort_children.connect(_ordenar)
+	columna.add_child(base)
+	Estilo.cristal(base,e.juego,8,6,21,.76)
+	base.add_child(e.barra)
+	e.barra.add_theme_constant_override("separation",0)
+	e.add_sibling(auxiliar)
+	auxiliar.theme = e.theme
+	auxiliar.add_theme_constant_override("separation",3)
+	auxiliar.hide()
+	e.visibility_changed.connect(func() -> void:
+		auxiliar.visible = e.visible
+		if e.visible:
+			Estilo.aparecer(columna))
+	for i in e.MODOS.size():
+		var b: Button = e.boton(e.barra,e.MODOS[i].to_upper(),e.elegir.bind(i))
+		Estilo.plano(b)
+		b.icon = Estilo.svg(FORMAS[i],128) if FORMAS[i].begins_with("<") else load("res://ui/icons/"+FORMAS[i]+".svg")
+		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		b.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+		b.alignment = HORIZONTAL_ALIGNMENT_CENTER
+		b.focus_mode = Control.FOCUS_ALL
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.accessibility_name = e.MODOS[i]
+		b.add_theme_constant_override("v_separation",1)
+		b.tooltip_text = ("%s · %d"%[e.MODOS[i],i+1]) if i<6 else ("Retirar obra o vía" if i==6 else "Talar árboles individuales o por área")
+		b.add_to_group("ayuda_ui")
+		b.set_meta("pista",b.tooltip_text)
+		b.draw.connect(_indicador.bind(b,i))
+	for item: Array in [
+		["deshacer","Deshacer · Ctrl + Z",e.historia.bind(false)],
+		["rehacer","Rehacer · Ctrl + Y",e.historia.bind(true)],
+		["ajuste","Ajuste magnético · G",e.alternar],
+		["","Información de la ciudad y de la herramienta",_detalles],
+		["","Rotar · R",_rotar],["","Cancelar · Esc",e.cancelar],
+		["cerrar","Cerrar construcción · B",e.abrir]]:
+		var b: Button = e.boton(auxiliar,"",item[2])
+		if item[0]:
+			b.icon = Estilo.icono(item[0])
+		else:
+			b.text = item[1].get_slice(" ",0)
+		b.tooltip_text = item[1]
+		b.accessibility_name = item[1]
+	auxiliar.get_child(2).toggle_mode = true
+	auxiliar.get_child(2).set_pressed_no_signal(e.ajuste)
+	info = auxiliar.get_child(3)
+	info.toggle_mode = true
+	actualizar()
+
+func _indicador(b: Button,i: int) -> void:
+	var w := b.size.x
+	var h := b.size.y
+	if i:
+		b.draw_line(Vector2(0,8),Vector2(0,h-8),Color("ffffff33"),1.)
+	if b.button_pressed or b.is_hovered():
+		b.draw_line(Vector2(w*.20,h+2),Vector2(w*.80,h+2),Estilo.PELIGRO if i==6 else Estilo.SOL,4 if b.button_pressed else 2)
+
+func _detalles() -> void:
+	abrir_info = not abrir_info
+	actualizar()
+
+func _rotar() -> void:
+	editor.giro += PI*.25
+	editor.cursor = Vector2.INF
+
+func actualizar() -> void:
+	var e := editor
+	auxiliar.get_child(4).visible = e.modo in [2,3,4,5]
+	if auxiliar.position.y!=72:
+		auxiliar.set_anchors_preset(Control.PRESET_CENTER_TOP)
+		auxiliar.grow_horizontal = Control.GROW_DIRECTION_BOTH
+		auxiliar.position = Vector2((e.get_viewport_rect().size.x-auxiliar.size.x)*.5,72)
+	e.estado.visible = abrir_info or Time.get_ticks_msec()<e.aviso_vial_hasta
+	e.detalle.visible = abrir_info or e.conversion or e.modo in [2,6,7] or e.seleccion>0 and e.modo==0 or e.inicio.is_finite() or e.propuesta.get("error","")!="" or Time.get_ticks_msec()<e.mostrar_hasta
+	datos.visible = e.estado.visible or e.detalle.visible
+	e.panel.visible = e.panel.get_child_count()>0
+
+func adaptar() -> void:
+	var w: float = editor.get_viewport_rect().size.x
+	var k := clampf(w/1672.,.76,1.35)
+	editor.custom_minimum_size.x = minf(980*k,w-28.)
+	for b: Button in editor.barra.get_children():
+		b.add_theme_constant_override("icon_max_width",roundi(54*k))
+		b.add_theme_font_size_override("font_size",roundi(20*k))
+		b.custom_minimum_size = Vector2(0,85*k)
+	for b: Button in editor.panel.get_children():
+		if b is Ficha:
+			b.adaptar()
+	actualizar()
+	editor.reset_size.call_deferred()
+
+func _ordenar() -> void:
+	var p: HFlowContainer = editor.panel
+	if editor.modo!=1 or not p.visible or p.get_child_count()<3:
+		return
+	# Dos filas independientes. El orden lógico conserva los tres materiales.
+	var indices := [0,1,2] if editor.conversion else [0,3,1,2]
+	var ancho := 0.
+	var alto := 0.
+	for i in indices:
+		var minimo: Vector2 = p.get_child(i).get_combined_minimum_size()
+		ancho += minimo.x+8
+		alto = maxf(alto,minimo.y)
+	var x := (p.size.x-ancho+8)*.5
+	for i in indices:
+		var b := p.get_child(i) as Button
+		b.size = b.get_combined_minimum_size()
+		b.position = Vector2(x,0)
+		x += b.size.x+8
+	ancho = 0.
+	for i in range(indices.size(),p.get_child_count()):
+		ancho += p.get_child(i).get_combined_minimum_size().x+4
+	x = (p.size.x-ancho+4)*.5
+	for i in range(indices.size(),p.get_child_count()):
+		var b := p.get_child(i) as Button
+		b.size = b.get_combined_minimum_size()
+		b.position = Vector2(x,alto+8)
+		x += b.size.x+4
+	p.custom_minimum_size.y = alto+44
