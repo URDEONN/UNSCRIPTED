@@ -17,7 +17,10 @@ var editor := preload("res://ui/urbanismo.gd").new()
 var patron: Node3D
 @export var abrir_lab := false
 var lab := Lab.new()
-var panel := Label.new()
+var panel := preload("res://ui/monitor.gd").new()
+var preferencias := preload("res://ui/preferencias.gd").new()
+var hud := {}
+var desde_pausa := false
 var leyenda := Label.new()
 var cambios_capa := -1
 var menu := preload("res://ui/partidas.gd").new()
@@ -78,6 +81,12 @@ var rapidez := 1.3
 
 func _ready() -> void:
 	Mandos.instalar()
+	if "jugando" in OS.get_cmdline_user_args():
+		preferencias.cargar()
+		preset = preferencias.preset
+		calidad = preferencias.calidad
+		sombras = preferencias.sombras
+		preferencias.mostrar(get_window(),preferencias.pantalla)
 	mundo.own_world_3d = true
 	mundo.size = RES[preset]
 	mundo.render_target_update_mode = SubViewport.UPDATE_ALWAYS
@@ -119,6 +128,8 @@ func _ready() -> void:
 	editor.montar(self)
 	mando_tiempo.montar(self)
 	menu.montar(self)
+	preferencias.aplicar(self)
+	get_viewport().size_changed.connect(preferencias.escalar.bind(get_window()))
 	if abrir_lab:
 		alternar_lab()
 	if barrio or urbano:
@@ -311,7 +322,7 @@ func _process(dt: float) -> void:
 				capa(modo)
 			else:
 				explicar()
-	if paso_fijo or menu.visible or get_viewport().gui_get_focus_owner() is LineEdit:
+	if paso_fijo or menu.visible or lab.visible or get_viewport().gui_get_focus_owner() is LineEdit:
 		return
 	if camara.seguimiento>=0:
 		camara.foco = flota.coches[camara.seguimiento].position
@@ -358,7 +369,15 @@ func _unhandled_input(e: InputEvent) -> void:
 		menu.notificar("Diagnóstico guardado en "+archivo if archivo else "No se pudo guardar el diagnóstico")
 		get_viewport().set_input_as_handled()
 		return
-	if menu.atajo(e):
+	if e.is_action_pressed("laboratorio"):
+		alternar_lab()
+		return
+	if lab.visible and e.is_action_pressed("salir"):
+		alternar_lab()
+		return
+	if lab.visible and e is InputEventKey and not (e.keycode in [KEY_F7,KEY_F5,KEY_F6,KEY_F2]):
+		return
+	if not lab.visible and menu.atajo(e):
 		get_viewport().set_input_as_handled()
 		return
 	if menu.visible and not e.is_action_pressed("salir"):
@@ -394,13 +413,13 @@ func _unhandled_input(e: InputEvent) -> void:
 		visibilidad(not interfaz.visible)
 	elif e.is_action_pressed("datos"):
 		panel.visible = not panel.visible
+		preferencias.monitor = (1 if panel.compacto else 2) if panel.visible else 0
+		preferencias.guardar()
 		estadisticas()
 	elif e.is_action_pressed("foto"):
 		guardar()
 	elif e.is_action_pressed("rutas"):
 		capa(0 if guias.modo==4 else 4)
-	elif e.is_action_pressed("laboratorio"):
-		alternar_lab()
 	elif e.is_action_pressed("salir"):
 		if lab.visible:
 			alternar_lab()
@@ -472,9 +491,7 @@ func _herramientas() -> void:
 	leyenda.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	leyenda.hide()
 	interfaz.add_child(panel)
-	panel.position = Vector2(24,24)
-	panel.add_theme_stylebox_override("normal",Lab.estilo())
-	panel.add_theme_font_size_override("font_size",17)
+	panel.montar(self)
 	panel.hide()
 	interfaz.add_child(lab)
 	lab.aplicar.connect(aplicar)
@@ -496,14 +513,28 @@ func alternar_menu() -> void:
 
 func alternar_lab() -> void:
 	visibilidad(true)
-	lab.visible = not lab.visible
-	if lab.visible:
-		panel.hide()
+	if not lab.visible:
+		if menu.visible and menu.pagina!="pausa":
+			return
+		desde_pausa = menu.visible
+		if desde_pausa:
+			menu.hide()
+			mundo.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+		else:
+			ocultar_hud()
+		lab.show()
 		lab.sincronizar(ajustes())
 	else:
+		lab.hide()
 		ciclo()
+		if desde_pausa:
+			var previa := anterior_pausa
+			menu.principal()
+			anterior_pausa = previa
+		else:
+			restaurar_hud()
+		desde_pausa = false
 	mando_tiempo.actualizar()
-
 
 func visibilidad(activa: bool) -> void:
 	interfaz.visible = activa
@@ -530,16 +561,27 @@ func guardar() -> void:
 
 
 func estadisticas() -> void:
-	var fps := Engine.get_frames_per_second()
-	var llamadas := Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)
-	panel.text = "UNSCRIPTED     /     %d FPS    ·    %.2f ms\n" % [fps,1000./maxi(1,fps)]
-	panel.text += "%s    ·    %s    ·    %d llamadas\n" % [mundo.size,["Baja","Media","Alta"][calidad],llamadas]
-	panel.text += "Semilla %d    ·    %d instancias\n" % [semilla,bosque.total]
-	panel.text += "%d vehículos    ·    %.1f s    ·    %s" % [flota.coches.size(),tiempo,"Pausa" if pausado else "En marcha"]
-	if camara.seguimiento>=0:
-		var v := trafico.flota[camara.seguimiento]
-		panel.text += "\n#%d    %.1f km/h    %.1f m    %s" % [v.id,v.velocidad*3.6,v.separacion,v.estado]
+	panel.actualizar()
 
+func ajustar_vidrio(i: int) -> void:
+	preferencias.vidrio = i
+	preferencias.aplicar(self)
+
+func ocultar_hud() -> void:
+	if not hud.is_empty():
+		return
+	for nodo: Control in [editor,panel,leyenda]:
+		hud[nodo] = nodo.visible
+		nodo.hide()
+
+func restaurar_hud() -> void:
+	for nodo: Control in hud:
+		nodo.visible = hud[nodo]
+	hud.clear()
+	if guias.modo:
+		explicar()
+	if editor.visible:
+		editor.actualizar_reticula()
 
 func capa(i: int) -> void:
 	guias.seleccionado = camara.seguimiento

@@ -1,12 +1,21 @@
 extends RefCounted
-## Paleta, estados de entrada y pictogramas del juego. Sin recursos externos.
-const PAPEL := Color("f4f1df")
-const NIEBLA := Color("bbcdc0")
-const PINO := Color("13241f")
-const SALVIA := Color("b8dbb5")
-const SOL := Color("f4c682")
-const TINTA := Color("2a4039")
-const BORDE := Color("51695b")
+## Tema y variantes de controles. Los ajustes son locales al cliente.
+const PAPEL := Color("f3ebd5")
+const NIEBLA := Color("c0bfbb")
+const PINO := Color("171819")
+const SOL := Color("ffb52e")
+const SALVIA := SOL
+const TINTA := Color("353638")
+const BORDE := Color("77797c")
+const PELIGRO := Color("ed9986")
+const TEXTO := preload("res://ui/fonts/InterVariable.ttf")
+const TITULO := preload("res://ui/fonts/BarlowCondensed-SemiBold.ttf")
+const LOGO := preload("res://ui/fonts/BebasNeue-Regular.ttf")
+static var animar := true
+static var contraste := false
+static var ayuda := true
+static var vidrio := 2
+static var iconos := {}
 
 static func caja(fondo: Color,x: int,y: int,radio := 6) -> StyleBoxFlat:
 	var c := StyleBoxFlat.new()
@@ -18,85 +27,168 @@ static func caja(fondo: Color,x: int,y: int,radio := 6) -> StyleBoxFlat:
 	c.set_corner_radius_all(radio)
 	return c
 
-static func panel(x: int,y: int) -> StyleBoxFlat:
-	var c := caja(Color("12221ef7"),x,y,11)
+static func panel(x: int,y: int,radio := 14) -> StyleBoxFlat:
+	var c := caja(Color("202123ed"),x,y,radio)
 	c.set_border_width_all(1)
-	c.border_color = BORDE
-	c.shadow_color = Color("07120e70")
-	c.shadow_size = 6
-	c.shadow_offset = Vector2(0,3)
+	c.border_color = Color("797a7ab0")
+	c.border_width_top = 2
+	c.shadow_color = Color("07070875")
+	c.shadow_size = 7
+	c.shadow_offset = Vector2(0,4)
 	return c
+
+static func cristal(p: PanelContainer,j: Node,x: int,y: int,radio := 14,opacidad := .8) -> void:
+	var caja_panel := panel(x,y,radio)
+	p.add_theme_stylebox_override("panel",caja_panel)
+	p.mouse_force_pass_scroll_events = false
+	var fondo := Control.new()
+	fondo.name = "Vidrio"
+	fondo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fondo.set_as_top_level(false)
+	fondo.show_behind_parent = true
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://rendering/shaders/vidrio.gdshader")
+	mat.set_shader_parameter("mundo",j.mundo.get_texture())
+	mat.set_shader_parameter("radio",float(radio))
+	fondo.material = mat
+	p.add_child(fondo)
+	fondo.add_to_group("vidrios")
+	# PanelContainer asigna a sus hijos el rectángulo interior. Este fondo se
+	# dibuja fuera de ese flujo usando la señal draw del propio control.
+	fondo.draw.connect(func() -> void:
+		if fondo.visible:
+			fondo.draw_texture_rect(j.mundo.get_texture(),Rect2(-fondo.position,p.size),false))
+	var actualizar := func() -> void:
+		mat.set_shader_parameter("medida",p.size)
+		fondo.queue_redraw()
+	p.resized.connect(actualizar)
+	fondo.set_meta("opacidad",opacidad)
+	actualizar.call()
+	refrescar(fondo)
+
+static func refrescar(fondo: Control) -> void:
+	var nivel := 0 if contraste else vidrio
+	var c: StyleBoxFlat = fondo.get_parent().get_theme_stylebox("panel")
+	c.bg_color = Color(Color("202123"),1. if nivel==0 else fondo.get_meta("opacidad"))
+	c.border_color = PAPEL if contraste else Color("898989b0")
+	fondo.material.set_shader_parameter("nivel",nivel)
+	fondo.visible = nivel>0
 
 static func tema(compacto := false) -> Theme:
 	var t := Theme.new()
+	t.default_font = TEXTO
 	t.default_font_size = 14 if compacto else 16
 	var x := 8 if compacto else 13
-	var y := 6 if compacto else 7
+	var y := 6 if compacto else 8
 	var estados := {
-		"normal":[Color("233730"),PAPEL],
-		"hover":[Color("39564a"),Color.WHITE],
-		"pressed":[SALVIA,PINO],
-		"hover_pressed":[Color("d1ebca"),PINO],
-		"disabled":[Color("1c2d27"),Color("90a097")]
+		"normal":[Color("353638eb"),PAPEL],
+		"hover":[Color("4a443a"),SOL],
+		"pressed":[SOL,PINO],
+		"hover_pressed":[Color("ffc760"),PINO],
+		"disabled":[Color("292a2c"),Color("969592")]
 	}
-	for clave: String in estados:
-		var estado: Array = estados[clave]
-		var sufijo := "" if clave=="normal" else "_"+clave
-		t.set_stylebox(clave,"Button",caja(estado[0],x,y))
-		t.set_color("font"+sufijo+"_color","Button",estado[1])
-		t.set_color("icon_"+clave+"_color","Button",estado[1] if clave.ends_with("pressed") else Color.WHITE)
-	t.set_constant("h_separation","Button",6 if compacto else 10)
+	for tipo: String in ["Button","MenuButton","OptionButton"]:
+		for clave: String in estados:
+			var estado: Array = estados[clave]
+			var sufijo := "" if clave=="normal" else "_"+clave
+			t.set_stylebox(clave,tipo,caja(estado[0],x,y,7))
+			t.set_color("font"+sufijo+"_color",tipo,estado[1])
+			t.set_color("icon_"+clave+"_color",tipo,estado[1])
+		t.set_constant("h_separation",tipo,8)
+	t.set_type_variation("Accion","Button")
+	t.set_stylebox("normal","Accion",caja(SOL,13,7))
+	t.set_stylebox("hover","Accion",caja(Color("ffcb72"),13,7))
+	for k: String in ["font_color","font_focus_color","font_hover_color","icon_normal_color","icon_hover_color"]:
+		t.set_color(k,"Accion",PINO)
 	t.set_color("font_color","Label",PAPEL)
-	var campo := caja(Color("0b1915"),10,7)
+	var campo := caja(Color("161719"),10,7)
 	campo.set_border_width_all(1)
 	campo.border_color = BORDE
-	t.set_stylebox("normal","LineEdit",campo)
-	t.set_stylebox("normal","ItemList",campo)
-	t.set_stylebox("selected","ItemList",caja(Color("3e6054"),6,4))
-	t.set_stylebox("selected_focus","ItemList",t.get_stylebox("selected","ItemList"))
+	for clase: String in ["LineEdit","ItemList"]:
+		t.set_stylebox("normal",clase,campo)
+		t.set_color("font_color",clase,PAPEL)
+	for clave: String in ["selected","selected_focus","hovered","hovered_selected","hovered_selected_focus"]:
+		t.set_stylebox(clave,"ItemList",caja(Color("674a21"),6,4))
 	var foco := campo.duplicate() as StyleBoxFlat
 	foco.draw_center = false
 	foco.border_color = SOL
-	for tipo: String in ["LineEdit","Button","ItemList"]:
+	for tipo: String in ["LineEdit","Button","ItemList","OptionButton","MenuButton","CheckButton"]:
 		t.set_stylebox("focus",tipo,foco)
 	t.set_color("caret_color","LineEdit",SOL)
-	t.set_color("font_placeholder_color","LineEdit",Color("a9bcae"))
+	t.set_color("font_placeholder_color","LineEdit",NIEBLA)
+	t.set_stylebox("panel","TooltipPanel",panel(12,8,8))
+	t.set_font_size("font_size","TooltipLabel",14)
+	t.set_color("font_color","TooltipLabel",PAPEL)
+	t.set_stylebox("panel","PopupMenu",panel(10,8))
+	t.set_stylebox("hover","PopupMenu",caja(Color("604525"),6,4))
+	t.set_constant("v_separation","PopupMenu",10)
+	t.set_stylebox("slider","HSlider",caja(BORDE,0,2,3))
+	for k: String in ["grabber_area","grabber_area_highlight"]:
+		t.set_stylebox(k,"HSlider",caja(SOL,0,2,3))
+	for k: String in ["grabber","grabber_highlight"]:
+		t.set_icon(k,"HSlider",svg('<circle cx="12" cy="12" r="10" fill="#f3ebd5" stroke="white" stroke-width="2"/>',20))
 	return t
 
 static func principal(b: Button) -> void:
-	b.add_theme_stylebox_override("normal",caja(SALVIA,13,7))
-	b.add_theme_stylebox_override("hover",caja(Color("d4ebc6"),13,7))
-	for estado: String in ["","_hover"]:
-		b.add_theme_color_override("font"+estado+"_color",PINO)
-	b.add_theme_color_override("font_focus_color",PINO)
-	b.add_theme_color_override("icon_focus_color",PINO)
-	b.add_theme_color_override("icon_normal_color",PINO)
-	b.add_theme_color_override("icon_hover_color",PINO)
+	b.theme_type_variation = "Accion"
 
-# Trazos originales en una retícula de 24 unidades.
-const FORMAS := {
-	"seguir":"M7 4L20 12 7 20Z",
-	"pausa":"M8 5V19M16 5V19",
-	"guardar":"M4 4H16L20 8V20H4ZM8 4V10H15V4M8 20V14H16V20",
-	"copia":"M15 8V3H3V16H7M8 8H21V21H8ZM11 14H18M14.5 11V18",
-	"cargar":"M3 18V5H10L13 8H20V11M3 19L7 11H22L18 19Z",
-	"ultima":"M4 10A8 8 0 1 1 5 17M3 5V11H9M12 7V12L15 14",
-	"nuevo":"M2 19L9 6 14 15 17 11 22 19ZM18 2V8M15 5H21",
-	"ajustes":"M3 7H8M12 7H21M3 17H13M17 17H21M8 4V10H12V4ZM13 14V20H17V14Z",
-	"salir":"M11 4H4V20H11M9 12H21M16 7L21 12 16 17",
-	"sol":"M7 12A5 5 0 1 0 17 12A5 5 0 1 0 7 12M12 2V4M12 20V22M2 12H4M20 12H22M5 5L6 6M18 18L19 19M5 19L6 18M18 6L19 5",
-	"luna":"M19 16A9 9 0 0 1 9 4A9 9 0 1 0 19 16ZM16 4V10M13 7H19",
-	"faros":"M12 5C24 5 24 19 12 19ZM3 7L8 6M3 13L8 12M3 19L8 18",
-	"deshacer":"M9 5L3 11 9 17M4 11H15Q21 11 21 19",
-	"rehacer":"M15 5L21 11 15 17M20 11H9Q3 11 3 19",
-	"cerrar":"M6 6L18 18M6 18L18 6",
-	"ajuste":"M4 4H9V14Q12 19 15 14V4H20V14A8 8 0 0 1 4 14ZM4 9H9M15 9H20"
-}
+static func plano(b: Button,tam := 19) -> void:
+	b.add_theme_font_override("font",TITULO)
+	b.add_theme_font_size_override("font_size",tam)
+	for k: String in ["normal","pressed","hover","hover_pressed","disabled"]:
+		b.add_theme_stylebox_override(k,caja(Color.TRANSPARENT,6,2))
+	for k: String in ["hover","pressed","hover_pressed","focus"]:
+		b.add_theme_color_override("font_"+k+"_color",SOL)
+		b.add_theme_color_override("icon_"+k+"_color",SOL)
 
-static func icono(clave: String) -> ImageTexture:
+static func rotulo(s: String,tam := 18) -> Label:
+	var l := Label.new()
+	l.text = s
+	l.add_theme_font_override("font",TITULO)
+	l.add_theme_font_size_override("font_size",tam)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return l
+
+static func animacion(c: Control,prop: String,valor: Variant,duracion: float,original: Variant=null) -> void:
+	var llave := "tween_"+prop.replace(":","_")
+	if c.has_meta(llave):
+		var previo: Tween = c.get_meta(llave)
+		if previo and previo.is_valid():
+			previo.kill()
+	if not animar or not c.is_inside_tree():
+		c.set_indexed(prop,valor)
+		return
+	var t := c.create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	c.set_meta(llave,t)
+	var a := t.tween_property(c,prop,valor,duracion)
+	if original!=null:
+		a.from(original)
+
+static func aparecer(c: Control) -> void:
+	animacion(c,"modulate:a",1.,.16,0.)
+
+static func svg(contenido: String,tam: int) -> ImageTexture:
 	var im := Image.new()
-	var svg := '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24"><path fill="none" stroke="white" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" d="%s"/></svg>'
-	if im.load_svg_from_string(svg%FORMAS[clave])!=OK:
-		push_error("Icono inválido "+clave)
-		return null
+	var s := '<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d" viewBox="0 0 24 24">%s</svg>'
+	if im.load_svg_from_string(s%[tam,tam,contenido])!=OK:
+		push_error("Icono inválido")
 	return ImageTexture.create_from_image(im)
+
+static func icono(clave: String,tam := 20) -> Texture2D:
+	var id := clave+str(tam)
+	if not iconos.has(id):
+		var trazos := {
+			"ultima":"M4 10A8 8 0 1 1 5 17M3 5V11H9M12 7V12L15 14",
+			"faros":"M12 5C24 5 24 19 12 19ZM3 7L8 6M3 13L8 12M3 19L8 18",
+			"deshacer":"M9 5L3 11 9 17M4 11H15Q21 11 21 19",
+			"rehacer":"M15 5L21 11 15 17M20 11H9Q3 11 3 19",
+			"ajuste":"M4 4H9V14Q12 19 15 14V4H20V14A8 8 0 0 1 4 14ZM4 9H9M15 9H20"
+		}
+		if trazos.has(clave):
+			iconos[id] = svg('<path fill="none" stroke="white" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" d="%s"/>'%trazos[clave],tam)
+		else:
+			var textura: Texture2D = load("res://ui/icons/"+clave+".svg")
+			var im := textura.get_image()
+			im.resize(tam,tam,Image.INTERPOLATE_LANCZOS)
+			iconos[id] = ImageTexture.create_from_image(im)
+	return iconos[id]
