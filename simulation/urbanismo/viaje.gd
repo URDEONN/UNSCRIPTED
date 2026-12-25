@@ -104,10 +104,12 @@ func actualizar() -> void:
 		else:
 			var s := clampf(dist_est,0.,largo_e)
 			punto = curva_est.sample_baked(s)
-			var a := curva_est.sample_baked(maxf(0.,s-batalla*.35))
-			var b := curva_est.sample_baked(minf(largo_e,s+batalla*.35))
+			var hw := maxf(0.15,minf(batalla*.35,minf(s,largo_e-s)))
+			var a := curva_est.sample_baked(maxf(0.,s-hw))
+			var b := curva_est.sample_baked(minf(largo_e,s+hw))
 			if a.distance_squared_to(b)>1e-5:
-				direccion = (b-a).normalized()
+				var tang := (b-a).normalized()
+				direccion = -tang if fase_est=="saliendo" else tang
 		return
 	while indice+1<tramos.size() and distancia>=tramos[indice].hasta:
 		indice += 1
@@ -140,10 +142,13 @@ func pose(mapa: RefCounted) -> Transform3D:
 				return Transform3D(Basis.looking_at(f3.normalized(),Vector3.UP),p3)
 		var largo_e := curva_est.get_baked_length()
 		var s := clampf(dist_est,0.,largo_e)
-		var ae := curva_est.sample_baked(maxf(0.,s-batalla*.5))
-		var be := curva_est.sample_baked(minf(largo_e,s+batalla*.5))
+		var hw := maxf(0.15,minf(batalla*.5,minf(s,largo_e-s)))
+		var ae := curva_est.sample_baked(maxf(0.,s-hw))
+		var be := curva_est.sample_baked(minf(largo_e,s+hw))
 		var pe := curva_est.sample_baked(s)
 		var dire: Vector3 = mapa.lugar(be.x,be.y)-mapa.lugar(ae.x,ae.y)
+		if fase_est=="saliendo":
+			dire = -dire
 		if dire.length_squared()>1e-6:
 			return Transform3D(Basis.looking_at(dire.normalized(),Vector3.UP),mapa.lugar(pe.x,pe.y))
 	var a := ruta.sample_baked(distancia-batalla*.5)

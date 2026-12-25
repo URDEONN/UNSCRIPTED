@@ -761,14 +761,23 @@ func _verificar_hitos(v: Viaje,u: RefCounted) -> void:
 		if bool(h.get("cumplido",false)):
 			continue
 		var p_h: Vector2 = h.get("punto",Vector2.ZERO)
-		var mismo_carril: bool = h.get("carril","")!="" and carril_actual==str(h.get("carril",""))
-		if not mismo_carril and v.punto.distance_to(p_h)>6.5:
+		var es_est := bool(h.get("estacionar",false))
+		if es_est:
+			if v.punto.distance_to(p_h)>7.5:
+				continue
+		else:
+			var mismo_carril: bool = h.get("carril","")!="" and carril_actual==str(h.get("carril",""))
+			if not mismo_carril and v.punto.distance_to(p_h)>6.5:
+				continue
+		if es_est and v.fase_est=="" and not v.tramos[v.indice].g.is_empty():
 			continue
-		h.cumplido = true
-		v.hitos_cumplidos += 1
-		if bool(h.get("estacionar",false)) and v.fase_est=="" and v.tramos[v.indice].g.is_empty():
+		if es_est and v.fase_est=="" and v.tramos[v.indice].g.is_empty():
 			var plaza := estacionamiento.reservar_plaza(ciudad,int(h.get("edificio",0)),v.coche,u.tipo)
 			if not plaza.is_empty():
+				var p_ent: Vector2 = plaza.get("entrada_calzada", p_h)
+				if v.punto.distance_to(p_ent)>9.5:
+					estacionamiento.liberar_plaza(int(h.get("edificio",0)),int(plaza.get("plaza_idx",-1)),v.coche)
+					continue
 				_liberar_zonas_vehiculo(v,true)
 				v.retenido = false
 				v.reservado = false
@@ -776,10 +785,13 @@ func _verificar_hitos(v: Viaje,u: RefCounted) -> void:
 				v.plaza_idx = int(plaza.get("plaza_idx",-1))
 				v.punto_est = plaza.punto
 				v.dir_est = plaza.dir
-				v.dist_reincorporacion = minf(v.ruta.get_baked_length()-2.,v.distancia+1.2)
+				var tramo_desde: float = float(v.tramos[v.indice].desde)
+				v.dist_reincorporacion = clampf(v.distancia-1.8,tramo_desde+0.5,maxf(tramo_desde+0.5,v.ruta.get_baked_length()-2.0))
 				v.curva_est = estacionamiento.construir_maniobra_entrada(v.punto,v.direccion,plaza)
 				v.dist_est = 0.
 				v.fase_est = "entrando"
+		h.cumplido = true
+		v.hitos_cumplidos += 1
 		if str(h.get("rol",""))=="destino" and v.solicitud_id>=0 and demanda!=null:
 			demanda.completar(v.solicitud_id)
 
@@ -834,9 +846,9 @@ func _paso_estacionamiento(v: Viaje,u: RefCounted,dt: float) -> void:
 				estacionamiento.liberar_plaza(v.plaza_edificio,v.plaza_idx,v.coche)
 	elif v.fase_est=="saliendo":
 		var largo_s: float = v.curva_est.get_baked_length() if v.curva_est!=null else 0.
-		var paso_s := Estacionamiento.VEL_MANIOBRA*dt
+		var paso_s := Estacionamiento.VEL_REVERSA*dt
 		v.dist_est = minf(largo_s,v.dist_est+paso_s)
-		u.velocidad = Estacionamiento.VEL_MANIOBRA
+		u.velocidad = Estacionamiento.VEL_REVERSA
 		u.aceleracion = 0.
 		u.recorrido += paso_s
 		u.estado = "saliendo"

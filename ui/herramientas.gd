@@ -82,7 +82,7 @@ func instalar(e: Node) -> void:
 		["rehacer","Rehacer · Ctrl + Y",e.historia.bind(true)],
 		["ajuste","Ajuste magnético · G",e.alternar],
 		["","Información de la ciudad y de la herramienta",_detalles],
-		["","Rotar · R",_rotar],["","Cancelar · Esc",e.cancelar],
+		["","Rotar 15° · R (Mayús 5°)",_rotar],["","Cancelar · Esc",e.cancelar],
 		["cerrar","Cerrar construcción · B",e.abrir]]:
 		var b: Button = e.boton(auxiliar,"",item[2])
 		b.add_theme_font_size_override("font_size",16)
@@ -113,7 +113,7 @@ func _detalles() -> void:
 	actualizar()
 
 func _rotar() -> void:
-	editor.giro += PI*.25
+	editor.giro += deg_to_rad(15.0)
 	editor.cursor = Vector2.INF
 
 func actualizar() -> void:

@@ -8,6 +8,7 @@ const Cat = preload("res://simulation/vehicles/catalogo_vehiculos.gd")
 const Dist = preload("res://simulation/vehicles/distribucion_vehiculos.gd")
 
 const VEL_MANIOBRA := 2.4
+const VEL_REVERSA := 1.85
 const ESTANCIA_CASA_MIN := 15.0
 const ESTANCIA_CASA_MAX := 30.0
 const ESTANCIA_POLICIA_MIN := 20.0
@@ -115,21 +116,21 @@ func construir_maniobra_entrada(p_carril: Vector2, dir_carril: Vector2, plaza: D
 	var destino: Vector2 = plaza.punto
 	var dir_dest: Vector2 = plaza.dir
 	var d := p_carril.distance_to(destino)
-	var asa := clampf(d * 0.42, 1.0, 3.6)
+	var asa := clampf(d * 0.42, 1.2, 3.2)
 	curva.add_point(p_carril, Vector2.ZERO, dir_carril.normalized() * asa)
 	curva.add_point(destino, -dir_dest.normalized() * asa, Vector2.ZERO)
 	return curva
 
-## Construye una curva suave de salida desde la plaza hacia el punto de reincorporación en el carril.
+## Construye una curva C1-continua en reversa desde la plaza hacia el carril sin salto de 180°.
 func construir_maniobra_salida(plaza: Dictionary, p_salida: Vector2, dir_salida: Vector2) -> Curve2D:
 	var curva := Curve2D.new()
 	curva.bake_interval = 0.2
 	var origen: Vector2 = plaza.punto
 	var dir_inicio: Vector2 = -plaza.dir
 	var d := origen.distance_to(p_salida)
-	var asa := clampf(d * 0.42, 1.0, 3.6)
+	var asa := clampf(d * 0.42, 1.2, 3.2)
 	curva.add_point(origen, Vector2.ZERO, dir_inicio.normalized() * asa)
-	curva.add_point(p_salida, -dir_salida.normalized() * asa, Vector2.ZERO)
+	curva.add_point(p_salida, dir_salida.normalized() * asa, Vector2.ZERO)
 	return curva
 
 func registrar_ingreso(plaza: Dictionary) -> void:

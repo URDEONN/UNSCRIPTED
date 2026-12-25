@@ -18,6 +18,7 @@ var sub_trafico := 0
 var sub_urbano := 0
 var radio_suelo := 4.0
 var tipo_suelo := "hormigon"
+var forma_suelo := "redondo"
 var pintando_suelo := false
 var fantasma_extra: Node3D = null
 var extra_clave := ""
@@ -253,6 +254,8 @@ func refrescar_capas_urbanas() -> void:
 	senaletica.reconstruir(ciudad)
 	mobiliario.reconstruir(ciudad)
 	pavimentos.reconstruir(ciudad)
+	if juego.terreno.has_method("actualizar_pavimentos"):
+		juego.terreno.actualizar_pavimentos(ciudad.pavimentos)
 	juego.bosque.actualizar_pavimentos(ciudad.pavimentos)
 	red_peatonal.reconstruir(ciudad)
 	_rev_resumen = -1
@@ -498,6 +501,14 @@ func elegir(i: int) -> void:
 			b.descripcion = "%s · %s · %d m² · %d planta(s) · %d puestos · %d × %d m"%[info[0],info[5],ciudad.AREAS[codigo],info[2],info[4],info[1].x,info[1].y]
 	elif i==SUELO:
 		extra_clave = "pav_" + tipo_suelo
+		for forma_b: Array in [["redondo","Redondo"],["cuadrado","Cuadrado"]]:
+			var fb := boton(subbarra,str(forma_b[1]),func() -> void:
+				forma_suelo = str(forma_b[0])
+				elegir(SUELO))
+			fb.custom_minimum_size.y = 32
+			fb.add_theme_font_size_override("font_size",14)
+			fb.toggle_mode = true
+			fb.set_pressed_no_signal(forma_suelo == str(forma_b[0]))
 		for tam_b: float in [2.0, 4.0, 8.0, 12.0]:
 			var gb := boton(subbarra,"%d m"%int(tam_b),func() -> void:
 				radio_suelo = tam_b * 0.5
@@ -657,7 +668,7 @@ func _elegir_extra(clave: String) -> void:
 	elif clave.begins_with("sig_"):
 		detalle.text = "%s · haz clic junto a una vía · R girar"%str(NOMBRES_EXTRA.get(clave,clave))
 	elif clave.begins_with("pav_"):
-		detalle.text = "Pavimento %s · brocha %d m · clic o arrastra sobre el suelo"%[str(NOMBRES_EXTRA.get(clave,clave)), int(round(radio_suelo * 2.0))]
+		detalle.text = "Pavimento %s · %s %d m · clic o arrastra sobre el suelo"%[str(NOMBRES_EXTRA.get(clave,clave)), forma_suelo, int(round(radio_suelo * 2.0))]
 	else:
 		detalle.text = "%s · haz clic en vereda/plaza · R girar"%str(NOMBRES_EXTRA.get(clave,clave))
 	indicar()
@@ -772,7 +783,7 @@ func entrada(e: InputEvent) -> bool:
 		elif e.keycode==KEY_M:
 			cuadricula()
 		elif e.keycode==KEY_R and modo in [2,3,4,5,TRAFICO,URBANO]:
-			giro += deg_to_rad(5 if e.shift_pressed else 45)
+			giro += deg_to_rad(5 if e.shift_pressed else 15)
 			cursor = Vector2.INF
 		elif e.keycode==KEY_DELETE and not conversion:
 			borrar()
@@ -804,7 +815,7 @@ func entrada(e: InputEvent) -> bool:
 		if not get_global_rect().has_point(e.position):
 			var pm := punto(e.position)
 			if pm.is_finite():
-				if ciudad.pintar_pavimento(pm, radio_suelo, tipo_suelo) > 0:
+				if ciudad.pintar_pavimento(pm, radio_suelo, tipo_suelo, forma_suelo) > 0:
 					juego.menu.cambios = true
 		return true
 	return false
@@ -880,10 +891,11 @@ func confirmar(p: Vector2) -> void:
 			elegir(0)
 		return
 	if modo==SUELO:
-		var n_p := ciudad.pintar_pavimento(p, radio_suelo, tipo_suelo)
+		var centro_p := p.round() if ajuste else p
+		var n_p := ciudad.pintar_pavimento(centro_p, radio_suelo, tipo_suelo, forma_suelo)
 		if n_p > 0:
 			juego.menu.cambios = true
-			resultado = "Pavimento %s: %d celdas"%[tipo_suelo, n_p]
+			resultado = "Pavimento %s (%s): %d m²"%[tipo_suelo, forma_suelo, n_p]
 			mostrar_hasta = Time.get_ticks_msec()+2000
 			detalle.text = resultado
 		return
@@ -1204,21 +1216,26 @@ func _prever_extra(p: Vector2, g: Geo) -> void:
 		fantasma_extra.free()
 		fantasma_extra = null
 	if extra_clave.begins_with("pav_"):
-		extra_pos = p
+		var centro_p := p.round() if ajuste else p
+		extra_pos = centro_p
 		extra_valido = true
 		var r := radio_suelo
-		var a := Vector2(p.x - r, p.y - r)
-		var b := Vector2(p.x + r, p.y - r)
-		var c2 := Vector2(p.x + r, p.y + r)
-		var d2 := Vector2(p.x - r, p.y + r)
-		linea(g, a, b, 0.14)
-		linea(g, b, c2, 0.14)
-		linea(g, c2, d2, 0.14)
-		linea(g, d2, a, 0.14)
+		if forma_suelo == "redondo":
+			for i in 32:
+				linea(g, centro_p + Vector2.from_angle(TAU * i / 32.0) * r, centro_p + Vector2.from_angle(TAU * (i + 1) / 32.0) * r, 0.14)
+		else:
+			var a := Vector2(centro_p.x - r, centro_p.y - r)
+			var b := Vector2(centro_p.x + r, centro_p.y - r)
+			var c2 := Vector2(centro_p.x + r, centro_p.y + r)
+			var d2 := Vector2(centro_p.x - r, centro_p.y + r)
+			linea(g, a, b, 0.14)
+			linea(g, b, c2, 0.14)
+			linea(g, c2, d2, 0.14)
+			linea(g, d2, a, 0.14)
 		tinta.albedo_color = Color("da7666") if tipo_suelo=="quitar" else Color("6bb695")
 		marcas.mesh = g.malla()
 		marcas.show()
-		detalle.text = "Pavimento %s · brocha %d m · clic o arrastra"%[str(NOMBRES_EXTRA.get(extra_clave,tipo_suelo)), int(round(r * 2.0))]
+		detalle.text = "Pavimento %s · %s %d m · clic o arrastra · G ajuste"%[str(NOMBRES_EXTRA.get(extra_clave,tipo_suelo)), forma_suelo, int(round(r * 2.0))]
 		return
 	if extra_clave.begins_with("ctrl_"):
 		var mejor_d := 14.0
@@ -1251,23 +1268,40 @@ func _prever_extra(p: Vector2, g: Geo) -> void:
 		var raw := extra_clave.trim_prefix("sig_")
 		var es_resalto := raw=="resalto"
 		if ref.id>0 and ref.d<=16.0:
+			extra_via = int(ref.id)
 			var v: Dictionary = ciudad.vias[ref.id]
 			var s_c: float = float(ref.s)
 			var dir: Vector2 = (v.curva.sample_baked(minf(v.largo,s_c+0.6))-v.curva.sample_baked(maxf(0.0,s_c-0.6))).normalized()
 			if dir.length_squared()<0.01:
 				dir = Vector2.RIGHT
 			var der := Ciudad.derecha_2d(dir)
-			extra_via = int(ref.id)
-			if es_resalto:
-				extra_pos = ref.p
-				extra_giro = Ciudad.giro_hacia(dir)+giro
-				extra_valido = true
+			if ajuste:
+				if es_resalto:
+					extra_pos = ref.p
+					extra_giro = Ciudad.giro_hacia(dir)+giro
+					extra_valido = true
+				else:
+					var lado := 1.0 if (p-ref.p).dot(der)>=0.0 else -1.0
+					extra_pos = ref.p + der * lado * (float(v.calzada)*0.5+0.58)
+					extra_giro = Ciudad.giro_hacia(-dir*lado)+giro
+					extra_valido = ciudad.punto_libre_de_calzadas(extra_pos,0.40)
 			else:
-				var lado := 1.0 if (p-ref.p).dot(der)>=0.0 else -1.0
-				extra_pos = ref.p + der * lado * (float(v.calzada)*0.5+0.58)
-				extra_giro = Ciudad.giro_hacia(-dir*lado)+giro
-				extra_valido = ciudad.punto_libre_de_calzadas(extra_pos,0.40)
-			detalle.text = "%s · vía #%d · %s"%[str(NOMBRES_EXTRA.get(extra_clave,raw)),extra_via,"Clic para colocar" if extra_valido else "Ocupa una calzada"]
+				extra_pos = p
+				extra_giro = giro
+				extra_valido = true if es_resalto else ciudad.punto_libre_de_calzadas(extra_pos,0.40)
+			detalle.text = "%s · vía #%d · G %s · R girar (15°)"%[str(NOMBRES_EXTRA.get(extra_clave,raw)),extra_via,"imán" if ajuste else "libre"]
+			if not extra_valido:
+				detalle.text += " · Ocupa una calzada"
+			fantasma_extra = senaletica.crear_preview(raw)
+			if fantasma_extra:
+				fantasma_extra.position = Vector3(extra_pos.x,ciudad.altura(extra_pos),extra_pos.y)
+				fantasma_extra.rotation.y = -extra_giro
+				grupo.add_child(fantasma_extra)
+		elif not ajuste:
+			extra_pos = p
+			extra_giro = giro
+			extra_valido = true if es_resalto else ciudad.punto_libre_de_calzadas(extra_pos,0.40)
+			detalle.text = "%s · modo libre · R girar (15°)"%str(NOMBRES_EXTRA.get(extra_clave,raw))
 			fantasma_extra = senaletica.crear_preview(raw)
 			if fantasma_extra:
 				fantasma_extra.position = Vector3(extra_pos.x,ciudad.altura(extra_pos),extra_pos.y)
@@ -1275,25 +1309,33 @@ func _prever_extra(p: Vector2, g: Geo) -> void:
 				grupo.add_child(fantasma_extra)
 		else:
 			extra_pos = p
-			detalle.text = "Acerca el cursor a una vía para colocar la señal"
+			detalle.text = "Acerca el cursor a una vía (o pulsa G para modo libre)"
 	else:
 		var tm := extra_clave.trim_prefix("mob_")
 		extra_pos = p
-		if ref.id>0 and ref.d<=14.0:
-			var v_m: Dictionary = ciudad.vias[ref.id]
-			var s_m: float = float(ref.s)
-			var dir_m: Vector2 = (v_m.curva.sample_baked(minf(v_m.largo,s_m+0.6))-v_m.curva.sample_baked(maxf(0.0,s_m-0.6))).normalized()
-			if dir_m.length_squared()<0.01:
-				dir_m = Vector2.RIGHT
-			var der_m := Ciudad.derecha_2d(dir_m)
-			var lado_m := 1.0 if (p-ref.p).dot(der_m)>=0.0 else -1.0
-			extra_giro = Ciudad.giro_hacia(-der_m*lado_m)+giro
-			extra_via = int(ref.id)
-		else:
-			extra_giro = giro
+		extra_giro = giro
+		if ajuste:
+			if ref.id>0 and ref.d<=14.0:
+				var v_m: Dictionary = ciudad.vias[ref.id]
+				var s_m: float = float(ref.s)
+				var dir_m: Vector2 = (v_m.curva.sample_baked(minf(v_m.largo,s_m+0.6))-v_m.curva.sample_baked(maxf(0.0,s_m-0.6))).normalized()
+				if dir_m.length_squared()<0.01:
+					dir_m = Vector2.RIGHT
+				var der_m := Ciudad.derecha_2d(dir_m)
+				var lado_m := 1.0 if (p-ref.p).dot(der_m)>=0.0 else -1.0
+				var dist_acera := float(v_m.calzada)*0.5 + (0.72 if tm in ["farol","poste_electrico","hidrante","bolardo","letrero_calle","basurero"] else 1.05)
+				if ref.d <= dist_acera + 2.2:
+					extra_pos = ref.p + der_m * lado_m * dist_acera
+				else:
+					extra_pos = p.round()
+				extra_giro = Ciudad.giro_hacia(-der_m*lado_m)+giro
+				extra_via = int(ref.id)
+			else:
+				extra_pos = p.round()
+				extra_giro = giro
 		var err_m := ciudad.validar_mobiliario(extra_pos,tm)
 		extra_valido = err_m.is_empty()
-		detalle.text = str(NOMBRES_EXTRA.get(extra_clave,tm))+(" · Clic para colocar · R girar" if extra_valido else " · "+err_m)
+		detalle.text = str(NOMBRES_EXTRA.get(extra_clave,tm))+(" · Clic colocar · R girar (15°) · G %s"%("imán" if ajuste else "libre") if extra_valido else " · "+err_m)
 		fantasma_extra = mobiliario.crear_preview(tm)
 		if fantasma_extra:
 			fantasma_extra.position = Vector3(extra_pos.x,ciudad.altura(extra_pos),extra_pos.y)
