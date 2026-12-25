@@ -2,9 +2,12 @@ extends Node
 ## Herramienta de producción. No se instancia en el juego.
 const Catalogo = preload("res://ui/previews/catalogo.gd")
 const Ciudad = Catalogo.Ciudad
+const CatEdif = preload("res://simulation/urbanismo/catalogo_edificios.gd")
 const Superficie = preload("res://world/terrain/superficie.gd")
 const Obras = preload("res://world/urbanismo/obras.gd")
 const Arq = preload("res://world/urbanismo/arquitectura.gd")
+const Senaletica = preload("res://world/urbanismo/senaletica.gd")
+const Mobiliario = preload("res://world/urbanismo/mobiliario.gd")
 const Geo = preload("res://rendering/geometria.gd")
 const Bosque = preload("res://world/vegetation/bosque.gd")
 const CENTRO := Vector2(80,80)
@@ -13,6 +16,8 @@ const REGISTRO := Catalogo.DIR+"inventario.json"
 @onready var cam: Camera3D = $Estudio/Camara
 var ciudad: Ciudad
 var arq := Arq.new()
+var sen := Senaletica.new()
+var mob := Mobiliario.new()
 
 func _ready() -> void:
 	if DisplayServer.get_name()=="headless":
@@ -29,11 +34,15 @@ func _ready() -> void:
 	ciudad = Ciudad.new(mapa)
 	generar.call_deferred()
 
-func firma(edificio: bool) -> String:
+func firma(categoria: String) -> String:
 	var fuentes := ["scenes/laboratories/PreviewLab.tscn","scenes/laboratories/preview_lab.gd","ui/previews/catalogo.gd",
-		"simulation/urbanismo/ciudad.gd","rendering/geometria.gd","world/generation/comarca.gd","rendering/shaders/suelo.gdshader"]
-	if edificio:
+		"simulation/urbanismo/ciudad.gd","simulation/urbanismo/catalogo_edificios.gd","rendering/geometria.gd","world/generation/comarca.gd","rendering/shaders/suelo.gdshader"]
+	if categoria == "edif":
 		fuentes.append_array(["world/urbanismo/arquitectura.gd","rendering/shaders/arquitectura.gdshader"])
+	elif categoria == "sig":
+		fuentes.append_array(["world/urbanismo/senaletica.gd","rendering/shaders/arquitectura.gdshader"])
+	elif categoria == "mob":
+		fuentes.append_array(["world/urbanismo/mobiliario.gd","rendering/shaders/arquitectura.gdshader"])
 	else:
 		fuentes.append_array(["world/urbanismo/obras.gd","world/terrain/superficie.gd"])
 	var suma := ""
@@ -48,14 +57,22 @@ func generar() -> void:
 		var lectura = JSON.parse_string(FileAccess.get_file_as_string(REGISTRO))
 		if lectura is Dictionary:
 			anterior = lectura
-	var marcas := [firma(false),firma(true)]
+	var marcas := {
+		"via": firma("via"),
+		"edif": firma("edif"),
+		"sig": firma("sig"),
+		"mob": firma("mob"),
+	}
 	var lista := Catalogo.entradas()
 	var salida := {}
 	var hechos := 0
 	for clave: String in lista:
 		var ruta := Catalogo.DIR+clave+".png"
 		var datos: Dictionary = lista[clave]
-		var hash_fuente: String = marcas[int(datos.has("id"))]
+		var cat := "edif" if datos.has("id") else (str(datos.get("clase", "via")))
+		if cat == "ctrl":
+			cat = "sig"
+		var hash_fuente: String = marcas[cat]
 		if anterior.get(clave,{}).get("fuente")==hash_fuente and FileAccess.file_exists(ruta) and anterior[clave].archivo==FileAccess.get_sha256(ruta):
 			salida[clave] = anterior[clave]
 			continue
@@ -72,22 +89,51 @@ func generar() -> void:
 	archivo.store_line(JSON.stringify(salida,"\t"))
 	archivo.close()
 	print("PREVIEWLAB_02B3_OK total ",lista.size()," regeneradas ",hechos)
+	sen.free()
+	mob.free()
 	get_tree().quit()
+
+func _merge_aabb(nodo: Node, xform: Transform3D, caja: AABB) -> AABB:
+	var xf := xform
+	if nodo is Node3D:
+		xf = xform * (nodo as Node3D).transform
+	if nodo is MeshInstance3D:
+		var mi := nodo as MeshInstance3D
+		if mi.mesh:
+			caja = caja.merge(xf * mi.get_aabb())
+	for hijo: Node in nodo.get_children():
+		caja = _merge_aabb(hijo, xf, caja)
+	return caja
 
 func renderizar(datos: Dictionary,ruta: String) -> bool:
 	var modelo := Node3D.new()
 	var r := 8
+	var clase := str(datos.get("clase", ""))
 	if datos.has("id"):
 		var tam: Vector2 = Ciudad.MODELOS[datos.tipo][1]
-		r = ceili(tam.x*.5)+3
-		modelo.add_child(arq.instancia({tipo=datos.tipo,etapa=5,id=datos.id,tam=tam,p=Vector2.ZERO,giro=0.,cota=0.}))
+		var ala := float(CatEdif.obtener(datos.tipo).get("ala_garaje", 0.0))
+		r = maxi(ceili(maxf(tam.x, tam.y) * 0.5) + 3, ceili(tam.x * 0.5 + ala + 1.5))
+		modelo.add_child(arq.instancia({tipo=datos.tipo,etapa=5,id=datos.id,variante=datos.id,tam=tam,p=Vector2.ZERO,giro=0.,cota=0.}))
+	elif clase in ["ctrl", "sig"]:
+		r = 3
+		var np := sen.crear_preview(datos.tipo)
+		if np:
+			modelo.add_child(np)
+	elif clase == "mob":
+		r = 4 if datos.tipo in ["paradero", "arbol_urbano", "poste_electrico"] else 3
+		var nm := mob.crear_preview(datos.tipo)
+		if nm:
+			modelo.add_child(nm)
 	bloque(modelo,r,datos)
 	vista.add_child(modelo)
 	# Encuadre adaptado de ProtoForge Systems, thumbnailer.gd (MIT).
 	var caja := AABB(Vector3(-r,-1,-r),Vector3(r*2,1,r*2))
-	for pieza: MeshInstance3D in modelo.get_children():
-		caja = caja.merge(pieza.transform*pieza.get_aabb())
+	caja = _merge_aabb(modelo, Transform3D.IDENTITY, caja)
 	var dir := Vector3(-1,1.08,1).normalized()
+	if clase in ["ctrl", "sig"] and datos.tipo != "resalto":
+		dir = Vector3(0.42, 0.58, 1.0).normalized()
+	elif clase == "mob":
+		dir = Vector3(-0.78, 0.88, 1.0).normalized()
 	var base := Basis.looking_at(-dir,Vector3.UP)
 	var centro := caja.get_center()
 	var limite := 0.
@@ -100,7 +146,7 @@ func renderizar(datos: Dictionary,ruta: String) -> bool:
 	await RenderingServer.frame_post_draw
 	var imagen := vista.get_texture().get_image()
 	modelo.free()
-	if imagen.is_empty() or imagen.get_used_rect().size.x<400 or imagen.get_pixel(0,0).a>.01:
+	if imagen.is_empty() or imagen.get_used_rect().size.x<220 or imagen.get_pixel(0,0).a>.01:
 		return false
 	imagen.fix_alpha_edges()
 	imagen.resize(256,256,Image.INTERPOLATE_LANCZOS)
