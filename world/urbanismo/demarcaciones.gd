@@ -9,18 +9,16 @@ extends Node3D
 const Geo = preload("res://rendering/geometria.gd")
 const Ciudad = preload("res://simulation/urbanismo/ciudad.gd")
 
-const BLANCO := Color(.92, .91, .87, .9)
-const AMARILLO := Color(.92, .76, .20, .9)
-const Y_OFF := 0.042
+const BLANCO := Color(.775, .754, .682, 0.92)
+const AMARILLO := Color(.78, .65, .26, 0.92)
+const Y_OFF := 0.026
 
-var _mat := StandardMaterial3D.new()
+var _mat := ShaderMaterial.new()
 var _revision_cache := -1
 var _cebras_info: Array[Dictionary] = []
 
 func _init() -> void:
-	_mat.vertex_color_use_as_albedo = true
-	_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_mat.shader = preload("res://rendering/shaders/demarcacion.gdshader")
 	_mat.render_priority = 1
 
 func cebras_info() -> Array[Dictionary]:

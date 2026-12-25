@@ -6,19 +6,23 @@ extends Node3D
 
 const Geo = preload("res://rendering/geometria.gd")
 const Ciudad = preload("res://simulation/urbanismo/ciudad.gd")
+const Vivero = preload("res://world/vegetation/vivero.gd")
 
 const MAX_LUCES := 24
 const ACERO := Color(.26, .29, .30, .8)
 const GRIS := Color(.46, .48, .50, .8)
 const MADERA := Color(.44, .31, .21, .1)
-const VERDE := Color(.28, .40, .20, .0)
-const ROJO := Color("b82a24")
-const AZUL := Color("1f4f8e")
-const AMARILLO := Color("e6b822")
-const HORMIGON := Color(.56, .54, .49, .7)
+const VERDE := Color("4f5a33")
+const ROJO := Color("8e362e")
+const AZUL := Color("335066")
+const AMARILLO := Color("b5923c")
+const HORMIGON := Color(.55, .53, .48, .7)
+const TIERRA_OSC := Color(.34, .28, .20, .9)
 const TRONCO := Color(.33, .24, .17, .1)
 
 var material := ShaderMaterial.new()
+var _mat_hojas := ShaderMaterial.new()
+var _mallas_arbol: Array[ArrayMesh] = []
 var _mat_foco_on := StandardMaterial3D.new()
 var _mat_foco_off := StandardMaterial3D.new()
 var _mallas: Dictionary = {}
@@ -31,6 +35,11 @@ var _noche_actual := false
 
 func _init() -> void:
 	material.shader = preload("res://rendering/shaders/arquitectura.gdshader")
+	var viv := Vivero.new()
+	_mat_hojas.shader = preload("res://rendering/shaders/vegetacion.gdshader")
+	_mat_hojas.set_shader_parameter("follaje", viv.textura())
+	_mallas_arbol.append(viv.arbol(2, 0))
+	_mallas_arbol.append(viv.arbol(0, 1))
 	_mat_foco_on.albedo_color = Color("ffd996")
 	_mat_foco_on.emission_enabled = true
 	_mat_foco_on.emission = Color("ffbe63")
@@ -84,13 +93,27 @@ func _malla(tipo: String) -> ArrayMesh:
 			g.vara(Vector3(0, 0, 0), Vector3(0, 0.85, 0), 0.09, 0.08, ACERO, 6)
 			g.vara(Vector3(0, 0.68, 0), Vector3(0, 0.78, 0), 0.095, 0.095, AMARILLO, 6)
 		"jardinera":
-			_caja(g, 0, 0.28, 0, 1.45, 0.56, 0.72, HORMIGON)
-			_caja(g, 0, 0.64, 0, 1.25, 0.28, 0.54, VERDE)
+			_caja(g, 0, 0.28, 0, 1.48, 0.56, 0.74, HORMIGON)
+			_caja(g, 0, 0.54, 0, 1.28, 0.08, 0.54, TIERRA_OSC)
+			var rng_j := RandomNumberGenerator.new()
+			rng_j.seed = 9183
+			for i in 4:
+				var px := lerpf(-0.44, 0.44, float(i) / 3.0) + rng_j.randf_range(-0.06, 0.06)
+				var pz := rng_j.randf_range(-0.10, 0.10)
+				var p_base := Vector3(px, 0.54, pz)
+				var verde_j := Color("525c34").lerp(Color("76824b"), rng_j.randf())
+				var alto_j := rng_j.randf_range(0.32, 0.58)
+				g.vara(p_base - Vector3.UP * 0.06, p_base + Vector3.UP * alto_j, 0.18, 0.10, verde_j.darkened(0.24), 5)
+				for j in 4:
+					var lado_j := Vector3.RIGHT.rotated(Vector3.UP, TAU * float(j) / 4.0 + rng_j.randf_range(-0.3, 0.3))
+					var cen_j := p_base + Vector3.UP * alto_j + lado_j * 0.08
+					var cruz_j := lado_j.cross(Vector3.UP) * 0.12
+					g.cara(cen_j - cruz_j - lado_j * 0.16, cen_j + cruz_j - lado_j * 0.16, cen_j + cruz_j + lado_j * 0.14 - Vector3.UP * 0.12, cen_j - cruz_j + lado_j * 0.14 - Vector3.UP * 0.12, verde_j, (Vector3.UP + lado_j * 0.7).normalized())
+				if i % 2 == 0:
+					g.vara(p_base + Vector3.UP * alto_j, p_base + Vector3.UP * (alto_j + 0.06), 0.055, 0.03, Color("cfba82"), 5)
 		"arbol_urbano":
-			_caja(g, 0, 0.06, 0, 1.1, 0.12, 1.1, HORMIGON)
-			g.vara(Vector3(0, 0, 0), Vector3(0, 2.5, 0), 0.16, 0.11, TRONCO, 6)
-			_caja(g, 0, 3.5, 0, 2.4, 2.0, 2.4, VERDE.lightened(0.06))
-			_caja(g, 0.45, 4.3, -0.2, 1.6, 1.3, 1.6, VERDE.lightened(0.14))
+			_caja(g, 0, 0.06, 0, 1.18, 0.12, 1.18, HORMIGON)
+			_caja(g, 0, 0.10, 0, 0.88, 0.07, 0.88, TIERRA_OSC)
 		"reja":
 			for i in 6:
 				_caja(g, lerpf(-1.2, 1.2, float(i) / 5.0), 0.55, 0, 0.06, 1.1, 0.06, ACERO)
@@ -109,13 +132,13 @@ func _malla(tipo: String) -> ArrayMesh:
 			_caja(g, 0, 0.68, 0, 2.8, 0.16, 0.18, AMARILLO)
 		"fuente_agua":
 			g.vara(Vector3(0, 0, 0), Vector3(0, 0.46, 0), 1.45, 1.55, HORMIGON, 8)
-			_disco(g, Vector3(0, 0.44, 0), 1.40, Color(.22, .56, .76, .6), 8)
+			_disco(g, Vector3(0, 0.44, 0), 1.40, Color(.25, .42, .46, .6), 8)
 			g.vara(Vector3(0, 0.44, 0), Vector3(0, 1.25, 0), 0.26, 0.20, HORMIGON, 8)
 			g.vara(Vector3(0, 1.20, 0), Vector3(0, 1.42, 0), 0.62, 0.56, HORMIGON, 8)
-			_disco(g, Vector3(0, 1.40, 0), 0.54, Color(.30, .68, .86, .6), 8)
-			g.vara(Vector3(0, 1.40, 0), Vector3(0, 1.98, 0), 0.08, 0.03, Color(.76, .90, .96, .6), 6)
+			_disco(g, Vector3(0, 1.40, 0), 0.54, Color(.32, .50, .54, .6), 8)
+			g.vara(Vector3(0, 1.40, 0), Vector3(0, 1.98, 0), 0.08, 0.03, Color(.64, .74, .76, .6), 6)
 		"juegos_plaza":
-			_caja(g, -0.8, 0.04, 0.0, 3.8, 0.08, 2.6, Color(.74, .66, .48, .9))
+			_caja(g, -0.8, 0.04, 0.0, 3.8, 0.08, 2.6, Color(.64, .58, .44, .9))
 			for sx: float in [-2.2, -0.2]:
 				g.vara(Vector3(sx, 0, -0.85), Vector3(sx, 2.25, 0), 0.06, 0.055, ROJO, 5)
 				g.vara(Vector3(sx, 0, 0.85), Vector3(sx, 2.25, 0), 0.06, 0.055, ROJO, 5)
@@ -133,9 +156,9 @@ func _malla(tipo: String) -> ArrayMesh:
 			_caja(g, 0, 0.06, 0, 2.5, 0.12, 2.1, HORMIGON)
 			_caja(g, 0, 1.22, -0.05, 2.1, 2.2, 1.65, VERDE)
 			_caja(g, 0, 0.96, 0.80, 2.0, 0.12, 0.42, MADERA)
-			_caja(g, 0, 1.48, 0.79, 1.75, 0.88, 0.08, Color(.28, .38, .44, .6))
-			_caja(g, 0, 2.42, 0.08, 2.65, 0.18, 2.25, Color("c43e2d"))
-			_caja(g, 0, 2.02, 1.05, 2.45, 0.42, 0.35, Color("eae4d2"))
+			_caja(g, 0, 1.48, 0.79, 1.75, 0.88, 0.08, Color(.26, .34, .36, .6))
+			_caja(g, 0, 2.42, 0.08, 2.65, 0.18, 2.25, Color("874032"))
+			_caja(g, 0, 2.02, 1.05, 2.45, 0.42, 0.35, Color("d4ccb8"))
 		"reloj_plaza":
 			g.vara(Vector3(0, 0, 0), Vector3(0, 0.45, 0), 0.34, 0.26, ACERO, 8)
 			g.vara(Vector3(0, 0.45, 0), Vector3(0, 3.65, 0), 0.14, 0.10, ACERO, 8)
@@ -213,6 +236,34 @@ func reconstruir(ciudad: Ciudad) -> void:
 		mmi.material_override = material
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if t in ["bolardo", "basurero", "hidrante"] else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		add_child(mmi)
+		if t == "arbol_urbano" and not _mallas_arbol.is_empty():
+			for var_i in _mallas_arbol.size():
+				var sub: Array = []
+				for idx in lista.size():
+					if idx % _mallas_arbol.size() == var_i:
+						sub.append(lista[idx])
+				if sub.is_empty():
+					continue
+				var mm_a := MultiMesh.new()
+				mm_a.transform_format = MultiMesh.TRANSFORM_3D
+				mm_a.use_custom_data = true
+				mm_a.mesh = _mallas_arbol[var_i]
+				mm_a.instance_count = sub.size()
+				for i in sub.size():
+					var item_a: Dictionary = sub[i]
+					var pa: Vector2 = item_a.p
+					var ha := ciudad.altura(pa) + 0.08
+					var id_a := int(item_a.get("id", i))
+					var h_var := float(((id_a * 2654435761) & 255)) / 255.0
+					var esc := 0.68 + h_var * 0.12
+					var ang_a := -float(item_a.get("giro", 0.0)) + h_var * TAU
+					mm_a.set_instance_transform(i, Transform3D(Basis(Vector3.UP, ang_a).scaled(Vector3.ONE * esc), Vector3(pa.x, ha, pa.y)))
+					mm_a.set_instance_custom_data(i, Color(0.92 + h_var * 0.11, 0.94 + h_var * 0.09, 0.88 + h_var * 0.10, 1.0))
+				var mmi_a := MultiMeshInstance3D.new()
+				mmi_a.multimesh = mm_a
+				mmi_a.material_override = _mat_hojas
+				mmi_a.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+				add_child(mmi_a)
 		if t == "farol" and not _faroles_pos.is_empty():
 			var mm_f := MultiMesh.new()
 			mm_f.transform_format = MultiMesh.TRANSFORM_3D
@@ -232,6 +283,13 @@ func crear_preview(tipo: String) -> Node3D:
 	mi.mesh = _malla(tipo)
 	mi.material_override = material
 	root_m.add_child(mi)
+	if tipo == "arbol_urbano" and not _mallas_arbol.is_empty():
+		var arb := MeshInstance3D.new()
+		arb.mesh = _mallas_arbol[0]
+		arb.material_override = _mat_hojas
+		arb.position = Vector3(0.0, 0.08, 0.0)
+		arb.scale = Vector3.ONE * 0.72
+		root_m.add_child(arb)
 	if tipo == "farol":
 		var foco := MeshInstance3D.new()
 		foco.mesh = _malla_foco

@@ -15,7 +15,8 @@ void vertex(){
 	float flex=UV.x>=0. ? .063 : (respuesta>1. ? .12*max(VERTEX.y,0.) : .0);
 	vec2 onda=viento*intensidad*flex*respuesta*(.48+rafaga)*(.6*sin(fase)+.4*sin(p.z*2.3+p.x+reloj*2.6));
 	VERTEX+=(vec4(onda.x,0.,onda.y,0.)*MODEL_MATRIX).xyz;
-	tono=COLOR.rgb*INSTANCE_CUSTOM.rgb;
+	vec3 inst_tint = (INSTANCE_CUSTOM.r + INSTANCE_CUSTOM.g + INSTANCE_CUSTOM.b) > 0.001 ? INSTANCE_CUSTOM.rgb : vec3(1.0);
+	tono=COLOR.rgb*inst_tint;
 	if (UV.x<0. && respuesta<=1.) {
 		tono*=.82+.31*fract(sin(dot(floor(VERTEX.xz*23.),vec2(53.1,17.6)))*1983.1);
 	}
