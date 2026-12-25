@@ -96,15 +96,20 @@ func _ejecutar() -> void:
 	c.equipar_via(v_mid1)
 	c.equipar_via(v_oeste)
 
-	# Controles de cruce y señalética CONASET.
+	# Controles de cruce y señalética CONASET (ubicados con la convención derecha_2d real).
 	var n_sem := Vector2i(-65, roundi(yb - 32.0))
 	c.configurar_cruce(n_sem, {tipo = "semaforo", ciclo = 37.0})
-	c.colocar_senal("pare", Vector2(-60.0, yb - 75.5), PI * 0.5, v_mid1)
-	c.colocar_senal("vel_max", Vector2(-46.0, yb - 36.8), PI * 0.5, v_mid2, 30)
-	c.colocar_senal("resalto", Vector2(-24.0, yb - 32.0), PI * 0.5, v_mid2)
-	c.colocar_senal("zona_escolar", Vector2(-12.0, yb - 36.8), PI * 0.5, v_mid2)
-	c.colocar_senal("nombre_calle", Vector2(-60.5, yb - 27.5), 0.0, v_mid2, 0, "Av. Los Robles")
-	c.colocar_mobiliario("paradero", Vector2(-4.0, yb - 37.2), PI, v_mid2, false)
+	var v_m1: Dictionary = c.vias[v_mid1]
+	var dir_m1 := Vector2(1.0, 0.0)
+	var der_m1: Vector2 = c.derecha_2d(dir_m1)
+	c.colocar_senal("pare", Vector2(-56.0, yb - 72.0) + der_m1 * (float(v_m1.calzada) * 0.5 + 0.58), c.giro_hacia(-dir_m1), v_mid1)
+	var v_m2: Dictionary = c.vias[v_mid2]
+	var der_m2: Vector2 = c.derecha_2d(Vector2(1.0, 0.0))
+	c.colocar_senal("vel_max", Vector2(-46.0, yb - 32.0) + der_m2 * (float(v_m2.calzada) * 0.5 + 0.58), c.giro_hacia(Vector2(-1.0, 0.0)), v_mid2, 30)
+	c.colocar_senal("resalto", Vector2(-24.0, yb - 32.0), c.giro_hacia(Vector2(1.0, 0.0)), v_mid2)
+	c.colocar_senal("zona_escolar", Vector2(-12.0, yb - 32.0) - der_m2 * (float(v_m2.calzada) * 0.5 + 0.58), c.giro_hacia(Vector2(1.0, 0.0)), v_mid2)
+	c.colocar_senal("nombre_calle", Vector2(-56.0, yb - 32.0) + der_m2 * (float(v_m2.calzada) * 0.5 + 0.72), c.giro_hacia(Vector2(-1.0, 0.0)), v_mid2, 0, "Av. Los Robles")
+	c.colocar_mobiliario("paradero", Vector2(-4.0, yb - 32.0) - der_m2 * (float(v_m2.calzada) * 0.5 + 1.15), c.giro_hacia(der_m2), v_mid2, true)
 
 	# Colocar R01 derecha (variante 0) e izquierda (variante 1) + TODAS las 12 tipologías!
 	var id_r01_d := _edif_forzado(c, "R01", Vector2(-34.0, yb - 45.5), 0.0, 0)
@@ -113,13 +118,13 @@ func _ejecutar() -> void:
 	_edif_forzado(c, "R03", Vector2(36.0, yb - 46.5), 0.0, 2)
 	_edif_forzado(c, "R04", Vector2(-36.0, yb - 86.5), 0.0, 1)
 	_edif_forzado(c, "R05", Vector2(-12.0, yb - 86.0), 0.0, 0)
-	_edif_forzado(c, "R06", Vector2(10.0, yb - 85.0), 0.0, 0)
-	_edif_forzado(c, "R07", Vector2(30.0, yb - 85.5), 0.0, 0)
+	_edif_forzado(c, "R06", Vector2(7.0, yb - 85.0), 0.0, 0)
+	_edif_forzado(c, "R07", Vector2(26.0, yb - 85.5), 0.0, 0)
 	_edif_forzado(c, "R08", Vector2(-38.0, yb - 129.0), 0.0, 0)
 	_edif_forzado(c, "R09", Vector2(-12.0, yb - 129.5), 0.0, 1)
 	_edif_forzado(c, "R10", Vector2(16.0, yb - 129.5), 0.0, 0)
 	_edif_forzado(c, "R11", Vector2(44.0, yb - 129.5), 0.0, 0)
-	_edif_forzado(c, "R12", Vector2(44.0, yb - 85.5), 0.0, 0)
+	_edif_forzado(c, "R12", Vector2(46.0, yb - 85.5), 0.0, 0)
 	# Sector rural sobre camino de tierra.
 	_edif_forzado(c, "R01", Vector2(88.0, yb - 85.0), 0.0, 0)
 	_edif_forzado(c, "R10", Vector2(114.0, yb - 86.0), 0.0, 1)
@@ -163,10 +168,22 @@ func _ejecutar() -> void:
 	await _foto(juego, "03_catalogo_viviendas_norteamericanas.png", Vector3(44.0, 0.0, yb - 108.0), 42.0, 30.0, 20.0)
 	# 4. Veredas y accesos vehiculares con mobiliario urbano.
 	await _foto(juego, "04_veredas_y_accesos.png", Vector3(-10.0, 0.0, yb - 36.0), 34.0, 30.0, -32.0)
-	# 5. Intersección regulada (semáforo, PARE, paso de cebra, demarcaciones).
-	await _foto(juego, "05_interseccion_regulada.png", Vector3(-58.0, 0.0, yb - 34.0), 28.0, 30.0, 25.0)
+	# 5. Intersección regulada (semáforo en vereda, cebras de ancho completo, línea de detención).
+	await _foto(juego, "05_interseccion_regulada.png", Vector3(-62.0, 0.0, yb - 32.0), 26.0, 32.0, 28.0)
 	# 6. Sector rural sobre camino de tierra.
 	await _foto(juego, "08_sector_rural.png", Vector3(98.0, 0.0, yb - 80.0), 44.0, 34.0, -18.0)
+	# 6b. Menús de construcción con miniaturas 3D reales (Casas, Tráfico, Urbano).
+	juego.editor.abrir()
+	juego.editor.sub_casas = 0
+	juego.editor.elegir(3)
+	await _foto(juego, "09_menu_casas_miniaturas3d.png", Vector3(-16.0, 0.0, yb - 45.0), 48.0, 36.0, -18.0)
+	juego.editor.sub_trafico = 0
+	juego.editor.elegir(8)
+	await _foto(juego, "10_menu_trafico_miniaturas3d.png", Vector3(-62.0, 0.0, yb - 32.0), 34.0, 36.0, 24.0)
+	juego.editor.sub_urbano = 0
+	juego.editor.elegir(9)
+	await _foto(juego, "11_menu_urbano_miniaturas3d.png", Vector3(-10.0, 0.0, yb - 36.0), 38.0, 34.0, -28.0)
+	juego.editor.abrir()
 
 	# 7. Vista nocturna REAL (23:30 solar: ventanas emisivas, faroles LED, semáforo, faros vehiculares).
 	juego.reloj.fijar_hora(23)

@@ -95,6 +95,26 @@ func escenario_a_barrio() -> void:
 	var mr: Dictionary = t.desvio.metricas_recuperacion()
 	ok(int(m.trafico_por_via.size()) >= 3, "tráfico distribuido en múltiples vías (%s)" % str(m.trafico_por_via))
 	ok(int(mr.bloqueos_irrecuperables) == 0, "sin bloqueos permanentes en Escenario A")
+	# Verificar límites geométricos: mobiliario fuera de todas las calzadas y lejos de cruces.
+	var mob_malos := 0
+	for m_item: Dictionary in c.mobiliario.values():
+		if not c.punto_libre_de_calzadas(m_item.p, 0.40):
+			mob_malos += 1
+		if str(m_item.tipo) != "letrero_calle":
+			for k: Vector2i in c.nodos:
+				if (m_item.p as Vector2).distance_to(Vector2(k.x, k.y)) < 5.5:
+					mob_malos += 1
+					break
+	ok(mob_malos == 0, "mobiliario automático fuera de calzadas y esquinas (fallos=%d)" % mob_malos)
+	# Verificar que existen los PNG 3D reales generados por PreviewLab.
+	var faltan_png: Array[String] = []
+	for tipo_v: String in CatEdif.VIVIENDAS:
+		if not FileAccess.file_exists("res://ui/previews/" + tipo_v + "_0.png"):
+			faltan_png.append(tipo_v + "_0.png")
+	for clave_e: String in ["ctrl_semaforo", "ctrl_pare", "sig_resalto", "mob_farol", "mob_paradero"]:
+		if not FileAccess.file_exists("res://ui/previews/" + clave_e + ".png"):
+			faltan_png.append(clave_e + ".png")
+	ok(faltan_png.is_empty(), "miniaturas 3D PreviewLab presentes (faltan=%s)" % str(faltan_png))
 
 func escenario_b_intersecciones() -> void:
 	print("--- ESCENARIO B: Intersecciones reguladas y semáforos ---")
@@ -132,11 +152,11 @@ func escenario_b_intersecciones() -> void:
 		ok(vio_verde and vio_amarillo and vio_rojo, "semáforo cicla verde/amarillo/rojo")
 		ok(not conflicto_verde, "sin fases verdes conflictivas simultáneas")
 
-	# Verificar señales CONASET: PARE, vel_max, resalto, no_virar.
-	var s_pare := c.colocar_senal("pare", Vector2(2.0, 96.0), 0.0, va)
-	var s_vel := c.colocar_senal("vel_max", Vector2(2.0, 60.0), 0.0, va, 30)
+	# Verificar señales CONASET: PARE, vel_max, resalto, no_virar (ubicadas en acera x=4.0, fuera de calzada 3.4 m).
+	var s_pare := c.colocar_senal("pare", Vector2(4.0, 92.0), 0.0, va)
+	var s_vel := c.colocar_senal("vel_max", Vector2(4.0, 60.0), 0.0, va, 30)
 	var s_res := c.colocar_senal("resalto", Vector2(0.0, 72.0), 0.0, va)
-	var s_nov := c.colocar_senal("no_virar_izq", Vector2(2.0, 102.0), 0.0, va)
+	var s_nov := c.colocar_senal("no_virar_izq", Vector2(4.0, 108.0), 0.0, va)
 	ok(not s_pare.is_empty() and not s_vel.is_empty() and not s_res.is_empty() and not s_nov.is_empty(), "señales CONASET colocadas")
 	var lim_r := ctrl.limite_velocidad(c, Vector2(0.0, 72.0), va, 15.0)
 	var lim_v := ctrl.limite_velocidad(c, Vector2(0.0, 58.0), va, 15.0)
@@ -152,6 +172,29 @@ func escenario_b_intersecciones() -> void:
 	ctrl.evaluar_cruce(c, 99, nodo_cruce, "", va, 2.0, 0.0, 0.5, 0.5)
 	var ev_go := ctrl.evaluar_cruce(c, 99, nodo_cruce, "", va, 2.0, 0.0, 0.5, 1.0)
 	ok(not bool(ev_go.detener) or ctrl.detenciones_pare > 0, "PARE contabiliza detención real")
+	# Verificar postes de semáforo/PARE estrictamente fuera de todas las calzadas y cebras de ancho completo.
+	c.configurar_cruce(nodo_cruce, {tipo = "semaforo", ciclo = 37.0})
+	var sen_v = preload("res://world/urbanismo/senaletica.gd").new()
+	sen_v.reconstruir(c)
+	var postes := sen_v.posiciones_postes()
+	var postes_en_calzada := 0
+	for pp: Vector2 in postes:
+		if not c.punto_libre_de_calzadas(pp, 0.40):
+			postes_en_calzada += 1
+			push_warning("Poste en calzada: " + str(pp))
+	ok(not postes.is_empty() and postes_en_calzada == 0, "postes de semáforo/señales fuera de calzadas (total=%d en_calzada=%d)" % [postes.size(), postes_en_calzada])
+	sen_v.free()
+	var dem_v = preload("res://world/urbanismo/demarcaciones.gd").new()
+	dem_v.reconstruir(c)
+	var cebras := dem_v.cebras_info()
+	var cebras_angostas := 0
+	for cb: Dictionary in cebras:
+		var ancho_total_pintado: float = float(cb.ancho_franjas) + 0.38
+		if ancho_total_pintado < float(cb.calzada) * 0.72:
+			cebras_angostas += 1
+			push_warning("Cebra angosta: " + str(cb))
+	ok(not cebras.is_empty() and cebras_angostas == 0, "pasos de cebra de ancho completo (total=%d angostas=%d)" % [cebras.size(), cebras_angostas])
+	dem_v.free()
 
 func escenario_c_rural() -> void:
 	print("--- ESCENARIO C: Sector rural ---")

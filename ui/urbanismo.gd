@@ -6,8 +6,46 @@ const Barrio = preload("res://simulation/urbanismo/barrio.gd")
 const Obras = preload("res://world/urbanismo/obras.gd")
 const Arq = preload("res://world/urbanismo/arquitectura.gd")
 const Geo = preload("res://rendering/geometria.gd")
-const MODOS := ["Elegir","Vías","Parcelas","Casas","Comercio","Servicios","Demoler","Tala"]
+const MODOS := ["Elegir","Vías","Parcelas","Casas","Comercio","Servicios","Demoler","Tala","Tráfico","Urbano"]
 const TALA := 7
+const TRAFICO := 8
+const URBANO := 9
+var sub_casas := 0
+var sub_trafico := 0
+var sub_urbano := 0
+var fantasma_extra: Node3D = null
+var extra_clave := ""
+var extra_nodo := Vector2i.ZERO
+var extra_valido := false
+var extra_pos := Vector2.INF
+var extra_giro := 0.0
+var extra_via := -1
+const GRUPOS_CASAS := [
+	["Sur / Rural", ["R01","R02","R03","R05","R10"]],
+	["Urbano Chile", ["R04","R06","R07","R08","R09"]],
+	["Norteamérica", ["R11","R12"]]
+]
+const GRUPOS_TRAFICO := [
+	["Cruces", ["ctrl_semaforo","ctrl_pare","ctrl_ceda","ctrl_ninguno"]],
+	["Señales", ["sig_vel_max_30","sig_vel_max_50","sig_resalto","sig_no_virar_izq","sig_no_virar_der","sig_paso_peatonal","sig_zona_escolar"]]
+]
+const GRUPOS_URBANO := [
+	["Vial / Luz", ["mob_farol","mob_poste_electrico","mob_hidrante","mob_bolardo","mob_letrero_calle","mob_barrera_vial"]],
+	["Plaza / Vereda", ["mob_banca","mob_basurero","mob_paradero","mob_jardinera","mob_arbol_urbano","mob_reja"]]
+]
+const NOMBRES_CORTOS_CASAS := {
+	"R01":"Cabaña sur","R02":"Familiar","R03":"Sureña cont.","R04":"Mediterránea",
+	"R05":"Rural corredor","R06":"Social 1 piso","R07":"Pareada 2P","R08":"Contemporánea",
+	"R09":"Media-alta","R10":"Parcela amplia","R11":"Craftsman","R12":"Ranch"
+}
+const NOMBRES_EXTRA := {
+	"ctrl_semaforo":"Semáforo","ctrl_pare":"PARE","ctrl_ceda":"CEDA","ctrl_ninguno":"Sin control",
+	"sig_vel_max_30":"Máx 30","sig_vel_max_50":"Máx 50","sig_resalto":"Resalto",
+	"sig_no_virar_izq":"No virar ←","sig_no_virar_der":"No virar →","sig_paso_peatonal":"Paso peatonal","sig_zona_escolar":"Zona escolar",
+	"mob_farol":"Farol","mob_poste_electrico":"Poste eléc.","mob_hidrante":"Hidrante","mob_bolardo":"Bolardo",
+	"mob_letrero_calle":"Nombre calle","mob_barrera_vial":"Barrera vial","mob_banca":"Banca","mob_basurero":"Basurero",
+	"mob_paradero":"Paradero","mob_jardinera":"Jardinera","mob_arbol_urbano":"Árbol urbano","mob_reja":"Reja"
+}
 var radio_tala := 0.
 var elegidos := []
 var confirmar_tala: Button
@@ -30,6 +68,7 @@ var tinta := StandardMaterial3D.new()
 var estado := Label.new()
 var detalle := Label.new()
 var explicacion := Label.new()
+var subbarra := HBoxContainer.new()
 var panel := HFlowContainer.new()
 var barra := HBoxContainer.new()
 var modo := 0
@@ -253,6 +292,11 @@ func limpiar() -> void:
 	propuesta = {}
 	marcas.hide()
 	fantasma.hide()
+	if is_instance_valid(fantasma_extra):
+		fantasma_extra.free()
+		fantasma_extra = null
+	extra_pos = Vector2.INF
+	extra_valido = false
 	detalle.text = ""
 
 func _perfil() -> String:
@@ -260,6 +304,9 @@ func _perfil() -> String:
 
 func _vaciar_panel() -> void:
 	panel.custom_minimum_size.y = 0
+	for b in subbarra.get_children():
+		subbarra.remove_child(b)
+		b.queue_free()
 	for b in panel.get_children():
 		panel.remove_child(b)
 		b.queue_free()
@@ -399,14 +446,54 @@ func elegir(i: int) -> void:
 		acciones_solar()
 		boton(panel,"M · Cuadrícula",cuadricula)
 	elif i in [3,4,5]:
-		var tipos: Array = [ciudad.CatEdif.VIVIENDAS,["C01"],["P01","P02"]][i-3]
+		var tipos: Array = [GRUPOS_CASAS[sub_casas][1],["C01"],["P01","P02"]][i-3]
 		tipo = tipos[0]
 		detalle.text = "R para girar   ·   G para ajuste   ·   12 tipologías con garaje lateral" if i==3 else "R para girar   ·   G para ajuste   ·   Se requiere un acceso a la calle"
+		if i==3:
+			for gi in GRUPOS_CASAS.size():
+				var gb := boton(subbarra,str(GRUPOS_CASAS[gi][0]),func() -> void:
+					sub_casas = gi
+					elegir(3))
+				gb.custom_minimum_size.y = 32
+				gb.add_theme_font_size_override("font_size",14)
+				gb.toggle_mode = true
+				gb.set_pressed_no_signal(gi==sub_casas)
 		for codigo: String in tipos:
 			var info: Array = ciudad.MODELOS[codigo]
-			var b := ficha(info[0],codigo+"_"+str(ciudad.siguiente%3),modelo.bind(codigo))
+			var rotulo: String = str(NOMBRES_CORTOS_CASAS.get(codigo,info[0]))
+			var b := ficha(rotulo,codigo+"_"+str(ciudad.siguiente%3),modelo.bind(codigo))
 			b.descripcion = "%s · %s · %d m² · %d planta(s) · requiere acceso vial"%[ciudad.CLASES[codigo],info[5],ciudad.AREAS[codigo],info[2]]
 			b.descripcion += " · %d × %d m"%[info[1].x,info[1].y]
+	elif i==TRAFICO:
+		var g_items: Array = GRUPOS_TRAFICO[sub_trafico][1]
+		extra_clave = str(g_items[0])
+		for gi in GRUPOS_TRAFICO.size():
+			var gb := boton(subbarra,str(GRUPOS_TRAFICO[gi][0]),func() -> void:
+				sub_trafico = gi
+				elegir(TRAFICO))
+			gb.custom_minimum_size.y = 32
+			gb.add_theme_font_size_override("font_size",14)
+			gb.toggle_mode = true
+			gb.set_pressed_no_signal(gi==sub_trafico)
+		for ck: String in g_items:
+			var b := ficha(str(NOMBRES_EXTRA.get(ck,ck)),ck,_elegir_extra.bind(ck))
+			b.descripcion = "Clic sobre un cruce" if ck.begins_with("ctrl_") else "Clic junto a una vía (resalto sobre la calzada)"
+		_elegir_extra(extra_clave)
+	elif i==URBANO:
+		var m_items: Array = GRUPOS_URBANO[sub_urbano][1]
+		extra_clave = str(m_items[0])
+		for gi in GRUPOS_URBANO.size():
+			var gb := boton(subbarra,str(GRUPOS_URBANO[gi][0]),func() -> void:
+				sub_urbano = gi
+				elegir(URBANO))
+			gb.custom_minimum_size.y = 32
+			gb.add_theme_font_size_override("font_size",14)
+			gb.toggle_mode = true
+			gb.set_pressed_no_signal(gi==sub_urbano)
+		for mk: String in m_items:
+			var b := ficha(str(NOMBRES_EXTRA.get(mk,mk)),mk,_elegir_extra.bind(mk))
+			b.descripcion = "Colocar en vereda o plaza · R para girar"
+		_elegir_extra(extra_clave)
 	elif i==TALA:
 		for radio: int in [0,6,14,24]:
 			boton(panel,"Individual" if not radio else "Radio %d m"%radio,_radio_tala.bind(radio))
@@ -494,19 +581,35 @@ func cerrar_via() -> void:
 	juego.menu.cambios = true
 
 func indicar() -> void:
-	if modo not in [2,3,4,5]:
+	if modo not in [2,3,4,5,TRAFICO,URBANO]:
 		return
 	for b: Button in panel.get_children():
 		if b is Ficha:
-			b.marcar(b.clave.begins_with(tipo+"_"))
+			if modo in [TRAFICO,URBANO]:
+				b.marcar(b.clave==extra_clave)
+			else:
+				b.marcar(b.clave.begins_with(tipo+"_"))
 			continue
 		var activa := false
 		if modo==2:
 			if "×" not in b.text:
 				continue
 			activa = b.text.begins_with("%d ×"%ancho)
+		elif modo in [3,TRAFICO,URBANO]:
+			continue
 		b.toggle_mode = true
 		b.set_pressed_no_signal(activa)
+
+func _elegir_extra(clave: String) -> void:
+	limpiar()
+	extra_clave = clave
+	if clave.begins_with("ctrl_"):
+		detalle.text = "%s · haz clic sobre una intersección"%str(NOMBRES_EXTRA.get(clave,clave))
+	elif clave.begins_with("sig_"):
+		detalle.text = "%s · haz clic junto a una vía · R girar"%str(NOMBRES_EXTRA.get(clave,clave))
+	else:
+		detalle.text = "%s · haz clic en vereda/plaza · R girar"%str(NOMBRES_EXTRA.get(clave,clave))
+	indicar()
 
 func modelo(codigo: String) -> void:
 	limpiar()
@@ -540,7 +643,7 @@ func cuadricula() -> void:
 
 func distribuir(casas: bool) -> void:
 	if ciudad.vias.has(seleccion):
-		var tipos := ["R01","R02","R03","R04"]
+		var tipos: Array = ciudad.CatEdif.VIVIENDAS
 		var n := Barrio.ocupar(ciudad,seleccion,tipos) if casas else 0
 		if n==0:
 			n = Barrio.repartir(ciudad,seleccion,tipos if casas else ["Solar"])
@@ -605,15 +708,17 @@ func entrada(e: InputEvent) -> bool:
 		if e.keycode==KEY_V and juego.urbano:
 			guias.visible = not guias.visible
 			red()
-		elif e.keycode>=KEY_1 and e.keycode<=KEY_6:
+		elif e.keycode>=KEY_1 and e.keycode<=KEY_9:
 			elegir(e.keycode-KEY_1)
+		elif e.keycode==KEY_0:
+			elegir(URBANO)
 		elif e.is_action_pressed("invertir_via") and modo==1:
 			invertir()
 		elif e.keycode==KEY_G:
 			alternar()
 		elif e.keycode==KEY_M:
 			cuadricula()
-		elif e.keycode==KEY_R and modo in [2,3,4,5]:
+		elif e.keycode==KEY_R and modo in [2,3,4,5,TRAFICO,URBANO]:
 			giro += deg_to_rad(5 if e.shift_pressed else 45)
 			cursor = Vector2.INF
 		elif e.keycode==KEY_DELETE and not conversion:
@@ -690,7 +795,15 @@ func confirmar(p: Vector2) -> void:
 	if modo==0 or modo==6:
 		seleccion = ciudad.seleccionar(p)
 		if modo==6:
-			borrar()
+			if seleccion>0:
+				borrar()
+			else:
+				var msg := ciudad.quitar_extra_cerca(p)
+				if not msg.is_empty():
+					juego.menu.cambios = true
+					resultado = msg
+					mostrar_hasta = Time.get_ticks_msec()+2500
+					detalle.text = msg
 		else:
 			prolongacion = Vector2.INF
 			if seleccion>0 and ciudad.vias.has(seleccion):
@@ -699,6 +812,43 @@ func confirmar(p: Vector2) -> void:
 				var b: Vector2 = v.curva.sample_baked(v.largo)
 				prolongacion = a if p.distance_to(a)<p.distance_to(b) else b
 			elegir(0)
+		return
+	if modo in [TRAFICO,URBANO]:
+		prever(p)
+		if not extra_valido:
+			return
+		if extra_clave.begins_with("ctrl_"):
+			var tc := extra_clave.trim_prefix("ctrl_")
+			if tc=="ninguno":
+				ciudad.quitar_control_cruce(extra_nodo)
+				resultado = "Control retirado del cruce %s"%str(extra_nodo)
+			else:
+				ciudad.configurar_cruce(extra_nodo,{tipo=tc,ciclo=37.0})
+				resultado = "Cruce %s → %s"%[str(extra_nodo),tc.to_upper()]
+			juego.menu.cambios = true
+			mostrar_hasta = Time.get_ticks_msec()+2500
+			detalle.text = resultado
+		elif extra_clave.begins_with("sig_"):
+			var raw := extra_clave.trim_prefix("sig_")
+			var ts := raw
+			var val := 30
+			if raw.begins_with("vel_max_"):
+				ts = "vel_max"
+				val = int(raw.get_slice("_",2))
+			var res := ciudad.colocar_senal(ts,extra_pos,extra_giro,extra_via,val)
+			if not res.is_empty():
+				juego.menu.cambios = true
+				resultado = "Señal colocada: %s"%str(NOMBRES_EXTRA.get(extra_clave,ts))
+				mostrar_hasta = Time.get_ticks_msec()+2500
+				detalle.text = resultado
+		else:
+			var tm := extra_clave.trim_prefix("mob_")
+			var res_m := ciudad.colocar_mobiliario(tm,extra_pos,extra_giro,extra_via,true)
+			if not res_m.is_empty():
+				juego.menu.cambios = true
+				resultado = "Colocado: %s"%str(NOMBRES_EXTRA.get(extra_clave,tm))
+				mostrar_hasta = Time.get_ticks_msec()+2500
+				detalle.text = resultado
 		return
 	cursor = Vector2.INF
 	prever(p)
@@ -787,10 +937,14 @@ func _semaforo_via_sel() -> void:
 		return
 	var v: Dictionary = ciudad.vias[seleccion]
 	var cambiados := 0
+	var orden := ["semaforo","pare","ceda","ninguno"]
 	for k: Vector2i in v.cortes:
 		var actual := str(ciudad.controles_cruce.get(k,{}).get("tipo","ninguno"))
-		var nuevo := "semaforo" if actual!="semaforo" else "pare"
-		ciudad.configurar_cruce(k,{tipo=nuevo})
+		var nuevo: String = orden[(orden.find(actual)+1)%orden.size()]
+		if nuevo=="ninguno":
+			ciudad.quitar_control_cruce(k)
+		else:
+			ciudad.configurar_cruce(k,{tipo=nuevo})
 		cambiados += 1
 	resultado = "Cruces actualizados: %d"%cambiados
 	mostrar_hasta = Time.get_ticks_msec()+2500
@@ -876,9 +1030,12 @@ func prever(p: Vector2) -> void:
 	if modo==TALA:
 		_prever_tala(p,g)
 		return
+	if modo in [TRAFICO,URBANO]:
+		_prever_extra(p,g)
+		return
 	if modo==6:
 		var id := ciudad.seleccionar(p)
-		detalle.text = "Demoler #%d"%id if id>0 else ("Circuito rural protegido" if id==0 else "Selecciona una construcción")
+		detalle.text = "Demoler #%d"%id if id>0 else ("Circuito rural protegido" if id==0 else "Selecciona una construcción, señal o mobiliario")
 		marcas.hide()
 		if id>0:
 			var elegido: Dictionary = ciudad.objetos[id]
@@ -889,6 +1046,26 @@ func prever(p: Vector2) -> void:
 			tinta.albedo_color = Color("da7666")
 			marcas.mesh = g.malla()
 			marcas.show()
+		else:
+			var hit_p := Vector2.INF
+			var best_d := 2.8
+			for sid_v: Variant in ciudad.senales:
+				var d: float = p.distance_to(ciudad.senales[sid_v].p)
+				if d < best_d: best_d = d; hit_p = ciudad.senales[sid_v].p
+			for mid_v: Variant in ciudad.mobiliario:
+				var d: float = p.distance_to(ciudad.mobiliario[mid_v].p)
+				if d < best_d: best_d = d; hit_p = ciudad.mobiliario[mid_v].p
+			if not hit_p.is_finite():
+				var bd_k := 6.0
+				for k: Vector2i in ciudad.controles_cruce:
+					var d: float = p.distance_to(Vector2(k.x,k.y))
+					if d < bd_k: bd_k = d; hit_p = Vector2(k.x,k.y)
+			if hit_p.is_finite():
+				for i in 24:
+					linea(g,hit_p+Vector2.from_angle(TAU*i/24.)*1.2,hit_p+Vector2.from_angle(TAU*(i+1)/24.)*1.2,.09)
+				tinta.albedo_color = Color("da7666")
+				marcas.mesh = g.malla()
+				marcas.show()
 		return
 	if modo==1:
 		var r := ciudad.cerca(p)
@@ -936,13 +1113,104 @@ func prever(p: Vector2) -> void:
 			aviso = " · Nivelación"
 		detalle.text = "%s · R girar · Desnivel %.2f m%s"%[tipo,h,aviso]
 		if modo!=2:
-			fantasma.mesh = fabrica.modelo(tipo,5,propuesta.id%3)
+			fantasma.mesh = fabrica.modelo(tipo,5,int(propuesta.get("variante",propuesta.id%6)))
 			fantasma.position = Vector3(propuesta.p.x,propuesta.cota,propuesta.p.y)
 			fantasma.rotation.y = -propuesta.giro
 			fantasma.show()
 	tinta.albedo_color = Color("da7666") if error else (Color("e2b564") if aviso else Color("6bb695"))
 	if error:
 		detalle.text = error+"   /   "+detalle.text if modo!=1 else "%s · %.1f m   /   %s"%[tipo,propuesta.largo,error]
+	marcas.mesh = g.malla()
+	marcas.show()
+
+func _prever_extra(p: Vector2, g: Geo) -> void:
+	extra_valido = false
+	extra_via = -1
+	if is_instance_valid(fantasma_extra):
+		fantasma_extra.free()
+		fantasma_extra = null
+	if extra_clave.begins_with("ctrl_"):
+		var mejor_d := 14.0
+		var mejor_n := Vector2i.ZERO
+		var hallado := false
+		for k: Vector2i in ciudad.nodos:
+			var d := p.distance_to(Vector2(k.x,k.y))
+			if d < mejor_d:
+				mejor_d = d
+				mejor_n = k
+				hallado = true
+		if hallado:
+			extra_nodo = mejor_n
+			extra_pos = Vector2(mejor_n.x,mejor_n.y)
+			extra_valido = true
+			var brazos := Ciudad.brazos_cruce(ciudad.vias,ciudad.nodos,mejor_n)
+			for i in 32:
+				linea(g,extra_pos+Vector2.from_angle(TAU*i/32.)*4.2,extra_pos+Vector2.from_angle(TAU*(i+1)/32.)*4.2,.14)
+			detalle.text = "Cruce %s (%d brazos) → %s"%[str(mejor_n),brazos.size(),str(NOMBRES_EXTRA.get(extra_clave,extra_clave))]
+		else:
+			for i in 24:
+				linea(g,p+Vector2.from_angle(TAU*i/24.)*2.2,p+Vector2.from_angle(TAU*(i+1)/24.)*2.2,.10)
+			detalle.text = "Acerca el cursor a una intersección"
+		tinta.albedo_color = Color("6bb695") if extra_valido else Color("da7666")
+		marcas.mesh = g.malla()
+		marcas.show()
+		return
+	var ref := ciudad.cerca(p)
+	if extra_clave.begins_with("sig_"):
+		var raw := extra_clave.trim_prefix("sig_")
+		var es_resalto := raw=="resalto"
+		if ref.id>0 and ref.d<=16.0:
+			var v: Dictionary = ciudad.vias[ref.id]
+			var s_c: float = float(ref.s)
+			var dir: Vector2 = (v.curva.sample_baked(minf(v.largo,s_c+0.6))-v.curva.sample_baked(maxf(0.0,s_c-0.6))).normalized()
+			if dir.length_squared()<0.01:
+				dir = Vector2.RIGHT
+			var der := Ciudad.derecha_2d(dir)
+			extra_via = int(ref.id)
+			if es_resalto:
+				extra_pos = ref.p
+				extra_giro = Ciudad.giro_hacia(dir)+giro
+				extra_valido = true
+			else:
+				var lado := 1.0 if (p-ref.p).dot(der)>=0.0 else -1.0
+				extra_pos = ref.p + der * lado * (float(v.calzada)*0.5+0.58)
+				extra_giro = Ciudad.giro_hacia(-dir*lado)+giro
+				extra_valido = ciudad.punto_libre_de_calzadas(extra_pos,0.40)
+			detalle.text = "%s · vía #%d · %s"%[str(NOMBRES_EXTRA.get(extra_clave,raw)),extra_via,"Clic para colocar" if extra_valido else "Ocupa una calzada"]
+			fantasma_extra = senaletica.crear_preview(raw)
+			if fantasma_extra:
+				fantasma_extra.position = Vector3(extra_pos.x,ciudad.altura(extra_pos),extra_pos.y)
+				fantasma_extra.rotation.y = -extra_giro
+				grupo.add_child(fantasma_extra)
+		else:
+			extra_pos = p
+			detalle.text = "Acerca el cursor a una vía para colocar la señal"
+	else:
+		var tm := extra_clave.trim_prefix("mob_")
+		extra_pos = p
+		if ref.id>0 and ref.d<=14.0:
+			var v_m: Dictionary = ciudad.vias[ref.id]
+			var s_m: float = float(ref.s)
+			var dir_m: Vector2 = (v_m.curva.sample_baked(minf(v_m.largo,s_m+0.6))-v_m.curva.sample_baked(maxf(0.0,s_m-0.6))).normalized()
+			if dir_m.length_squared()<0.01:
+				dir_m = Vector2.RIGHT
+			var der_m := Ciudad.derecha_2d(dir_m)
+			var lado_m := 1.0 if (p-ref.p).dot(der_m)>=0.0 else -1.0
+			extra_giro = Ciudad.giro_hacia(-der_m*lado_m)+giro
+			extra_via = int(ref.id)
+		else:
+			extra_giro = giro
+		var err_m := ciudad.validar_mobiliario(extra_pos,tm)
+		extra_valido = err_m.is_empty()
+		detalle.text = str(NOMBRES_EXTRA.get(extra_clave,tm))+(" · Clic para colocar · R girar" if extra_valido else " · "+err_m)
+		fantasma_extra = mobiliario.crear_preview(tm)
+		if fantasma_extra:
+			fantasma_extra.position = Vector3(extra_pos.x,ciudad.altura(extra_pos),extra_pos.y)
+			fantasma_extra.rotation.y = -extra_giro
+			grupo.add_child(fantasma_extra)
+	for i in 24:
+		linea(g,extra_pos+Vector2.from_angle(TAU*i/24.)*1.0,extra_pos+Vector2.from_angle(TAU*(i+1)/24.)*1.0,.09)
+	tinta.albedo_color = Color("6bb695") if extra_valido else Color("da7666")
 	marcas.mesh = g.malla()
 	marcas.show()
 

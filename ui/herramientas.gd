@@ -8,7 +8,9 @@ const FORMAS := [
 	'<path fill="white" fill-rule="evenodd" d="M1 11L12 2L23 11V12H21V21H3V12H1ZM9 11H11.5V14H9ZM12.5 11H15V14H12.5ZM9 15H11.5V18H9ZM12.5 15H15V18H12.5Z"/>',
 	"storefront","bank",
 	'<path fill="white" d="M1 19L12 8L9 5L14 1L23 10L19 15L15 11L4 22Q3 23 1 21Z"/>',
-	"axe"
+	"axe",
+	'<path fill="white" fill-rule="evenodd" d="M7 2H17Q19 2 19 4V17Q19 19 17 19H13.5V22H10.5V19H7Q5 19 5 17V4Q5 2 7 2ZM12 4.5A2 2 0 1 0 12 8.5A2 2 0 1 0 12 4.5ZM12 9A2 2 0 1 0 12 13A2 2 0 1 0 12 9ZM12 13.5A2 2 0 1 0 12 17.5A2 2 0 1 0 12 13.5Z"/>',
+	'<path fill="white" fill-rule="evenodd" d="M10 2H18V5H15V6H12V20H16V22H6V20H10V4H10ZM14.5 6H17.5V7.6H14.5Z"/>'
 ]
 var auxiliar := HBoxContainer.new()
 var base := PanelContainer.new()
@@ -32,6 +34,10 @@ func instalar(e: Node) -> void:
 	for l: Label in [e.estado,e.detalle]:
 		l.add_theme_stylebox_override("normal",Estilo.panel(10,5))
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	columna.add_child(e.subbarra)
+	e.subbarra.alignment = BoxContainer.ALIGNMENT_CENTER
+	e.subbarra.add_theme_constant_override("separation",6)
+	e.subbarra.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	columna.add_child(e.panel)
 	e.panel.alignment = FlowContainer.ALIGNMENT_CENTER
 	e.panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -66,7 +72,7 @@ func instalar(e: Node) -> void:
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.accessibility_name = e.MODOS[i]
 		b.add_theme_constant_override("v_separation",1)
-		b.tooltip_text = ("%s · %d"%[e.MODOS[i],i+1]) if i<6 else ("Retirar obra o vía" if i==6 else "Talar árboles individuales o por área")
+		b.tooltip_text = ("%s · %d"%[e.MODOS[i],i+1]) if i<6 else ("Retirar obra, vía, señal o mobiliario" if i==6 else ("Talar árboles individuales o por área" if i==7 else ("%s · %s"%[e.MODOS[i],"9" if i==8 else "0"])))
 		b.add_to_group("ayuda_ui")
 		b.set_meta("pista",b.tooltip_text)
 		b.draw.connect(_indicador.bind(b,i))
@@ -111,7 +117,7 @@ func _rotar() -> void:
 
 func actualizar() -> void:
 	var e := editor
-	auxiliar.get_child(4).visible = e.modo in [2,3,4,5]
+	auxiliar.get_child(4).visible = e.modo in [2,3,4,5,8,9]
 	if auxiliar.position.y!=72:
 		auxiliar.set_anchors_preset(Control.PRESET_CENTER_TOP)
 		auxiliar.grow_horizontal = Control.GROW_DIRECTION_BOTH
@@ -119,6 +125,7 @@ func actualizar() -> void:
 	e.estado.visible = abrir_info or Time.get_ticks_msec()<e.aviso_vial_hasta
 	e.detalle.visible = abrir_info or e.conversion or e.modo in [2,6,7] or e.seleccion>0 and e.modo==0 or e.inicio.is_finite() or e.propuesta.get("error","")!="" or Time.get_ticks_msec()<e.mostrar_hasta
 	datos.visible = e.estado.visible or e.detalle.visible
+	e.subbarra.visible = e.subbarra.get_child_count()>0
 	e.panel.visible = e.panel.get_child_count()>0
 
 func adaptar() -> void:

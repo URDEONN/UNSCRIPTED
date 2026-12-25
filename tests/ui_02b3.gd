@@ -144,13 +144,13 @@ func construccion() -> void:
 	await pulsar(j.mando_tiempo.accesos.get_child(0))
 	exigir(e.visible,"abrir construcción con ratón")
 	await cuadros()
-	exigir(e.barra.get_child_count()==8,"iconos")
-	for i in 8:
+	exigir(e.barra.get_child_count()==e.MODOS.size(),"iconos")
+	for i in e.MODOS.size():
 		var b := e.barra.get_child(i) as Button
 		exigir(b.icon!=null and not b.tooltip_text.is_empty(),"icono "+str(i))
 		await pulsar(b)
 		exigir(e.modo==i and c.revision==rev and not e.inicio.is_finite(),"pulsar "+str(i))
-		await foto(["barra","vias","parcelas","casas","comercio","servicios","demoler","tala"][i],e)
+		await foto(["barra","vias","parcelas","casas","comercio","servicios","demoler","tala","trafico","urbano"][i],e)
 		if i==1:
 			for k in [1,2,0]:
 				await pulsar(e.panel.get_child(k))
@@ -181,7 +181,7 @@ func barra_estable() -> void:
 		await cuadros(6)
 		var ref := barra.get_global_rect()
 		var escala := barra.scale.x
-		for modo: int in 8:
+		for modo: int in e.MODOS.size():
 			e.elegir(modo)
 			await cuadros(4)
 			var r := barra.get_global_rect()
@@ -223,7 +223,7 @@ func miniaturas() -> void:
 		exigir(ref.is_finite(),"miniaturas modo1 m"+str(m))
 		await foto("miniaturas"+str(m),e)
 		# Alternar herramientas no debe alterar el tamaño configurado.
-		for modo: int in 8:
+		for modo: int in e.MODOS.size():
 			e.elegir(modo)
 			await cuadros(4)
 			for b in e.panel.get_children():
