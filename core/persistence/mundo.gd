@@ -36,7 +36,8 @@ func capturar(j: Node,id: String,nombre: String,creado: int) -> Dictionary:
 		uso_carriles=d.uso_carriles.duplicate(),
 		controles_cruce=_guardar_controles(c),
 		senales=_guardar_senales(c),
-		mobiliario=_guardar_mobiliario(c)}
+		mobiliario=_guardar_mobiliario(c),
+		pavimentos=_guardar_pavimentos(c)}
 	s.mundo.hora = j.hora_guardada
 	# En la travesía la flota por sentido la fija la densidad, no el ajuste
 	# "por carril" del laboratorio; se guarda el valor real de la flota.
@@ -413,6 +414,14 @@ func _guardar_mobiliario(c: Ciudad) -> Array:
 		r.append(c.mobiliario[k].duplicate())
 	return r
 
+func _guardar_pavimentos(c: Ciudad) -> Array:
+	var r := []
+	var ks: Array = c.pavimentos.keys()
+	ks.sort()
+	for k: Vector2i in ks:
+		r.append([k.x, k.y, str(c.pavimentos[k])])
+	return r
+
 func _cargar_extras(s: Dictionary, c: Ciudad) -> void:
 	var max_id := 0
 	if s.get("controles_cruce") is Array:
@@ -432,4 +441,9 @@ func _cargar_extras(s: Dictionary, c: Ciudad) -> void:
 				var id_m := int(item.get("id",0))
 				c.mobiliario[id_m] = item.duplicate()
 				max_id = maxi(max_id,id_m)
+	c.pavimentos.clear()
+	if s.get("pavimentos") is Array:
+		for item: Variant in s.pavimentos:
+			if item is Array and item.size() == 3:
+				c.pavimentos[Vector2i(int(item[0]), int(item[1]))] = str(item[2])
 	c.siguiente_extra = maxi(c.siguiente_extra, max_id + 1)

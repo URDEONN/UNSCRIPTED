@@ -244,11 +244,251 @@ const TIPOS := {
 		"ala_garaje": 0.0,
 		"techo": "azotea",
 	},
+	"C02": {
+		"nombre": "Panadería y Café",
+		"tam": Vector2(10, 8),
+		"pisos": 1,
+		"capacidad": 0,
+		"puestos": 6,
+		"area": 80,
+		"clase": "Comercial",
+		"categoria": "comercio",
+		"region": "Chile · Barrio",
+		"arquetipo": "panaderia_cafe",
+		"garaje": false,
+		"lado_garaje_var": false,
+		"ala_garaje": 0.0,
+		"techo": "toldo",
+	},
+	"C03": {
+		"nombre": "Supermercado Vecinal",
+		"tam": Vector2(18, 12),
+		"pisos": 1,
+		"capacidad": 0,
+		"puestos": 18,
+		"area": 216,
+		"clase": "Comercial",
+		"categoria": "comercio",
+		"region": "Mixta",
+		"arquetipo": "supermercado",
+		"garaje": true,
+		"lado_garaje_var": false,
+		"ala_garaje": 0.0,
+		"techo": "azotea_comercial",
+	},
+	"C04": {
+		"nombre": "Estación de Servicio",
+		"tam": Vector2(18, 14),
+		"pisos": 1,
+		"capacidad": 0,
+		"puestos": 10,
+		"area": 252,
+		"clase": "Comercial",
+		"categoria": "comercio",
+		"region": "Vial",
+		"arquetipo": "bencinera",
+		"garaje": true,
+		"lado_garaje_var": false,
+		"ala_garaje": 0.0,
+		"techo": "marquesina",
+	},
+	"C05": {
+		"nombre": "Farmacia y Galería",
+		"tam": Vector2(14, 9),
+		"pisos": 2,
+		"capacidad": 0,
+		"puestos": 12,
+		"area": 220,
+		"clase": "Comercial",
+		"categoria": "comercio",
+		"region": "Chile · Centro",
+		"arquetipo": "farmacia_galeria",
+		"garaje": false,
+		"lado_garaje_var": false,
+		"ala_garaje": 0.0,
+		"techo": "azotea",
+	},
+	"C06": {
+		"nombre": "Taller Mecánico",
+		"tam": Vector2(14, 10),
+		"pisos": 1,
+		"capacidad": 0,
+		"puestos": 8,
+		"area": 140,
+		"clase": "Comercial",
+		"categoria": "comercio",
+		"region": "Vial",
+		"arquetipo": "taller_mecanico",
+		"garaje": true,
+		"lado_garaje_var": false,
+		"ala_garaje": 0.0,
+		"techo": "galpon_zinc",
+	},
+	"C07": {
+		"nombre": "Ferretería y Barraca",
+		"tam": Vector2(16, 11),
+		"pisos": 1,
+		"capacidad": 0,
+		"puestos": 12,
+		"area": 176,
+		"clase": "Comercial",
+		"categoria": "comercio",
+		"region": "Chile · Sur",
+		"arquetipo": "ferreteria_barraca",
+		"garaje": true,
+		"lado_garaje_var": false,
+		"ala_garaje": 0.0,
+		"techo": "cobertizo_madera",
+	},
+	"C08": {
+		"nombre": "Mercado y Feria Techada",
+		"tam": Vector2(18, 12),
+		"pisos": 1,
+		"capacidad": 0,
+		"puestos": 16,
+		"area": 216,
+		"clase": "Comercial",
+		"categoria": "comercio",
+		"region": "Chile · Tradicional",
+		"arquetipo": "mercado_techado",
+		"garaje": false,
+		"lado_garaje_var": false,
+		"ala_garaje": 0.0,
+		"techo": "pabellon_feria",
+	},
+	"P03": {
+		"nombre": "Cuartel de Bomberos",
+		"tam": Vector2(16, 11),
+		"pisos": 2,
+		"capacidad": 0,
+		"puestos": 14,
+		"area": 260,
+		"clase": "Pública",
+		"categoria": "servicio",
+		"region": "Chile · Emergencia",
+		"arquetipo": "bomberos",
+		"garaje": true,
+		"lado_garaje_var": false,
+		"ala_garaje": 0.0,
+		"techo": "torre_cuartel",
+	},
+	"P04": {
+		"nombre": "CESFAM / Posta",
+		"tam": Vector2(18, 12),
+		"pisos": 2,
+		"capacidad": 0,
+		"puestos": 22,
+		"area": 340,
+		"clase": "Pública",
+		"categoria": "servicio",
+		"region": "Chile · Salud",
+		"arquetipo": "cesfam",
+		"garaje": true,
+		"lado_garaje_var": false,
+		"ala_garaje": 0.0,
+		"techo": "azotea_salud",
+	},
+	"P05": {
+		"nombre": "Escuela Básica",
+		"tam": Vector2(20, 14),
+		"pisos": 2,
+		"capacidad": 0,
+		"puestos": 26,
+		"area": 420,
+		"clase": "Pública",
+		"categoria": "servicio",
+		"region": "Chile · Educación",
+		"arquetipo": "escuela",
+		"garaje": false,
+		"lado_garaje_var": false,
+		"ala_garaje": 0.0,
+		"techo": "dos_aguas_teja",
+	},
+	"P06": {
+		"nombre": "Plaza de Armas",
+		"tam": Vector2(18, 18),
+		"pisos": 1,
+		"capacidad": 0,
+		"puestos": 4,
+		"area": 324,
+		"clase": "Pública",
+		"categoria": "servicio",
+		"region": "Chile · Cívico",
+		"arquetipo": "plaza_armas",
+		"garaje": false,
+		"lado_garaje_var": false,
+		"ala_garaje": 0.0,
+		"techo": "abierto",
+	},
+	"P07": {
+		"nombre": "Multicancha Deportiva",
+		"tam": Vector2(18, 12),
+		"pisos": 1,
+		"capacidad": 0,
+		"puestos": 6,
+		"area": 216,
+		"clase": "Pública",
+		"categoria": "servicio",
+		"region": "Chile · Deportes",
+		"arquetipo": "multicancha",
+		"garaje": false,
+		"lado_garaje_var": false,
+		"ala_garaje": 0.0,
+		"techo": "abierto",
+	},
+	"P08": {
+		"nombre": "Biblioteca Cultural",
+		"tam": Vector2(14, 10),
+		"pisos": 2,
+		"capacidad": 0,
+		"puestos": 10,
+		"area": 240,
+		"clase": "Pública",
+		"categoria": "servicio",
+		"region": "Chile · Cultura",
+		"arquetipo": "biblioteca",
+		"garaje": false,
+		"lado_garaje_var": false,
+		"ala_garaje": 0.0,
+		"techo": "un_agua_madera",
+	},
+	"P09": {
+		"nombre": "Iglesia Sureña",
+		"tam": Vector2(12, 18),
+		"pisos": 2,
+		"capacidad": 0,
+		"puestos": 4,
+		"area": 216,
+		"clase": "Pública",
+		"categoria": "servicio",
+		"region": "Chile · Sur",
+		"arquetipo": "iglesia_sur",
+		"garaje": false,
+		"lado_garaje_var": false,
+		"ala_garaje": 0.0,
+		"techo": "chapitel",
+	},
+	"P10": {
+		"nombre": "Estacionamiento Público",
+		"tam": Vector2(18, 14),
+		"pisos": 1,
+		"capacidad": 0,
+		"puestos": 6,
+		"area": 252,
+		"clase": "Pública",
+		"categoria": "servicio",
+		"region": "Mixta",
+		"arquetipo": "estacionamiento",
+		"garaje": true,
+		"lado_garaje_var": false,
+		"ala_garaje": 0.0,
+		"techo": "abierto",
+	},
 }
 
 const VIVIENDAS: Array[String] = ["R01", "R02", "R03", "R04", "R05", "R06", "R07", "R08", "R09", "R10", "R11", "R12"]
-const COMERCIOS: Array[String] = ["C01"]
-const SERVICIOS: Array[String] = ["P01", "P02"]
+const COMERCIOS: Array[String] = ["C01", "C02", "C03", "C04", "C05", "C06", "C07", "C08"]
+const SERVICIOS: Array[String] = ["P01", "P02", "P03", "P04", "P05", "P06", "P07", "P08", "P09", "P10"]
 
 static func obtener(tipo: String) -> Dictionary:
 	return TIPOS.get(tipo, {})
@@ -302,6 +542,35 @@ static func plazas_locales(tipo: String, variante: int) -> Array[Dictionary]:
 				"solo_policia": true,
 				"largo_max": 5.6,
 			})
+		return r
+	if tipo == "C03":
+		for lx: float in [-5.5, 0.0, 5.5]:
+			r.append({"lx": lx, "ly": tam.y * 0.5 + 2.4, "solo_policia": false, "largo_max": 5.8})
+		return r
+	if tipo == "C04":
+		for lx: float in [-4.0, 4.0]:
+			r.append({"lx": lx, "ly": tam.y * 0.5 + 2.2, "solo_policia": false, "largo_max": 6.0})
+		return r
+	if tipo == "C06":
+		for lx: float in [-3.4, 3.4]:
+			r.append({"lx": lx, "ly": tam.y * 0.5 + 2.4, "solo_policia": false, "largo_max": 6.0})
+		return r
+	if tipo == "C07":
+		for lx: float in [-4.2, 4.2]:
+			r.append({"lx": lx, "ly": tam.y * 0.5 + 2.4, "solo_policia": false, "largo_max": 6.5})
+		return r
+	if tipo == "P03":
+		for lx: float in [-3.6, 3.6]:
+			r.append({"lx": lx, "ly": tam.y * 0.5 + 2.5, "solo_policia": false, "largo_max": 8.0})
+		return r
+	if tipo == "P04":
+		for lx: float in [-4.5, 4.5]:
+			r.append({"lx": lx, "ly": tam.y * 0.5 + 2.5, "solo_policia": false, "largo_max": 6.5})
+		return r
+	if tipo == "P10":
+		for lx: float in [-6.0, -3.0, 0.0, 3.0, 6.0]:
+			r.append({"lx": lx, "ly": tam.y * 0.5 + 2.2, "solo_policia": false, "largo_max": 5.8})
+		r.append({"lx": 0.0, "ly": 2.0, "solo_policia": false, "largo_max": 5.8})
 		return r
 	if not es_vivienda(tipo):
 		return r

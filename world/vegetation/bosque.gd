@@ -21,10 +21,39 @@ func _init() -> void:
 var regiones := {}
 var region: Vector2i
 var exclusion := {}
+var exclusion_pav := {}
 # Las claves son las posiciones XZ originales, independientes de los
 # índices de MultiMesh que cambian cuando una obra recorta una región.
 var talados := {}
 var por_region := {}
+
+func actualizar_pavimentos(pavs: Dictionary) -> void:
+	var nueva := {}
+	for k: Vector2i in pavs:
+		var x0 := k.x * 2
+		var z0 := k.y * 2
+		for dz in 2:
+			for dx in 2:
+				var gx := x0 + dx
+				var gz := z0 + dz
+				if gx >= -256 and gx <= 255 and gz >= -256 and gz <= 255:
+					nueva[gx + 256 + (gz + 256) * 513] = true
+	if nueva == exclusion_pav:
+		return
+	var afectadas := {}
+	for idx: int in exclusion_pav:
+		if not nueva.has(idx):
+			var px := (idx % 513) - 256
+			var pz := floori(float(idx) / 513.0) - 256
+			afectadas[_celda(Vector2(px, pz))] = true
+	for idx: int in nueva:
+		if not exclusion_pav.has(idx):
+			var px := (idx % 513) - 256
+			var pz := floori(float(idx) / 513.0) - 256
+			afectadas[_celda(Vector2(px, pz))] = true
+	exclusion_pav = nueva
+	for rk: Vector2i in afectadas:
+		restaurar_region(rk)
 
 func _celda(p: Vector2) -> Vector2i:
 	return Vector2i((p/32.).floor())*32
@@ -44,7 +73,8 @@ func seleccionar(p: Vector2,radio: float) -> Array:
 		for z in range(-32,33,32):
 			for q: Vector2 in por_region.get(origen+Vector2i(x,z),[]):
 				var d := p.distance_to(q)
-				if d>distancia or talados.has(q) or exclusion.has(roundi(q.x)+256+(roundi(q.y)+256)*513):
+				var idx_q := roundi(q.x)+256+(roundi(q.y)+256)*513
+				if d>distancia or talados.has(q) or exclusion.has(idx_q) or exclusion_pav.has(idx_q):
 					continue
 				if radio==0.:
 					distancia = d
@@ -61,7 +91,8 @@ func restaurar_region(pos: Vector2i) -> void:
 		var n := 0
 		for item: Array in lista:
 			var p: Vector3 = item[0].origin
-			if exclusion.has(roundi(p.x)+256+(roundi(p.z)+256)*513) or (lote.get_meta("arbol") and talados.has(Vector2(p.x,p.z))):
+			var idx_p := roundi(p.x)+256+(roundi(p.z)+256)*513
+			if exclusion.has(idx_p) or exclusion_pav.has(idx_p) or (lote.get_meta("arbol") and talados.has(Vector2(p.x,p.z))):
 				continue
 			var t: Transform3D = item[0]
 			t.origin.y = superficie.altura(p.x,p.z)

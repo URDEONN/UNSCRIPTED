@@ -107,8 +107,66 @@ func _malla(tipo: String) -> ArrayMesh:
 		"barrera_vial":
 			_caja(g, 0, 0.48, 0, 2.8, 0.34, 0.22, HORMIGON)
 			_caja(g, 0, 0.68, 0, 2.8, 0.16, 0.18, AMARILLO)
+		"fuente_agua":
+			g.vara(Vector3(0, 0, 0), Vector3(0, 0.46, 0), 1.45, 1.55, HORMIGON, 8)
+			_disco(g, Vector3(0, 0.44, 0), 1.40, Color(.22, .56, .76, .6), 8)
+			g.vara(Vector3(0, 0.44, 0), Vector3(0, 1.25, 0), 0.26, 0.20, HORMIGON, 8)
+			g.vara(Vector3(0, 1.20, 0), Vector3(0, 1.42, 0), 0.62, 0.56, HORMIGON, 8)
+			_disco(g, Vector3(0, 1.40, 0), 0.54, Color(.30, .68, .86, .6), 8)
+			g.vara(Vector3(0, 1.40, 0), Vector3(0, 1.98, 0), 0.08, 0.03, Color(.76, .90, .96, .6), 6)
+		"juegos_plaza":
+			_caja(g, -0.8, 0.04, 0.0, 3.8, 0.08, 2.6, Color(.74, .66, .48, .9))
+			for sx: float in [-2.2, -0.2]:
+				g.vara(Vector3(sx, 0, -0.85), Vector3(sx, 2.25, 0), 0.06, 0.055, ROJO, 5)
+				g.vara(Vector3(sx, 0, 0.85), Vector3(sx, 2.25, 0), 0.06, 0.055, ROJO, 5)
+			g.vara(Vector3(-2.3, 2.25, 0), Vector3(-0.1, 2.25, 0), 0.065, 0.065, AMARILLO, 5)
+			for cx: float in [-1.6, -0.8]:
+				g.vara(Vector3(cx - 0.14, 2.25, 0), Vector3(cx - 0.14, 0.62, 0), 0.02, 0.02, ACERO, 4)
+				g.vara(Vector3(cx + 0.14, 2.25, 0), Vector3(cx + 0.14, 0.62, 0), 0.02, 0.02, ACERO, 4)
+				_caja(g, cx, 0.60, 0, 0.36, 0.06, 0.22, AZUL)
+			_caja(g, 0.9, 1.35, -0.2, 0.95, 0.10, 0.95, MADERA)
+			for dx: float in [0.48, 1.32]:
+				for dz: float in [-0.62, 0.22]:
+					g.vara(Vector3(dx, 0, dz), Vector3(dx, 1.4, dz), 0.055, 0.055, AZUL, 5)
+			g.cara(Vector3(0.65, 1.35, 0.28), Vector3(1.15, 1.35, 0.28), Vector3(1.15, 0.14, 1.65), Vector3(0.65, 0.14, 1.65), AMARILLO, Vector3(0, 0.72, 0.70).normalized())
+		"kiosco":
+			_caja(g, 0, 0.06, 0, 2.5, 0.12, 2.1, HORMIGON)
+			_caja(g, 0, 1.22, -0.05, 2.1, 2.2, 1.65, VERDE)
+			_caja(g, 0, 0.96, 0.80, 2.0, 0.12, 0.42, MADERA)
+			_caja(g, 0, 1.48, 0.79, 1.75, 0.88, 0.08, Color(.28, .38, .44, .6))
+			_caja(g, 0, 2.42, 0.08, 2.65, 0.18, 2.25, Color("c43e2d"))
+			_caja(g, 0, 2.02, 1.05, 2.45, 0.42, 0.35, Color("eae4d2"))
+		"reloj_plaza":
+			g.vara(Vector3(0, 0, 0), Vector3(0, 0.45, 0), 0.34, 0.26, ACERO, 8)
+			g.vara(Vector3(0, 0.45, 0), Vector3(0, 3.65, 0), 0.14, 0.10, ACERO, 8)
+			_caja(g, 0, 4.05, 0, 0.72, 0.72, 0.42, ACERO)
+			for sz: float in [-0.22, 0.22]:
+				_caja(g, 0, 4.05, sz, 0.56, 0.56, 0.04, Color("f4f1e6"))
+				_caja(g, 0, 4.14, sz * 1.08, 0.04, 0.18, 0.03, ACERO)
+				_caja(g, 0.08, 4.05, sz * 1.08, 0.16, 0.04, 0.03, ACERO)
+			g.vara(Vector3(0, 4.41, 0), Vector3(0, 4.78, 0), 0.24, 0.02, ACERO, 6)
+		"bandera":
+			_caja(g, 0, 0.12, 0, 0.65, 0.24, 0.65, HORMIGON)
+			g.vara(Vector3(0, 0.2, 0), Vector3(0, 6.2, 0), 0.06, 0.035, GRIS, 6)
+			g.vara(Vector3(0, 6.2, 0), Vector3(0, 6.36, 0), 0.09, 0.04, AMARILLO, 6)
+			_caja(g, 0.34, 5.75, 0, 0.64, 0.46, 0.04, AZUL)
+			_caja(g, 1.02, 5.75, 0, 0.74, 0.46, 0.04, Color("f4f3ee"))
+			_caja(g, 0.71, 5.29, 0, 1.38, 0.46, 0.04, ROJO)
+		"bicicletero":
+			_caja(g, 0, 0.05, 0, 2.8, 0.10, 1.2, HORMIGON)
+			for i in 4:
+				var bx := lerpf(-1.05, 1.05, float(i) / 3.0)
+				g.vara(Vector3(bx, 0.10, -0.32), Vector3(bx, 0.78, -0.32), 0.035, 0.035, ACERO, 5)
+				g.vara(Vector3(bx, 0.10, 0.32), Vector3(bx, 0.78, 0.32), 0.035, 0.035, ACERO, 5)
+				g.vara(Vector3(bx, 0.78, -0.32), Vector3(bx, 0.78, 0.32), 0.035, 0.035, ACERO, 5)
 	_mallas[tipo] = g.malla()
 	return _mallas[tipo]
+
+func _disco(g: Geo, centro: Vector3, radio: float, col: Color, lados: int) -> void:
+	for i in lados:
+		var a0 := TAU * float(i) / float(lados)
+		var a1 := TAU * float(i + 1) / float(lados)
+		g.cara(centro, centro + Vector3(cos(a0) * radio, 0.0, sin(a0) * radio), centro + Vector3(cos(a1) * radio, 0.0, sin(a1) * radio), centro + Vector3(cos(a1) * radio, 0.0, sin(a1) * radio), col, Vector3.UP)
 
 func _caja(g: Geo, x: float, y: float, z: float, w: float, h: float, d: float, col: Color) -> void:
 	var p := Vector3(x, y, z)

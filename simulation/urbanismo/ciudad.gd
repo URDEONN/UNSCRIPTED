@@ -20,16 +20,42 @@ const MODELOS := {
 	"R11":["Casa suburbana Craftsman",Vector2(13,10),2,5,0,"Norteamérica"],
 	"R12":["Casa suburbana Ranch",Vector2(16,9),1,5,0,"Norteamérica"],
 	"C01":["Almacén Junco",Vector2(10,8),1,0,4,"Mixta"],
+	"C02":["Panadería y Café",Vector2(10,8),1,0,6,"Chile · Barrio"],
+	"C03":["Supermercado Vecinal",Vector2(18,12),1,0,18,"Mixta"],
+	"C04":["Estación de Servicio",Vector2(18,14),1,0,10,"Vial"],
+	"C05":["Farmacia y Galería",Vector2(14,9),2,0,12,"Chile · Centro"],
+	"C06":["Taller Mecánico",Vector2(14,10),1,0,8,"Vial"],
+	"C07":["Ferretería y Barraca",Vector2(16,11),1,0,12,"Chile · Sur"],
+	"C08":["Mercado y Feria Techada",Vector2(18,12),1,0,16,"Chile · Tradicional"],
 	"P01":["Municipalidad",Vector2(16,11),2,0,16,"Mixta"],
-	"P02":["Comisaría",Vector2(15,10),1,0,10,"Mixta"]
+	"P02":["Comisaría",Vector2(15,10),1,0,10,"Mixta"],
+	"P03":["Cuartel de Bomberos",Vector2(16,11),2,0,14,"Chile · Emergencia"],
+	"P04":["CESFAM / Posta",Vector2(18,12),2,0,22,"Chile · Salud"],
+	"P05":["Escuela Básica",Vector2(20,14),2,0,26,"Chile · Educación"],
+	"P06":["Plaza de Armas",Vector2(18,18),1,0,4,"Chile · Cívico"],
+	"P07":["Multicancha Deportiva",Vector2(18,12),1,0,6,"Chile · Deportes"],
+	"P08":["Biblioteca Cultural",Vector2(14,10),2,0,10,"Chile · Cultura"],
+	"P09":["Iglesia Sureña",Vector2(12,18),2,0,4,"Chile · Sur"],
+	"P10":["Estacionamiento Público",Vector2(18,14),1,0,6,"Mixta"]
 }
-const AREAS := {"R01":56,"R02":99,"R03":140,"R04":330,"R05":117,"R06":49,"R07":144,"R08":195,"R09":265,"R10":180,"R11":225,"R12":156,"C01":80,"P01":326,"P02":150}
-const CLASES := {"R01":"Económica","R02":"Media","R03":"Media-alta","R04":"Alta","R05":"Media","R06":"Económica","R07":"Económica","R08":"Media","R09":"Media-alta","R10":"Alta","R11":"Media-alta","R12":"Media","C01":"Comercial","P01":"Pública","P02":"Pública"}
+const AREAS := {
+	"R01":56,"R02":99,"R03":140,"R04":330,"R05":117,"R06":49,"R07":144,"R08":195,"R09":265,"R10":180,"R11":225,"R12":156,
+	"C01":80,"C02":80,"C03":216,"C04":252,"C05":220,"C06":140,"C07":176,"C08":216,
+	"P01":326,"P02":150,"P03":260,"P04":340,"P05":420,"P06":324,"P07":216,"P08":240,"P09":216,"P10":252
+}
+const CLASES := {
+	"R01":"Económica","R02":"Media","R03":"Media-alta","R04":"Alta","R05":"Media","R06":"Económica","R07":"Económica","R08":"Media","R09":"Media-alta","R10":"Alta","R11":"Media-alta","R12":"Media",
+	"C01":"Comercial","C02":"Comercial","C03":"Comercial","C04":"Comercial","C05":"Comercial","C06":"Comercial","C07":"Comercial","C08":"Comercial",
+	"P01":"Pública","P02":"Pública","P03":"Pública","P04":"Pública","P05":"Pública","P06":"Pública","P07":"Pública","P08":"Pública","P09":"Pública","P10":"Pública"
+}
 signal acceso_modificado(o: Dictionary)
 signal detalle_modificado
 var controles_cruce := {}
 var senales := {}
 var mobiliario := {}
+var pavimentos := {}
+const TIPOS_PAVIMENTO := ["asfalto","hormigon","adoquin","maicillo","tierra","cesped"]
+const PASO_PAVIMENTO := 2.0
 var siguiente_extra := 1
 var revision := 0
 var mapa: Mapa
@@ -446,8 +472,42 @@ func quitar_senal(id_s: int) -> bool:
 
 const TIPOS_MOBILIARIO := [
 	"farol","poste_electrico","basurero","banca","paradero","bolardo",
-	"jardinera","arbol_urbano","reja","hidrante","letrero_calle","barrera_vial"
+	"jardinera","arbol_urbano","reja","hidrante","letrero_calle","barrera_vial",
+	"fuente_agua","juegos_plaza","kiosco","reloj_plaza","bandera","bicicletero"
 ]
+
+func pintar_pavimento(centro: Vector2, radio: float, tipo_p: String) -> int:
+	if not centro.is_finite():
+		return 0
+	var quitar := tipo_p == "quitar"
+	if not quitar and tipo_p not in TIPOS_PAVIMENTO:
+		return 0
+	var r := clampf(radio, 1.0, 20.0)
+	var x0 := floori((centro.x - r) / PASO_PAVIMENTO)
+	var x1 := floori((centro.x + r - 0.01) / PASO_PAVIMENTO)
+	var z0 := floori((centro.y - r) / PASO_PAVIMENTO)
+	var z1 := floori((centro.y + r - 0.01) / PASO_PAVIMENTO)
+	var cambiados := 0
+	for cz in range(z0, z1 + 1):
+		for cx in range(x0, x1 + 1):
+			var wx := (float(cx) + 0.5) * PASO_PAVIMENTO
+			var wz := (float(cz) + 0.5) * PASO_PAVIMENTO
+			if maxf(absf(wx), absf(wz)) > 248.0:
+				continue
+			var k := Vector2i(cx, cz)
+			if quitar:
+				if pavimentos.erase(k):
+					cambiados += 1
+			else:
+				if not punto_libre_de_calzadas(Vector2(wx, wz), -0.15):
+					continue
+				if pavimentos.get(k, "") != tipo_p:
+					pavimentos[k] = tipo_p
+					cambiados += 1
+	if cambiados > 0:
+		revision += 1
+		detalle_modificado.emit()
+	return cambiados
 
 static func derecha_2d(dir: Vector2) -> Vector2:
 	return Vector2(-dir.y, dir.x)
