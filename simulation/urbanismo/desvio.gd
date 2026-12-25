@@ -3,7 +3,9 @@ extends RefCounted
 const Ciudad = preload("res://simulation/urbanismo/ciudad.gd")
 const Viaje = preload("res://simulation/urbanismo/viaje.gd")
 const Cat = preload("res://simulation/vehicles/catalogo_vehiculos.gd")
+const Recuperacion = preload("res://simulation/urbanismo/recuperacion_trafico.gd")
 var ciudad: Ciudad
+var recuperacion := Recuperacion.new()
 var urbanos := {}
 var planes := {}
 var cierres := {}
@@ -191,8 +193,7 @@ func _migrar(v: Viaje) -> Viaje:
 
 func _recalcular(v: Viaje) -> void:
 	var unidad = flota[v.coche]
-	if ocupantes.get(v.zona)==v.coche:
-		ocupantes.erase(v.zona)
+	_liberar_zonas_vehiculo(v,true)
 	var red := ciudad.red
 	var mejor := INF
 	var elegido := _migrar(v)
@@ -309,7 +310,7 @@ func _interfiere(g: Dictionary,signo: int) -> bool:
 
 func _obstaculo(s: float,g: Dictionary,propio: int) -> int:
 	for u in flota:
-		if u.id==propio or urbanos.has(u.id):
+		if u.id==propio or u.en_reserva or urbanos.has(u.id):
 			continue
 		var d := _distancia(u.s,s)
 		# Radio medido hasta los parachoques. Dejar pasar al que ya no puede frenar.
@@ -332,7 +333,7 @@ func _ingresar(n: Vector2i,s: float) -> bool:
 	if _vecina(n):
 		return false
 	for v in flota:
-		if urbanos.has(v.id):
+		if v.en_reserva or urbanos.has(v.id):
 			continue
 		var d := _delante((s-v.s)*v.sentido)
 		if d>6.:
@@ -441,20 +442,44 @@ func _agrupar() -> void:
 		if not v.detenido and v.vigente(ciudad.red):
 			_restaurar_zona(v)
 
+func _liberar_zonas_vehiculo(v: Viaje,forzar := false) -> void:
+	var activas: Array[Dictionary] = []
+	for e: Dictionary in v.zonas_ocupadas:
+		var z: Vector2i = e.zona
+		var fin: float = float(e.fin)
+		if forzar or v.distancia>=fin:
+			if int(ocupantes.get(z,-1))==v.coche:
+				ocupantes.erase(z)
+		else:
+			activas.append(e)
+	v.zonas_ocupadas = activas
+	if forzar:
+		for z: Vector2i in ocupantes.keys():
+			if int(ocupantes[z])==v.coche:
+				ocupantes.erase(z)
+	if v.zonas_ocupadas.is_empty():
+		v.fin_zona = -1.
+	else:
+		var ult: Dictionary = v.zonas_ocupadas.back()
+		v.zona = ult.zona
+		v.fin_zona = float(ult.fin)
+
 func _restaurar_zona(v: Viaje) -> void:
+	v.zonas_ocupadas.clear()
 	v.fin_zona = -1.
 	for k in v.tramos.size():
 		var t: Dictionary = v.tramos[k]
 		if t.desde>v.distancia:
 			break
-		if not t.g.is_empty() and zonas.has(t.g.nodo) and t.hasta+v.largo*.5>=v.distancia:
-			_tomar_zona(v,k,zonas[t.g.nodo])
-			return
-		if t.g.is_empty() and k>0 and k+1<v.tramos.size() and t.hasta>=v.distancia:
+		if not t.g.is_empty() and zonas.has(t.g.nodo):
+			var z: Vector2i = zonas[t.g.nodo]
+			var fin_k: float = v.tramos[_fin_zona(v,k,z)].hasta+v.largo*.5+.5
+			if fin_k>=v.distancia:
+				_tomar_zona(v,k,z)
+		elif t.g.is_empty() and k>0 and k+1<v.tramos.size() and t.hasta>=v.distancia:
 			var inicio: Vector2i = v.tramos[k-1].g.nodo
 			if zonas.has(inicio) and zonas[inicio]==zonas.get(v.tramos[k+1].g.nodo):
 				_tomar_zona(v,k+1,zonas[inicio])
-				return
 
 func _fin_zona(v: Viaje,k: int,zona: Vector2i) -> int:
 	while k+2<v.tramos.size() and zonas.get(v.tramos[k+2].g.nodo)==zona:
@@ -462,7 +487,17 @@ func _fin_zona(v: Viaje,k: int,zona: Vector2i) -> int:
 	return k
 
 func _tomar_zona(v: Viaje,k: int,zona: Vector2i) -> void:
-	v.fin_zona = v.tramos[_fin_zona(v,k,zona)].hasta+v.largo*.5+.5
+	var fin: float = v.tramos[_fin_zona(v,k,zona)].hasta+v.largo*.5+.5
+	var encontrada := false
+	for e: Dictionary in v.zonas_ocupadas:
+		if e.zona==zona:
+			e.fin = maxf(float(e.fin),fin)
+			fin = float(e.fin)
+			encontrada = true
+			break
+	if not encontrada:
+		v.zonas_ocupadas.append({"zona":zona,"fin":fin})
+	v.fin_zona = fin
 	v.zona = zona
 	ocupantes[zona] = v.coche
 
@@ -501,7 +536,7 @@ func _paso_libre(v: Viaje,k: int) -> bool:
 				return false
 		var j := otro.siguiente_giro()
 		var t: Dictionary = otro.tramos[j]
-		if otro.tramos[otro.indice].id==giro.hasta and otro.punto.distance_to(salida)<otro.largo+2:
+		if otro.tramos[otro.indice].id==giro.hasta and otro.punto.distance_to(salida)<(v.largo+otro.largo)*.5+2.:
 			flota[v.coche].bloqueador = otro.coche
 			return false
 		if not _conflicto(giro,t.g):
@@ -529,6 +564,34 @@ func _limite(v: Viaje,dt: float) -> float:
 	var t: Dictionary = v.tramos[i]
 	var d: float = t.desde-v.distancia
 	var parada := v.largo*.5+(2.1 if i==v.tramos.size()-1 else .45)
+	# Evaluar primero el líder en el mismo carril para evitar reclamar permisos
+	# de zona/cruce antes de que el líder despeje (inversión líder-seguidor).
+	var lider_id := -1
+	var delante_lider := INF
+	var margen_lider := INF
+	var libre_lider: float = ciudad.mapa.longitud
+	var meta_lider: float = float(u.objetivo_libre)
+	for otro: Viaje in urbanos.values():
+		if v==otro or otro.punto.distance_squared_to(v.punto)>625:
+			continue
+		var delta := otro.punto-v.punto
+		var delante := delta.dot(v.direccion)
+		if delante<=0 or absf(delta.cross(v.direccion))>2.35:
+			continue
+		if otro.direccion.dot(v.direccion)>.45:
+			var libre := delante-(v.largo+otro.largo)*.5
+			var lider = flota[otro.coche]
+			var meta: float = u.distancia_objetivo(lider.velocidad)
+			var reserva := minf(meta,maxf(1.6,libre-lider.velocidad*.4))
+			var hueco := maxf(0.,libre-reserva)
+			if libre<libre_lider:
+				libre_lider = maxf(0.,libre)
+				meta_lider = meta
+			if hueco<margen_lider:
+				margen_lider = hueco
+				lider_id = otro.coche
+				delante_lider = delante
+	var lider_entre_cruce: bool = lider_id>=0 and delante_lider<d+v.largo*.5
 	# En un nudo compuesto la esquina delantera de una furgoneta
 	# que sale girando puede invadir la boca opuesta. Dejar un margen
 	# lateral adicional en la aproximación, antes de entrar en la zona.
@@ -537,7 +600,7 @@ func _limite(v: Viaje,dt: float) -> float:
 		if acceso.hasta-acceso.desde>=v.largo+2.*RESGUARDO+3.:
 			parada += RESGUARDO*2.+maxf(0.,v.largo-4.)*.2
 	if d>0 and d<22 and not v.retenido:
-		if d<=parada+3.5 and _paso_libre(v,i):
+		if not lider_entre_cruce and d<=parada+3.5 and _paso_libre(v,i):
 			if i==v.tramos.size()-1:
 				var n: Vector2i = t.g.nodo
 				var vecino := _vecina(n)
@@ -554,26 +617,13 @@ func _limite(v: Viaje,dt: float) -> float:
 		if not v.retenido:
 			margen = maxf(0.,d-parada)
 			u.motivo = "incorporación" if i==v.tramos.size()-1 else "cruce"
-	for otro: Viaje in urbanos.values():
-		if v==otro or otro.punto.distance_squared_to(v.punto)>625:
-			continue
-		var delta := otro.punto-v.punto
-		var delante := delta.dot(v.direccion)
-		if delante<=0 or absf(delta.cross(v.direccion))>2.35:
-			continue
-		if otro.direccion.dot(v.direccion)>.45:
-			var libre := delante-(v.largo+otro.largo)*.5
-			var lider = flota[otro.coche]
-			var meta: float = u.distancia_objetivo(lider.velocidad)
-			var reserva := minf(meta,maxf(1.6,libre-lider.velocidad*.4))
-			var hueco := maxf(0.,libre-reserva)
-			if libre<u.separacion:
-				u.separacion = maxf(0.,libre)
-				u.objetivo_libre = meta
-			if hueco<margen:
-				margen = hueco
-				u.motivo = "líder"
-				u.bloqueador = otro.coche
+	if lider_id>=0:
+		u.separacion = libre_lider
+		u.objetivo_libre = meta_lider
+		if margen_lider<margen:
+			margen = margen_lider
+			u.motivo = "líder"
+			u.bloqueador = lider_id
 	if margen<.5:
 		v.espera += dt
 	else:
@@ -588,6 +638,7 @@ func paso(unidades: Array,dt: float) -> bool:
 	var inicio := Time.get_ticks_usec()
 	if pasos%30==0:
 		_diagnosticar()
+		recuperacion.paso(self)
 		diagnostico_us += Time.get_ticks_usec()-inicio
 		inicio = Time.get_ticks_usec()
 	_arbitrar()
@@ -631,14 +682,12 @@ func paso(unidades: Array,dt: float) -> bool:
 		longitud_recorrida += avance
 		var anterior := v.indice
 		v.actualizar()
-		if v.fin_zona>=0. and v.distancia>=v.fin_zona:
-			if ocupantes.get(v.zona)==v.coche:
-				ocupantes.erase(v.zona)
-			v.fin_zona = -1.
+		_liberar_zonas_vehiculo(v,false)
 		if anterior!=v.indice and v.tramos[v.indice].g.is_empty():
 			v.retenido = false
 		u.orientacion = -v.pose(ciudad.mapa).basis.z
 		if v.distancia>=v.ruta.get_baked_length()-.0001:
+			_liberar_zonas_vehiculo(v,true)
 			u.s = v.regreso
 			u.avance = 0.
 			desde_permiso.erase(v.coche)
@@ -763,7 +812,7 @@ func exportar(directorio := "user://") -> String:
 func _diagnosticar() -> void:
 	sin_causa.clear()
 	for u in flota:
-		if u.espera<15. or u.bloqueador>=0 or u.estado=="sin ruta":
+		if u.en_reserva or u.espera<15. or u.bloqueador>=0 or u.estado=="sin ruta":
 			continue
 		sin_causa[u.id] = true
 		var previo: Dictionary = ultimos.get(u.id,{})
@@ -791,11 +840,11 @@ func _diagnosticar() -> void:
 	var anteriores := ciclos
 	ciclos = {}
 	for u in flota:
-		if u.espera<3 or vistos.has(u.id) or u.bloqueador<0:
+		if u.en_reserva or u.espera<3 or vistos.has(u.id) or u.bloqueador<0:
 			continue
 		var cadena := {}
 		var id: int = u.id
-		while id>=0 and not vistos.has(id) and flota[id].espera>=3:
+		while id>=0 and not vistos.has(id) and not flota[id].en_reserva and flota[id].espera>=3:
 			vistos[id] = true
 			cadena[id] = flota[id].bloqueador
 			id = cadena[id]
@@ -824,3 +873,161 @@ func _diagnosticar() -> void:
 			id = cadena[id]
 			if id==inicio:
 				break
+
+
+# ── Helpers localizados y API pública de recuperación progresiva (Fase 4C.3) ──
+
+## Libera `ocupantes[z]` únicamente si el dueño no existe, está en reserva, detenido
+## o ya superó físicamente la zona (sin liberar jamás un cruce ocupado).
+func liberar_ocupante_seguro(z: Vector2i) -> bool:
+	if not ocupantes.has(z):
+		return false
+	var dueno: int = int(ocupantes[z])
+	if dueno<0 or dueno>=flota.size() or not urbanos.has(dueno):
+		ocupantes.erase(z)
+		return true
+	if bool(flota[dueno].en_reserva):
+		ocupantes.erase(z)
+		return true
+	var v: Viaje = urbanos[dueno]
+	if v.detenido:
+		_liberar_zonas_vehiculo(v,true)
+		return true
+	for e: Dictionary in v.zonas_ocupadas:
+		if e.zona==z:
+			if v.distancia>=float(e.fin):
+				_liberar_zonas_vehiculo(v,false)
+				return not ocupantes.has(z)
+			return false
+	ocupantes.erase(z)
+	return true
+
+## Revoca un permiso retenido/reservado solo si el vehículo aún NO ha entrado físicamente al cruce.
+func revocar_permiso_prematuro(v: Viaje) -> bool:
+	if v==null or v.detenido or (not v.retenido and not v.reservado):
+		return false
+	var tramo: Dictionary = v.tramos[v.indice]
+	if not tramo.g.is_empty():
+		return false
+	var j: int = v.siguiente_giro()
+	if j>=v.tramos.size():
+		return false
+	if float(v.tramos[j].desde)-v.distancia<=0.35:
+		return false
+	if v.reservado and j==v.tramos.size()-1:
+		var nodo: Vector2i = v.tramos[j].g.nodo
+		if reservas.get(nodo)==v:
+			reservas.erase(nodo)
+		v.reservado = false
+	v.retenido = false
+	_liberar_zonas_vehiculo(v,true)
+	return true
+
+## Recalcula una ruta válida desde el carril actual sin teletransportes ni saltos de dirección.
+func recalcular_ruta_segura(v: Viaje,conservar_destino := true,evitar_siguiente := false) -> bool:
+	if v==null or v.detenido or not urbanos.has(v.coche):
+		return false
+	var tramo_actual: Dictionary = v.tramos[v.indice]
+	if not tramo_actual.g.is_empty():
+		return false
+	var red := ciudad.red
+	var cid: String = str(tramo_actual.id)
+	if not red.carriles.has(cid) or not red.carriles[cid].via:
+		return false
+	var unidad = flota[v.coche]
+	var siguiente_actual: String = v.ids[v.indice+1] if v.indice+1<v.ids.size() else ""
+	var candidatos: Array = red.desde_carril(cid,unidad.tipo,unidad.sentido)
+	var elegido: Viaje = null
+	var mejor_score := INF
+	for ids: Array in candidatos:
+		if ids==v.ids:
+			continue
+		var cand := nuevo(v.coche,ids)
+		var s: float = cand.ruta.get_closest_offset(v.punto)
+		cand.distancia = s
+		cand.actualizar()
+		var dp: float = v.punto.distance_to(cand.punto)
+		if dp>0.15 or cand.direccion.dot(v.direccion)<0.85:
+			continue
+		var mismo_dest: bool = cand.destino==v.destino
+		if conservar_destino and not mismo_dest:
+			continue
+		var evita: bool = evitar_siguiente and (ids.size()<=1 or ids[1]!=siguiente_actual)
+		if evitar_siguiente and not evita and conservar_destino:
+			continue
+		var score: float = cand.ruta.get_baked_length()+dp*10.+(0. if mismo_dest else 15.)+(0. if evita else 5.)
+		if score<mejor_score:
+			mejor_score = score
+			elegido = cand
+	if not elegido:
+		return false
+	_liberar_zonas_vehiculo(v,true)
+	elegido.espera = v.espera
+	elegido.espera_inicial = v.espera_inicial
+	elegido.retenido = not elegido.tramos[elegido.indice].g.is_empty()
+	elegido.reservado = elegido.indice==elegido.tramos.size()-1
+	urbanos[v.coche] = elegido
+	_restaurar_zona(elegido)
+	recalculos += 1
+	unidad.replanes += 1
+	return true
+
+## Invalida únicamente cachés y zonas del nodo indicado y su vecindad inmediata,
+## reconstruyendo ocupantes solo desde vehículos físicamente dentro (sin reconstrucción global).
+func reconstruir_dependencias_locales(nodo: Vector2i) -> int:
+	var tocados := 0
+	var red := ciudad.red
+	var nodos_loc := {nodo: true}
+	var zona_loc: Vector2i = zonas.get(nodo,nodo)
+	if zonas.has(nodo):
+		for n_z: Vector2i in zonas:
+			if zonas[n_z]==zona_loc:
+				nodos_loc[n_z] = true
+	var carriles_loc := {}
+	for nl: Vector2i in nodos_loc:
+		if red.cruces.has(nl):
+			var cr: Dictionary = red.cruces[nl]
+			for cid: String in cr.entradas+cr.salidas:
+				carriles_loc[cid] = true
+	for k: String in conflictos.keys():
+		for cid: String in carriles_loc:
+			if cid in k:
+				conflictos.erase(k)
+				tocados += 1
+				break
+	for k: String in sentidos.keys():
+		for cid: String in carriles_loc:
+			if cid in k:
+				sentidos.erase(k)
+				tocados += 1
+				break
+	for k: String in planes.keys():
+		for cid: String in carriles_loc:
+			if k.begins_with(cid):
+				planes.erase(k)
+				tocados += 1
+				break
+	# Sanear únicamente ocupantes de la zona local
+	for z: Vector2i in ocupantes.keys():
+		if z==zona_loc or nodos_loc.has(z):
+			if liberar_ocupante_seguro(z):
+				tocados += 1
+	# Liberar suspensiones expiradas o sobre vehículos en la vecindad no comprometidos
+	for id_s: int in suspendidos.keys():
+		if int(suspendidos[id_s])<=pasos or not urbanos.has(id_s):
+			suspendidos.erase(id_s)
+			tocados += 1
+	_arbitrar()
+	return tocados
+
+func configurar_recuperacion(overrides: Dictionary) -> Dictionary:
+	return recuperacion.configurar(overrides)
+
+func metricas_recuperacion() -> Dictionary:
+	return recuperacion.metricas()
+
+func guardar_recuperacion() -> Dictionary:
+	return recuperacion.guardar()
+
+func cargar_recuperacion(data: Dictionary) -> bool:
+	return recuperacion.cargar(data)

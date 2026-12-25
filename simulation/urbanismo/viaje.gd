@@ -22,6 +22,7 @@ var batalla: float
 var retenido := false
 var fin_zona := -1.
 var zona: Vector2i
+var zonas_ocupadas: Array[Dictionary] = []
 
 func _init(id: int,secuencia: Array,red: RefCounted,mapa: RefCounted,longitud: float,ejes: float) -> void:
 	coche = id
@@ -70,6 +71,8 @@ func inmovilizar(pos: Vector2,dir: Vector2,carril: Dictionary) -> void:
 	detenido = true
 	reservado = false
 	retenido = false
+	fin_zona = -1.
+	zonas_ocupadas.clear()
 	ids = []
 	punto = pos
 	direccion = dir
