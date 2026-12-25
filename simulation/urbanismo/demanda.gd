@@ -55,7 +55,7 @@ func _init(c: Ciudad,semilla_mundo := 0) -> void:
 	ciudad = c
 	semilla = semilla_mundo if semilla_mundo else (c.mapa.semilla if c.mapa else 1)
 	rng.seed = semilla
-	metricas = {generados=0,en_cola=0,cancelados=0,descartados=0,inaccesibles=0,
+	metricas = {generados=0,en_cola=0,cancelados=0,descartados=0,inaccesibles=0,rechazadas=0,
 		por_motivo={},por_franja={}}
 	ciudad.cambio.connect(_cambio)
 
@@ -235,6 +235,7 @@ func _elegir(oid: int,motivo: String,h: float) -> int:
 func _encolar(oid: int,did: int,motivo: String,h: float) -> bool:
 	var r := _ruta(oid,did)
 	if r.is_empty():
+		metricas.rechazadas += 1
 		return false
 	if cola.size()>=MAX_COLA:
 		metricas.descartados += 1
@@ -338,6 +339,15 @@ func invalidar(oid: int) -> void:
 func _cambio(o: Dictionary,alta: bool) -> void:
 	if not alta and _indice.has(o.id):
 		invalidar(o.id)
+
+## Edificios accesibles del índice agrupados por clase.
+func conteo() -> Dictionary:
+	_revisar()
+	var r := {residencia=0,comercio=0,servicio=0}
+	for id: int in _indice:
+		r[_indice[id].clase] += 1
+	r.total = _indice.size()
+	return r
 
 func metricas_actuales() -> Dictionary:
 	var m := metricas.duplicate(true)
