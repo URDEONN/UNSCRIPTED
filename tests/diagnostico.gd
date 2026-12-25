@@ -9,6 +9,7 @@ const Transito = preload("res://simulation/vehicles/transito.gd")
 const Desvio = preload("res://simulation/urbanismo/desvio.gd")
 const Reloj = preload("res://core/reloj.gd")
 const Datos = preload("res://ui/diagnostico_datos.gd")
+const Demanda = preload("res://simulation/urbanismo/demanda.gd")
 const Diagnostico = preload("res://ui/diagnostico_trafico.gd")
 
 class Juego:
@@ -90,6 +91,7 @@ func _ejecutar() -> void:
 	adaptador_vacio()
 	ritmo()
 	residencial_exterior()
+	compartida()
 	panel()
 	print("DIAGNOSTICO_OK" if fallos==0 else "DIAGNOSTICO_FALLOS %d"%fallos)
 	quit(1 if fallos>0 else 0)
@@ -200,6 +202,24 @@ func residencial_exterior() -> void:
 	comprobar(not motivos.has("cliente") and not motivos.has("servicio") and not motivos.has("proveedor"),"sin motivos que requieran actividad externa")
 	j.free()
 
+func compartida() -> void:
+	var a := armar(Mapa.new(777,Mapa.HISTORICO),poblar_completo)
+	var j: Juego = a[0]
+	var c: Ciudad = a[1]
+	var ad := Datos.new()
+	ad.montar(j)
+	for i in 4:
+		ad.paso(.3)
+	comprobar(ad.datos().demanda.estimada==true,"la demanda propia del panel se marca estimada")
+	var externa := Demanda.new(c)
+	ad.compartir(externa)
+	for i in 4:
+		ad.paso(.3)
+	comprobar(ad.demanda==externa,"el adaptador usa la instancia compartida")
+	comprobar(ad.datos().demanda.estimada==false,"la demanda compartida no es estimación")
+	comprobar(ad.datos().demanda.accesibles.total==7,"la instancia compartida informa accesibles")
+	j.free()
+
 func panel() -> void:
 	var a := armar(Mapa.new(777,Mapa.HISTORICO),poblar_completo)
 	var j: Juego = a[0]
@@ -210,15 +230,13 @@ func panel() -> void:
 	j.mundo.texture = ImageTexture.create_from_image(img)
 	p.montar(j)
 	p.hide()
-	var ad := Datos.new()
-	ad.montar(j)
-	p.datos = ad
 	for i in 8:
-		ad.paso(.3)
+		p.datos.paso(.3)
 	p._pintar()
 	comprobar(p.secciones.size()==4,"el panel tiene cuatro secciones")
-	comprobar(p.secciones["Flota"].text.contains("vehículos"),"sección flota con datos")
+	comprobar(p.secciones["Flota"].text.contains("circulando"),"sección flota con datos")
 	comprobar(p.secciones["Demanda urbana"].text.contains("Sin datos"),"atendidas muestra Sin datos")
+	comprobar(p.secciones["Demanda urbana"].text.contains("Estimación"),"la demanda propia se etiqueta como estimación")
 	comprobar(p.secciones["Demanda urbana"].text.contains("Franja"),"sección demanda con franja")
 	comprobar(p.secciones["Red vial"].text.contains("carriles"),"sección red con carriles")
 	# Plegado de secciones y del panel completo.
@@ -229,8 +247,8 @@ func panel() -> void:
 	b.pressed.emit()
 	comprobar(p.secciones["Flota"].visible==estado,"la sección de flota se despliega")
 	p._alternar()
-	comprobar(not p.cuerpo.visible,"el panel completo se pliega")
+	comprobar(not p.scroll.visible,"el panel completo se pliega")
 	p._alternar()
-	comprobar(p.cuerpo.visible,"el panel completo se despliega")
+	comprobar(p.scroll.visible,"el panel completo se despliega")
 	p.free()
 	j.free()

@@ -11,15 +11,22 @@ const MAX_FILAS := 5
 
 var juego: Node
 var demanda: Demanda
+var compartida: Demanda
 var actualizado := 0
 var _espera := 0.
 var _sim_pendiente := 0.
 var _ciudad_usada: RefCounted
+var _ciudad_demanda: RefCounted
 var _tick_previo := {}
 var _datos := {}
 
 func montar(j: Node) -> void:
 	juego = j
+
+## Conecta una instancia de demanda propiedad de la simulación. Mientras no
+## se comparta, el adaptador mantiene una propia y la vista la marca estimada.
+func compartir(d: Demanda) -> void:
+	compartida = d
 
 func datos() -> Dictionary:
 	return _datos
@@ -43,11 +50,16 @@ func paso(dt_real: float) -> void:
 		return
 	_espera = 0.
 	var c := _ciudad()
-	if c!=_ciudad_usada:
-		_ciudad_usada = c
-		demanda = Demanda.new(c) if c else null
-	if demanda and _sim_pendiente>0.:
-		demanda.paso(_sim_pendiente,juego.reloj.hora())
+	_ciudad_usada = c
+	if compartida:
+		# La simulación avanza y es dueña del estado; sólo se lee.
+		demanda = compartida
+	else:
+		if c!=_ciudad_demanda:
+			_ciudad_demanda = c
+			demanda = Demanda.new(c) if c else null
+		if demanda and _sim_pendiente>0.:
+			demanda.paso(_sim_pendiente,juego.reloj.hora())
 	_sim_pendiente = 0.
 	_datos = _recolectar()
 	actualizado += 1
@@ -80,7 +92,7 @@ func _recolectar() -> Dictionary:
 		var pasos: int = d.pasos
 		var previo: Dictionary = _tick_previo
 		if pasos>int(previo.get("pasos",0)):
-			var dp: int = pasos-int(previo.pasos)
+			var dp: int = pasos-int(previo.get("pasos",0))
 			r.tick = {plan=(d.plan_us-float(previo.get("plan",0)))/dp,
 				arbitraje=(d.arbitraje_us-float(previo.get("arbitraje",0)))/dp,
 				diagnostico=(d.diagnostico_us-float(previo.get("diagnostico",0)))/dp}
@@ -107,6 +119,7 @@ func _demanda() -> Dictionary:
 		espera_max = maxf(espera_max,e)
 	var n := demanda.cola.size()
 	return {accesibles=demanda.conteo(),pendientes=n,atendidas=null,
+		estimada=demanda!=compartida,
 		canceladas=m.cancelados,rechazadas=m.get("rechazadas",0),
 		descartadas=m.descartados,generadas=m.generados,
 		motivos=m.por_motivo,franjas=m.por_franja,

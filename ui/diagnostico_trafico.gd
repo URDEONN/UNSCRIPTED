@@ -8,12 +8,15 @@ const SIN_DATOS := "Sin datos"
 var juego: Node
 var datos := Datos.new()
 var encabezado := Button.new()
+var scroll := ScrollContainer.new()
 var cuerpo := VBoxContainer.new()
 var secciones := {}
 var _visto := -1
+var _disponible := 600.
 
 func montar(j: Node) -> void:
 	juego = j
+	datos.montar(j)
 	theme = Estilo.tema()
 	Estilo.cristal(self,j,16,9,15)
 	var columna := VBoxContainer.new()
@@ -22,13 +25,24 @@ func montar(j: Node) -> void:
 	encabezado.text = "DIAGNÓSTICO  ▾"
 	encabezado.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	Estilo.plano(encabezado,19)
-	encabezado.custom_minimum_size.y = 38
+	encabezado.custom_minimum_size = Vector2(170,44)
 	encabezado.pressed.connect(_alternar)
-	columna.add_child(cuerpo)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	columna.add_child(scroll)
+	scroll.add_child(cuerpo)
+	cuerpo.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_seccion("Flota")
 	_seccion("Demanda urbana")
 	_seccion("Red vial")
 	_seccion("Tick de simulación")
+	_ajustar_scroll()
+
+## El scroll no propaga el mínimo del contenido: se fija a partir de las
+## secciones visibles, recortado al alto disponible para que el panel quepa.
+func _ajustar_scroll() -> void:
+	var m := cuerpo.get_combined_minimum_size()
+	scroll.custom_minimum_size = Vector2(m.x,clampf(m.y,60.,maxf(60.,_disponible-72.)))
 
 func _seccion(titulo: String) -> void:
 	var b := Button.new()
@@ -47,29 +61,44 @@ func _seccion(titulo: String) -> void:
 		l.set_meta("abierto",abierto)
 		l.visible = abierto
 		b.text = titulo+"  "+("▾" if abierto else "▸")
-		reset_size.call_deferred())
+		_ajustar_scroll()
+		reset_size())
 	cuerpo.add_child(b)
 	cuerpo.add_child(l)
 	secciones[titulo] = l
 
 func _alternar() -> void:
-	cuerpo.visible = not cuerpo.visible
-	encabezado.text = "DIAGNÓSTICO  "+("▾" if cuerpo.visible else "▸")
+	scroll.visible = not scroll.visible
+	encabezado.text = "DIAGNÓSTICO  "+("▾" if scroll.visible else "▸")
 	Estilo.aparecer(self)
-	reset_size.call_deferred()
+	reset_size()
 
 func _process(delta: float) -> void:
 	if not is_visible_in_tree() or not juego:
 		return
-	# Esquina inferior derecha del visor, separado de la leyenda superior.
-	var vis := get_viewport().get_visible_rect().size
-	var objetivo := Vector2(maxf(0.,vis.x-size.x-16.),maxf(0.,vis.y-size.y-16.))
-	if position!=objetivo:
-		position = objetivo
 	datos.paso(delta)
 	if datos.actualizado!=_visto:
 		_visto = datos.actualizado
 		_pintar()
+	var vis := get_viewport().get_visible_rect().size
+	# Márgenes dinámicos: por encima de la barra de accesos (CONSTRUIR/MENÚ)
+	# y por debajo de la leyenda de la capa activa cuando comparte columna.
+	var margen := 16.
+	var acc = juego.get("mando_tiempo")
+	if acc:
+		var barra = acc.get("accesos")
+		if barra and barra.is_visible_in_tree():
+			margen = maxf(margen,vis.y-barra.get_global_rect().position.y+8.)
+	var tope := 16.
+	var ley = juego.get("leyenda")
+	if ley and ley.is_visible_in_tree():
+		tope = maxf(tope,(ley as Control).get_global_rect().end.y+8.)
+	_disponible = maxf(120.,vis.y-tope-margen)
+	_ajustar_scroll()
+	reset_size()
+	var objetivo := Vector2(maxf(0.,vis.x-size.x-16.),maxf(0.,vis.y-size.y-margen))
+	if position!=objetivo:
+		position = objetivo
 
 static func _num(v: Variant) -> String:
 	return str(v) if v!=null else "—"
@@ -92,13 +121,13 @@ func _pintar() -> void:
 	secciones["Demanda urbana"].text = _demanda(d.get("demanda",{}))
 	secciones["Red vial"].text = _red(d.get("red",{}))
 	secciones["Tick de simulación"].text = _tick(d.get("tick",{}))
-	reset_size.call_deferred()
 
 func _flota(f: Dictionary) -> String:
 	if f.is_empty():
 		return SIN_DATOS
-	var s := "%s vehículos · %s circulando · %s detenidos"%[
-		_num(f.total),_num(f.circulando),_num(f.detenidos)]
+	# El total de vehículos ya lo muestra el monitor de rendimiento.
+	var s := "%s circulando · %s detenidos"%[
+		_num(f.circulando),_num(f.detenidos)]
 	if f.get("reserva")!=null:
 		s += "\nReserva externa: %s"%f.reserva
 	if f.get("urbanos",-1)>=0:
@@ -112,7 +141,8 @@ func _demanda(d: Dictionary) -> String:
 	if d.is_empty():
 		return SIN_DATOS
 	var a: Dictionary = d.get("accesibles",{})
-	var s := "Accesibles: %s viviendas · %s comercios · %s servicios"%[
+	var s := ("Estimación · demanda aún no conectada a la simulación\n" if d.get("estimada") else "")+\
+		"Accesibles: %s viviendas · %s comercios · %s servicios"%[
 		_num(a.get("residencia")),_num(a.get("comercio")),_num(a.get("servicio"))]
 	s += "\nViajes: %s pendientes · atendidas %s · %s canceladas · %s rechazadas · %s descartadas"%[
 		_num(d.get("pendientes")),SIN_DATOS if d.get("atendidas")==null else str(d.atendidas),
