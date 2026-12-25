@@ -61,7 +61,7 @@ func ciudad_prueba(mapa: Mapa) -> Ciudad:
 func poblar_residencial(c: Ciudad) -> void:
 	edificio(c,"R01",Vector2(12,55))
 	edificio(c,"R02",Vector2(12,75))
-	edificio(c,"R01",Vector2(-32,88))
+	edificio(c,"R01",Vector2(-28,88))
 	edificio(c,"R03",Vector2(95,114))
 	c.avanzar(21.)
 
@@ -69,7 +69,7 @@ func poblar_completo(c: Ciudad) -> void:
 	poblar_residencial(c)
 	edificio(c,"C01",Vector2(28,113))
 	edificio(c,"P01",Vector2(-14,125))
-	edificio(c,"P02",Vector2(-45,88))
+	edificio(c,"P02",Vector2(-48,88))
 	c.avanzar(21.)
 
 func armar(mapa: Mapa,poblar: Callable) -> Array:

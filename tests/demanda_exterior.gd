@@ -45,10 +45,10 @@ func poblar(c: Ciudad,saco := true) -> Dictionary:
 	var ids := {}
 	ids.r1 = edificio(c,"R01",Vector2(12,55))
 	ids.r2 = edificio(c,"R02",Vector2(12,75))
-	ids.r3 = edificio(c,"R01",Vector2(-32,88))
+	ids.r3 = edificio(c,"R01",Vector2(-28,88))
 	ids.comercio = edificio(c,"C01",Vector2(28,113))
 	ids.servicio = edificio(c,"P01",Vector2(-14,125))
-	ids.servicio2 = edificio(c,"P02",Vector2(-45,88))
+	ids.servicio2 = edificio(c,"P02",Vector2(-48,88))
 	if saco:
 		ids.saco = edificio(c,"R03",Vector2(95,114))
 	c.avanzar(21.)
