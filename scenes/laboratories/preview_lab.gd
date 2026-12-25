@@ -8,6 +8,7 @@ const Obras = preload("res://world/urbanismo/obras.gd")
 const Arq = preload("res://world/urbanismo/arquitectura.gd")
 const Senaletica = preload("res://world/urbanismo/senaletica.gd")
 const Mobiliario = preload("res://world/urbanismo/mobiliario.gd")
+const Pavimentos = preload("res://world/urbanismo/pavimentos.gd")
 const Geo = preload("res://rendering/geometria.gd")
 const Bosque = preload("res://world/vegetation/bosque.gd")
 const CENTRO := Vector2(80,80)
@@ -18,6 +19,7 @@ var ciudad: Ciudad
 var arq := Arq.new()
 var sen := Senaletica.new()
 var mob := Mobiliario.new()
+var pav := Pavimentos.new()
 
 func _ready() -> void:
 	if DisplayServer.get_name()=="headless":
@@ -43,6 +45,8 @@ func firma(categoria: String) -> String:
 		fuentes.append_array(["world/urbanismo/senaletica.gd","rendering/shaders/arquitectura.gdshader"])
 	elif categoria == "mob":
 		fuentes.append_array(["world/urbanismo/mobiliario.gd","rendering/shaders/arquitectura.gdshader"])
+	elif categoria == "pav":
+		fuentes.append_array(["world/urbanismo/pavimentos.gd","rendering/shaders/arquitectura.gdshader"])
 	else:
 		fuentes.append_array(["world/urbanismo/obras.gd","world/terrain/superficie.gd"])
 	var suma := ""
@@ -62,6 +66,7 @@ func generar() -> void:
 		"edif": firma("edif"),
 		"sig": firma("sig"),
 		"mob": firma("mob"),
+		"pav": firma("pav"),
 	}
 	var lista := Catalogo.entradas()
 	var salida := {}
@@ -91,6 +96,7 @@ func generar() -> void:
 	print("PREVIEWLAB_02B3_OK total ",lista.size()," regeneradas ",hechos)
 	sen.free()
 	mob.free()
+	pav.free()
 	get_tree().quit()
 
 func _merge_aabb(nodo: Node, xform: Transform3D, caja: AABB) -> AABB:
@@ -120,10 +126,16 @@ func renderizar(datos: Dictionary,ruta: String) -> bool:
 		if np:
 			modelo.add_child(np)
 	elif clase == "mob":
-		r = 4 if datos.tipo in ["paradero", "arbol_urbano", "poste_electrico"] else 3
+		r = 4 if datos.tipo in ["paradero", "arbol_urbano", "poste_electrico", "juegos_plaza", "bandera", "reloj_plaza"] else 3
 		var nm := mob.crear_preview(datos.tipo)
 		if nm:
 			modelo.add_child(nm)
+	elif clase == "pav":
+		r = 3
+		var npv := pav.crear_preview(datos.tipo)
+		if npv:
+			npv.position.y = 0.02
+			modelo.add_child(npv)
 	bloque(modelo,r,datos)
 	vista.add_child(modelo)
 	# Encuadre adaptado de ProtoForge Systems, thumbnailer.gd (MIT).

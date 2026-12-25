@@ -7,6 +7,7 @@ static var cache := {}
 const CONTROLES_PREVIEW := ["semaforo", "pare", "ceda", "ninguno"]
 const SENALES_PREVIEW := ["vel_max_30", "vel_max_50", "resalto", "no_virar_izq", "no_virar_der", "paso_peatonal", "zona_escolar"]
 const MOBILIARIO_PREVIEW := Ciudad.TIPOS_MOBILIARIO
+const PAVIMENTOS_PREVIEW := ["asfalto", "hormigon", "adoquin", "maicillo", "tierra", "cesped", "quitar"]
 
 static func via(tipo: String,curva: bool,perfil: String,inversa: bool) -> String:
 	return tipo.to_lower()+"_"+perfil+("_c" if curva else "_r")+("_i" if inversa else "")
@@ -29,6 +30,8 @@ static func entradas() -> Dictionary:
 		lista["sig_"+sig] = {clase="sig",tipo=sig}
 	for mob: String in MOBILIARIO_PREVIEW:
 		lista["mob_"+mob] = {clase="mob",tipo=mob}
+	for pav: String in PAVIMENTOS_PREVIEW:
+		lista["pav_"+pav] = {clase="pav",tipo=pav}
 	return lista
 
 static func _fallback(clave: String) -> ImageTexture:
