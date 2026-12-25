@@ -2,6 +2,8 @@ shader_type spatial;
 render_mode diffuse_lambert, specular_disabled;
 uniform int depurar = 0;
 uniform bool reticula = false;
+uniform sampler2D pavimento_mapa : filter_nearest, repeat_disable;
+uniform bool usar_pavimento = false;
 varying vec2 metros;
 varying vec4 ruta;
 varying vec4 pintura;
@@ -67,8 +69,43 @@ void fragment(){
 	float tierra=smoothstep(.62,.78,1.12-hierba-agua*.45+barro*.2-.22*matas);
 	vec3 tierra_rgb=vec3(.417,.349,.24)*(.76+barro*.29+grano*.14);
 	vec3 c=mix(prado,tierra_rgb,tierra*.85);
-	c*=1.-.22*exp(-pow(abs(d-5.2),2.)*2.);
-	c=mix(c,tierra_rgb*.88,1.-smoothstep(3.65,4.69,d+barro*.5));
+	int pid=0;
+	if(usar_pavimento){
+		vec2 uv_pav=(p+vec2(256.0))/513.0;
+		pid=int(round(texture(pavimento_mapa,uv_pav).r*255.0/32.0));
+		if(pid==1){
+			float p_parche=ruido(p*vec2(.4,.69)+barro*.19);
+			float vp=.255+.034*barro+.028*(grano-.5)+.012*floor(ruido(p*.25)*4.)-.038*step(.70,p_parche);
+			c=vec3(vp,vp*.988,vp*.98);
+		}else if(pid==2){
+			vec2 losa=fract(metros/1.5);
+			float junta=step(.955,max(losa.x,losa.y));
+			float tono_l=azar(floor(metros/1.5));
+			c=vec3(.55,.535,.49)*(.91+.09*grano+.04*(barro-.5)+.04*(tono_l-.5)-.10*junta);
+		}else if(pid==3){
+			vec2 q=metros*vec2(2.6,3.4);
+			q.x+=.5*mod(floor(q.y),2.);
+			float junta=1.-step(.09,min(fract(q.x),fract(q.y)));
+			float b_var=azar(floor(q));
+			vec3 adq=mix(vec3(.44,.41,.36),vec3(.53,.49,.43),b_var);
+			c=adq*(.93+.08*grano-.24*junta);
+		}else if(pid==4){
+			float grava=ruido(p*2.6)+.42*grano;
+			c=vec3(.60,.535,.40)*(.88+.16*grava+.05*(barro-.5));
+		}else if(pid==5){
+			c=tierra_rgb*(1.02+.08*grano);
+		}else if(pid==6){
+			vec3 cesp=mix(vec3(.45,.49,.30),vec3(.38,.44,.26),.35+.25*barro);
+			cesp+=.024*sin(metros.x*1.57)+.03*(matas-.5)+.025*(grano-.5);
+			c=cesp;
+		}
+	}
+	if(pid==0){
+		c*=1.-.22*exp(-pow(abs(d-5.2),2.)*2.);
+		c=mix(c,tierra_rgb*.88,1.-smoothstep(3.65,4.69,d+barro*.5));
+	}else{
+		c*=1.-.12*exp(-pow(abs(d-5.2),2.)*2.);
+	}
 	// La vereda se estrecha al llegar a perfiles sin acera.
 	float ancho=ruta.z*smoothstep(3.5,5.55,rural);
 	if(UV2.x<3.42+ancho && ancho>.02){

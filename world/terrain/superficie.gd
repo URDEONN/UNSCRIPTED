@@ -2,7 +2,34 @@ extends Node3D
 
 const Comarca = preload("res://world/generation/comarca.gd")
 const PASO := 64
+const PAV_IDS := {"asfalto": 1, "hormigon": 2, "adoquin": 3, "maicillo": 4, "tierra": 5, "cesped": 6}
 var material := ShaderMaterial.new()
+var _pav_bytes := PackedByteArray()
+var _pav_img: Image
+var _pav_tex: ImageTexture
+
+func _init() -> void:
+	_pav_bytes.resize(513 * 513)
+	_pav_bytes.fill(0)
+	_pav_img = Image.create_from_data(513, 513, false, Image.FORMAT_R8, _pav_bytes)
+	_pav_tex = ImageTexture.create_from_image(_pav_img)
+
+func actualizar_pavimentos(pavs: Dictionary) -> void:
+	_pav_bytes.fill(0)
+	var alguno := false
+	for kv: Variant in pavs:
+		var k: Vector2i = kv
+		if k.x < -256 or k.x > 255 or k.y < -256 or k.y > 255:
+			continue
+		var pid: int = int(PAV_IDS.get(str(pavs[k]), 0))
+		if pid <= 0:
+			continue
+		_pav_bytes[(k.y + 256) * 513 + (k.x + 256)] = pid * 32
+		alguno = true
+	_pav_img.set_data(513, 513, false, Image.FORMAT_R8, _pav_bytes)
+	_pav_tex.update(_pav_img)
+	material.set_shader_parameter("pavimento_mapa", _pav_tex)
+	material.set_shader_parameter("usar_pavimento", alguno)
 
 
 var urbana := {}
@@ -56,6 +83,8 @@ func refrescar(mapa: Comarca) -> void:
 
 func construir(mapa: Comarca) -> void:
 	material.shader = preload("res://rendering/shaders/suelo.gdshader")
+	material.set_shader_parameter("pavimento_mapa", _pav_tex)
+	material.set_shader_parameter("usar_pavimento", false)
 	indices.clear()
 	rural.resize(mapa.altitudes.size())
 	for j in PASO:

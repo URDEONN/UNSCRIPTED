@@ -30,14 +30,10 @@ var por_region := {}
 func actualizar_pavimentos(pavs: Dictionary) -> void:
 	var nueva := {}
 	for k: Vector2i in pavs:
-		var x0 := k.x * 2
-		var z0 := k.y * 2
-		for dz in 2:
-			for dx in 2:
-				var gx := x0 + dx
-				var gz := z0 + dz
-				if gx >= -256 and gx <= 255 and gz >= -256 and gz <= 255:
-					nueva[gx + 256 + (gz + 256) * 513] = true
+		var gx := k.x
+		var gz := k.y
+		if gx >= -256 and gx <= 255 and gz >= -256 and gz <= 255:
+			nueva[gx + 256 + (gz + 256) * 513] = true
 	if nueva == exclusion_pav:
 		return
 	var afectadas := {}

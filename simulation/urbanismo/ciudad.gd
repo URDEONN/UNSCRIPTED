@@ -55,7 +55,7 @@ var senales := {}
 var mobiliario := {}
 var pavimentos := {}
 const TIPOS_PAVIMENTO := ["asfalto","hormigon","adoquin","maicillo","tierra","cesped"]
-const PASO_PAVIMENTO := 2.0
+const PASO_PAVIMENTO := 1.0
 var siguiente_extra := 1
 var revision := 0
 var mapa: Mapa
@@ -476,31 +476,36 @@ const TIPOS_MOBILIARIO := [
 	"fuente_agua","juegos_plaza","kiosco","reloj_plaza","bandera","bicicletero"
 ]
 
-func pintar_pavimento(centro: Vector2, radio: float, tipo_p: String) -> int:
+func pintar_pavimento(centro: Vector2, radio: float, tipo_p: String, forma := "redondo") -> int:
 	if not centro.is_finite():
 		return 0
 	var quitar := tipo_p == "quitar"
 	if not quitar and tipo_p not in TIPOS_PAVIMENTO:
 		return 0
-	var r := clampf(radio, 1.0, 20.0)
+	var r := clampf(radio, 0.5, 20.0)
 	var x0 := floori((centro.x - r) / PASO_PAVIMENTO)
 	var x1 := floori((centro.x + r - 0.01) / PASO_PAVIMENTO)
 	var z0 := floori((centro.y - r) / PASO_PAVIMENTO)
 	var z1 := floori((centro.y + r - 0.01) / PASO_PAVIMENTO)
+	var es_redondo := forma == "redondo"
 	var cambiados := 0
 	for cz in range(z0, z1 + 1):
 		for cx in range(x0, x1 + 1):
 			var wx := (float(cx) + 0.5) * PASO_PAVIMENTO
 			var wz := (float(cz) + 0.5) * PASO_PAVIMENTO
-			if maxf(absf(wx), absf(wz)) > 248.0:
+			if maxf(absf(wx), absf(wz)) > 254.0:
 				continue
+			if es_redondo:
+				if (Vector2(wx, wz) - centro).length() > r:
+					continue
+			else:
+				if maxf(absf(wx - centro.x), absf(wz - centro.y)) > r:
+					continue
 			var k := Vector2i(cx, cz)
 			if quitar:
 				if pavimentos.erase(k):
 					cambiados += 1
 			else:
-				if not punto_libre_de_calzadas(Vector2(wx, wz), -0.15):
-					continue
 				if pavimentos.get(k, "") != tipo_p:
 					pavimentos[k] = tipo_p
 					cambiados += 1
