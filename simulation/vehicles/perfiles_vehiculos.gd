@@ -89,6 +89,58 @@ static func puede_retornar(id_o_def: Variant, ancho_calzada: float = 99.0) -> bo
 		return false
 	return ancho_calzada >= float(perfil.radio_giro) * 1.4
 
+## Lista los IDs de catálogo compatibles geométrica y operacionalmente con una vía.
+static func ids_compatibles_con_via(
+	tipo_via: String,
+	ancho_via: float = 99.0,
+	radio_curva: float = 99.0,
+	altura_libre: float = 99.0
+) -> Array[int]:
+	var ids: Array[int] = []
+	for d: Dictionary in Cat.todos():
+		if es_compatible_con_via(d, tipo_via, ancho_via, radio_curva, altura_libre):
+			ids.append(int(d.id))
+	return ids
+
+## Indica si el vehículo es extralargo (restringido en calles residenciales y retornos).
+static func es_extralargo(id_o_def: Variant) -> bool:
+	return not bool(obtener_perfil(id_o_def).capacidad_retorno)
+
+## Indica si el vehículo corresponde a transporte de buses.
+static func requiere_ruta_bus(id_o_def: Variant) -> bool:
+	return bool(obtener_perfil(id_o_def).restricciones.get("solo_rutas_bus", false))
+
+## Indica si el vehículo tiene prioridad de emergencia.
+static func es_emergencia(id_o_def: Variant) -> bool:
+	return bool(obtener_perfil(id_o_def).restricciones.get("prioridad_emergencia", false))
+
+## Propiedades físicas base del modelo para restauración y simulación.
+static func propiedades_fisicas(id_o_def: Variant) -> Dictionary:
+	var def: Dictionary = _resolver_def(id_o_def)
+	return {
+		"freno_base": float(def.get("freno_base", 3.4 if bool(def.get("pesado", false)) else 4.4)),
+		"acel_base": float(def.get("acel_base", 1.18 if bool(def.get("pesado", false)) else 2.1)),
+		"max_vel_factor": float(def.get("max_vel_factor", 0.79 if bool(def.get("pesado", false)) else 1.0)),
+		"pesado": bool(def.get("pesado", false)),
+		"largo": float(def.get("largo", 4.5)),
+		"batalla": float(def.get("batalla", 2.6)),
+		"ancho": snappedf(float(def.get("w", 0.9)) * 2.0, 0.01),
+	}
+
+## Selecciona un modelo determinista compatible geométrica y operacionalmente con la vía.
+static func elegir_modelo_compatible(
+	rng: RandomNumberGenerator,
+	tipo_via: String,
+	ancho_via: float = 99.0,
+	radio_curva: float = 99.0,
+	altura_libre: float = 99.0,
+	frecuencias: Dictionary = {}
+) -> int:
+	var compatibles: Array[int] = ids_compatibles_con_via(tipo_via, ancho_via, radio_curva, altura_libre)
+	if compatibles.is_empty():
+		return 0
+	return Dist.elegir_modelo(rng, frecuencias, compatibles)
+
 ## Devuelve los perfiles de los 59 vehículos del catálogo.
 static func todos_los_perfiles() -> Array[Dictionary]:
 	var lista: Array[Dictionary] = []
