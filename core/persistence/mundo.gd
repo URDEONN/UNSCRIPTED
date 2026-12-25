@@ -162,7 +162,7 @@ func preparar(s: Dictionary) -> Dictionary:
 	c.siguiente = s.siguiente
 	c.historial.clear()
 	c.futuros.clear()
-	var t := Transito.new(mapa,m.cantidad,m.kmh,int(s.get("catalogo",Transito.CANTIDAD_LEGACY)))
+	var t: Transito = Transito.crear_para_restaurar(mapa,s.vehiculos,m.kmh,int(s.get("catalogo",Transito.CANTIDAD_LEGACY)))
 	t.desvio = Transito.Desvio.new(c)
 	t.resto = s.resto
 	error = "Flota o itinerario incompatible"
@@ -219,8 +219,13 @@ func _trafico(s: Dictionary,t: Transito,c: Ciudad) -> bool:
 		var u := t.flota[i]
 		if not (o is Dictionary and o.has_all(MOVIL) and o.id==i and entero(o.tipo,0,Transito.CANTIDAD_TIPOS-1) and o.sentido==u.sentido):
 			return false
-		if s.get("catalogo",Transito.CANTIDAD_LEGACY)!=Transito.CANTIDAD_TIPOS and o.tipo!=u.tipo:
-			return false
+		if s.get("catalogo",Transito.CANTIDAD_LEGACY)!=Transito.CANTIDAD_TIPOS:
+			var cat_legacy: int = int(s.get("catalogo",Transito.CANTIDAD_LEGACY))
+			var mitad: int = t.flota.size()/2
+			var idx_fila: int = i if i<mitad else i-mitad
+			var esperado: int = (idx_fila*5+(0 if u.sentido==1 else 1))%cat_legacy
+			if o.tipo!=esperado:
+				return false
 		if o.has("variante") and not entero(o.variante,0,2147483647):
 			return false
 		if not (numero(o.s,0,c.mapa.longitud) and numero(o.avance,0,2) and numero(o.velocidad,0,50) and numero(o.deseada,0,50) and numero(o.aceleracion,-2000,2000) and numero(o.recorrido,0,1e15) and numero(o.margen,0,4) and numero(o.separacion,0,2000)):
@@ -231,6 +236,9 @@ func _trafico(s: Dictionary,t: Transito,c: Ciudad) -> bool:
 			u[k] = o[k]
 		if o.has("variante"):
 			u.variante = int(o.variante)
+		# Restaurar propiedades físicas reales según el tipo guardado (compatible con formatos 1–3).
+		var fis: Dictionary = Transito.Perfiles.propiedades_fisicas(u.tipo)
+		u.freno = float(o.freno) if (o.has("freno") and numero(o.freno, 0.5, 20.0)) else float(fis.freno_base)
 		if o.has("aislado"):
 			var a: Variant = o.aislado
 			if not (a is Dictionary and punto(a.get("p")) and punto(a.get("dir")) and is_equal_approx(a.dir.length(),1.) and a.get("carril") is String and c.red.carriles.has(a.carril)):

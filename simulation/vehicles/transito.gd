@@ -3,6 +3,8 @@ extends RefCounted
 
 const Mapa = preload("res://world/generation/comarca.gd")
 const Cat = preload("res://simulation/vehicles/catalogo_vehiculos.gd")
+const Dist = preload("res://simulation/vehicles/distribucion_vehiculos.gd")
+const Perfiles = preload("res://simulation/vehicles/perfiles_vehiculos.gd")
 const NOMBRES := [
 	"Compacto","Sedán","SUV","Pickup","Furgoneta","Camión",
 	"Hatchback","Familiar","Coupé","Minivan","Pickup doble cabina","Taxi",
@@ -102,6 +104,7 @@ var minima := INF
 var reloj := 0.
 var ticks := 0
 var suciedad_orden := true
+var frecuencias: Dictionary = {}
 const Desvio = preload("res://simulation/urbanismo/desvio.gd")
 var desvio: Desvio:
 	set(valor):
@@ -112,11 +115,22 @@ var desvio: Desvio:
 			desvio.flota = flota
 
 
-func _init(m: Mapa, cantidad := 28, kmh := 64.0, total_tipos := CANTIDAD_TIPOS, densidad := -1.) -> void:
+func _init(
+	m: Mapa,
+	cantidad := 28,
+	kmh := 64.0,
+	total_tipos := CANTIDAD_TIPOS,
+	densidad := -1.,
+	frecuencias_cfg := {},
+	sin_generar_flota := false
+) -> void:
 	mapa = m
 	limite = kmh/3.6
 	lineal = mapa.lineal
 	catalogo = CANTIDAD_TIPOS if total_tipos>=CANTIDAD_TIPOS else (CANTIDAD_LEGACY_14 if total_tipos==CANTIDAD_LEGACY_14 else CANTIDAD_LEGACY)
+	frecuencias = Dist.crear_configuracion(frecuencias_cfg)
+	if sin_generar_flota:
+		return
 	var rng := RandomNumberGenerator.new()
 	rng.seed = mapa.semilla+151
 	var rng_var := RandomNumberGenerator.new()
@@ -129,6 +143,7 @@ func _init(m: Mapa, cantidad := 28, kmh := 64.0, total_tipos := CANTIDAD_TIPOS, 
 		unidades = clampi(roundi(mapa.longitud/1000.*densidad),1,512)
 	if lineal:
 		unidades = mini(unidades,maxi(2,floori((mapa.longitud-8.)/10.5)))
+	var ids_compatibles: Array[int] = Perfiles.ids_compatibles_con_via("rural", 3.5, 22.0, 99.0)
 	var filas: Array = [[],[]]
 	for si in 2:
 		var signo: int = 1 if si==0 else -1
@@ -141,7 +156,7 @@ func _init(m: Mapa, cantidad := 28, kmh := 64.0, total_tipos := CANTIDAD_TIPOS, 
 				if unidades>=10 and i==5:
 					v.tipo = 5 if signo==1 else 12
 				else:
-					v.tipo = Cat.elegir_ponderado(rng_var)
+					v.tipo = Dist.elegir_modelo(rng_var, frecuencias, ids_compatibles)
 			else:
 				v.tipo = (i*5+(0 if signo==1 else 1))%catalogo
 			v.variante = rng_var.randi_range(1,999999)
@@ -176,6 +191,29 @@ func _init(m: Mapa, cantidad := 28, kmh := 64.0, total_tipos := CANTIDAD_TIPOS, 
 	for v in flota:
 		v.separacion = distancia(v)
 
+
+## Construye un contenedor de tránsito sin regenerar flota aleatoria, listo
+## para restaurar exactamente los vehículos guardados en mundo.gd::preparar.
+static func crear_para_restaurar(m: Mapa, vehiculos: Array, kmh: float, total_tipos: int):
+	var t: RefCounted = load("res://simulation/vehicles/transito.gd").new(m, 0, kmh, total_tipos, -1.0, {}, true)
+	var mitad: int = vehiculos.size() / 2
+	for i in vehiculos.size():
+		var o: Variant = vehiculos[i]
+		var v := Vehiculo.new()
+		v.id = i
+		var tipo_guardado: int = 0
+		var sentido_def: int = 1 if i < mitad else -1
+		if o is Dictionary:
+			tipo_guardado = clampi(int(o.get("tipo", 0)), 0, CANTIDAD_TIPOS - 1)
+			v.sentido = int(o.get("sentido", sentido_def))
+		else:
+			v.sentido = sentido_def
+		v.tipo = tipo_guardado
+		var fis: Dictionary = Perfiles.propiedades_fisicas(v.tipo)
+		v.freno = float(fis.freno_base)
+		v.lider = -1 if t.lineal else (i + 1) % maxi(1, mitad) if i < mitad else mitad + ((i - mitad + 1) % maxi(1, vehiculos.size() - mitad))
+		t.flota.append(v)
+	return t
 
 # Coloca la fila sobre la vía abierta con un hueco físico real entre
 # parachoques. Si la demanda excede la capacidad, conserva los que caben.
