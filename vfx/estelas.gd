@@ -23,6 +23,8 @@ func _ready() -> void:
 func actualizar(trafico: Datos,coches: Array[MeshInstance3D],foco: Vector3,t: float,viento: Vector2) -> void:
 	var usados := 0
 	for v in trafico.flota:
+		if v.en_reserva or not coches[v.id].visible:
+			continue
 		var pose := coches[v.id].transform
 		if pose.origin.distance_squared_to(foco)>6400. or v.velocidad<2.:
 			continue

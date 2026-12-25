@@ -83,6 +83,9 @@ func actualizar(datos: Transito) -> void:
 	var fraccion := clampf(datos.resto/Transito.PASO,0.,1.)
 	for v in datos.flota:
 		var coche := coches[v.id]
+		if v.en_reserva:
+			coche.visible = false
+			continue
 		if cambio:
 			var pose := datos.pose(v,false)
 			# En vías abiertas el reciclaje teletransporta fuera del mapa:
@@ -95,6 +98,8 @@ func actualizar(datos: Transito) -> void:
 		if datos.mapa.lineal:
 			var p := coche.transform.origin
 			coche.visible = absf(p.x)<=256.25 and absf(p.z)<=256.25
+		else:
+			coche.visible = true
 	instante = datos.reloj
 
 
@@ -118,6 +123,8 @@ func proyectar(datos: Transito,camara: Camera3D,encendidos: bool) -> void:
 	var vista := camara.get_camera_transform().affine_inverse()
 	var candidatos: Array = []
 	for v in datos.flota:
+		if v.en_reserva or not coches[v.id].visible:
+			continue
 		var p := vista*coches[v.id].global_position
 		var margen: float = ALCANCE+Transito.LARGOS[v.tipo]*.5+1.
 		if absf(p.x)>mitad.x+margen or absf(p.y)>mitad.y+margen:

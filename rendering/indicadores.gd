@@ -61,7 +61,7 @@ func _red(mapa: Mapa,datos: Datos) -> void:
 	if d.urbanos.has(seleccionado):
 		_trazo(mapa,d.urbanos[seleccionado].ruta,Color("e583ff"),false)
 	for v in datos.flota:
-		if v.espera<2 and not d.ciclos.has(v.id):
+		if v.en_reserva or (v.espera<2 and not d.ciclos.has(v.id)):
 			continue
 		var p := datos.pose(v).origin+Vector3.UP*2.7
 		var color := Color("ff812b") if v.espera>=10 else Color("ffd76a")
@@ -88,7 +88,7 @@ func estado(datos: Datos) -> int:
 		if v.espera>=2:
 			valores.append(v.tramos[v.indice].id)
 	for v in datos.flota:
-		if v.espera>=2:
+		if not v.en_reserva and v.espera>=2:
 			valores.append([v.id,v.espera>=10,v.estado=="sin ruta"])
 	return hash(valores)
 
@@ -120,6 +120,8 @@ func mostrar(indice: int,mapa: Mapa,arboles: PackedVector3Array,trafico: Datos) 
 			_linea(p,p+Vector3.UP*3,Color("fbd268") if modo==5 else Color("65f5be"))
 	else:
 		for v in trafico.flota:
+			if v.en_reserva:
+				continue
 			var p := trafico.pose(v).origin+v.orientacion*float(Datos.LARGOS[v.tipo])*.5
 			var seguro := maxf(0.,v.objetivo_libre)
 			var fin := p+v.orientacion*minf(v.separacion,seguro)

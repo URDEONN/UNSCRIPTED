@@ -336,6 +336,8 @@ func _process(dt: float) -> void:
 				explicar()
 	if paso_fijo or menu.visible or lab.visible or get_viewport().gui_get_focus_owner() is LineEdit:
 		return
+	if camara.seguimiento>=0 and trafico and trafico.esta_en_reserva(camara.seguimiento):
+		camara.seguimiento = -1
 	if camara.seguimiento>=0 and flota.coches[camara.seguimiento].visible:
 		camara.foco = flota.coches[camara.seguimiento].position
 	camara.mover(dt)
@@ -418,7 +420,12 @@ func _unhandled_input(e: InputEvent) -> void:
 	elif e.is_action_pressed("pausa"):
 		pausado = not pausado
 	elif e.is_action_pressed("seguir") and not flota.coches.is_empty():
-		camara.seguimiento = (camara.seguimiento+2)%(flota.coches.size()+1)-1
+		var intentos := 0
+		while intentos <= flota.coches.size():
+			camara.seguimiento = (camara.seguimiento+2)%(flota.coches.size()+1)-1
+			intentos += 1
+			if camara.seguimiento<0 or not trafico.esta_en_reserva(camara.seguimiento):
+				break
 		if camara.seguimiento>=0:
 			camara.nivel = 2
 			camara.velocidad = Vector2.ZERO

@@ -112,6 +112,7 @@ var reserva_neg: Array[int] = []
 var total_reinserciones: int = 0
 var max_espera_reserva: float = 0.0
 var suma_espera_reserva: float = 0.0
+var esperas_reserva: Array[float] = []
 
 ## Indica si un vehículo (por instancia o id) está actualmente en reserva externa.
 ## Útil para excluirlo de renderizado, selección e interacción en la escena.
@@ -141,6 +142,16 @@ func vehiculos_activos() -> Array[Vehiculo]:
 
 func metricas_reserva() -> Dictionary:
 	var en_res := reserva_pos.size() + reserva_neg.size()
+	var detenidos_activos := 0
+	for v in flota:
+		if not v.en_reserva and v.velocidad < 0.1:
+			detenidos_activos += 1
+	var p95 := 0.0
+	if not esperas_reserva.is_empty():
+		var copia := esperas_reserva.duplicate()
+		copia.sort()
+		var idx := mini(copia.size() - 1, int(floor(float(copia.size()) * 0.95)))
+		p95 = copia[idx]
 	return {
 		"activos": flota.size() - en_res,
 		"en_reserva": en_res,
@@ -149,6 +160,9 @@ func metricas_reserva() -> Dictionary:
 		"total_reinserciones": total_reinserciones,
 		"espera_max": snappedf(max_espera_reserva, 0.01),
 		"espera_promedio": snappedf(suma_espera_reserva / float(maxi(1, total_reinserciones)), 0.01),
+		"espera_p95": snappedf(p95, 0.01),
+		"congestiones_fisicas": detenidos_activos,
+		"saturacion_capacidad": en_res > 0,
 	}
 const Desvio = preload("res://simulation/urbanismo/desvio.gd")
 var desvio: Desvio:
@@ -510,6 +524,9 @@ func _procesar_reservas() -> void:
 		v.estado = "crucero"
 		max_espera_reserva = maxf(max_espera_reserva, v.espera_reserva)
 		suma_espera_reserva += v.espera_reserva
+		esperas_reserva.append(v.espera_reserva)
+		if esperas_reserva.size() > 2048:
+			esperas_reserva.pop_front()
 		v.espera_reserva = 0.0
 		v.espera = 0.0
 		total_reinserciones += 1
