@@ -2,6 +2,8 @@ extends RefCounted
 ## Grafo derivado. Las claves de los intervalos incluyen la vía y ambos nudos.
 const Transito = preload("res://simulation/vehicles/transito.gd")
 const Perfiles = preload("res://simulation/vehicles/perfiles_vehiculos.gd")
+const ControlTrafico = preload("res://simulation/urbanismo/control_trafico.gd")
+var ciudad_ref: RefCounted = null
 var carriles := {}
 var carriles_por_via := {}
 var cruces := {}
@@ -198,6 +200,13 @@ func _arista_valida(desde: String,hasta: String,tipo: int,permitir_cierre: bool,
 			return false
 	if not permitir_cierre and cierres.has(b.via) and b.via!=a.via:
 		return false
+	if ciudad_ref!=null and not ciudad_ref.senales.is_empty():
+		var g_c: Dictionary = conectores[desde+">"+hasta]
+		if not bool(g_c.vuelta):
+			var da: Vector2 = (a.eje.sample_baked(a.largo)-a.eje.sample_baked(maxf(0.,a.largo-0.8))).normalized()
+			var db: Vector2 = (b.eje.sample_baked(minf(b.largo,0.8))-b.eje.sample_baked(0.)).normalized()
+			if ControlTrafico.giro_prohibido(ciudad_ref,da,db,g_c.nodo):
+				return false
 	return _admite(desde,hasta,tipo)
 
 func _peso_arista(desde: String,hasta: String,penalizacion: Dictionary = {},pista := -1) -> float:

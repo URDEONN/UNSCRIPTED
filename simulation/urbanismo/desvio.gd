@@ -7,10 +7,12 @@ const Perfiles = preload("res://simulation/vehicles/perfiles_vehiculos.gd")
 const Recuperacion = preload("res://simulation/urbanismo/recuperacion_trafico.gd")
 const Demanda = preload("res://simulation/urbanismo/demanda.gd")
 const Estacionamiento = preload("res://simulation/urbanismo/estacionamiento.gd")
+const ControlTrafico = preload("res://simulation/urbanismo/control_trafico.gd")
 var ciudad: Ciudad
 var recuperacion := Recuperacion.new()
 var demanda: Demanda
 var estacionamiento := Estacionamiento.new()
+var control_trafico := ControlTrafico.new()
 var uso_carriles := {}
 var trafico_por_via := {}
 var rutas_por_firma := {}
@@ -66,6 +68,7 @@ var demora: float:
 
 func _init(c: Ciudad) -> void:
 	ciudad = c
+	c.red.ciudad_ref = c
 	demanda = Demanda.new(c)
 	c.ocupacion = ocupada
 	c.red.cierres = cierres
@@ -710,7 +713,15 @@ func _limite(v: Viaje,dt: float) -> float:
 		if acceso.hasta-acceso.desde>=v.largo+2.*RESGUARDO+3.:
 			parada += RESGUARDO*2.+maxf(0.,v.largo-4.)*.2
 	if d>0 and d<22 and not v.retenido:
-		if not lider_entre_cruce and d<=parada+3.5 and _paso_libre(v,i):
+		var ctrl_ev: Dictionary = {detener=false,motivo=""}
+		if i<v.tramos.size() and i>0 and not t.g.is_empty():
+			var c_prev: Dictionary = v.tramos[i-1]
+			var tiempo_sim: float = float(pasos)/30.0
+			ctrl_ev = control_trafico.evaluar_cruce(ciudad,v.coche,t.g.nodo,str(c_prev.get("id","")),int(c_prev.get("via",0)),maxf(0.,d-parada),float(u.velocidad),dt,tiempo_sim)
+		if bool(ctrl_ev.detener):
+			margen = maxf(0.,d-parada)
+			u.motivo = str(ctrl_ev.motivo)
+		elif not lider_entre_cruce and d<=parada+3.5 and _paso_libre(v,i):
 			if i==v.tramos.size()-1:
 				var n: Vector2i = t.g.nodo
 				var vecino := _vecina(n)
@@ -724,7 +735,7 @@ func _limite(v: Viaje,dt: float) -> float:
 				v.retenido = v.reservado
 			else:
 				v.retenido = true
-		if not v.retenido:
+		if not v.retenido and not bool(ctrl_ev.detener):
 			margen = maxf(0.,d-parada)
 			u.motivo = "incorporación" if i==v.tramos.size()-1 else "cruce"
 	if lider_id>=0:
@@ -879,6 +890,8 @@ func paso(unidades: Array,dt: float,hora_sim := -1.) -> bool:
 		else:
 			desde_permiso.erase(v.coche)
 		var meta := minf(v.objetivo(),sqrt(7.*espacio))
+		if not ciudad.senales.is_empty():
+			meta = control_trafico.limite_velocidad(ciudad,v.punto,int(v.tramos[v.indice].get("via",0)),meta)
 		if v.reservado:
 			# La velocidad del conector ya limita los giros cerrados.
 			meta = minf(meta,v.tramos.back().vel)
@@ -901,6 +914,7 @@ func paso(unidades: Array,dt: float,hora_sim := -1.) -> bool:
 		_liberar_zonas_vehiculo(v,false)
 		if anterior!=v.indice and v.tramos[v.indice].g.is_empty():
 			v.retenido = false
+			control_trafico.limpiar_pare(v.coche)
 		_verificar_hitos(v,u)
 		if v.fase_est!="":
 			continue
@@ -1263,4 +1277,5 @@ func metricas_demanda_trafico() -> Dictionary:
 		"rutas_repetidas": rutas_repetidas,
 		"viajes_por_ambito": viajes_por_ambito.duplicate(),
 		"estacionamiento": estacionamiento.metricas(),
+		"control": control_trafico.metricas(),
 	}

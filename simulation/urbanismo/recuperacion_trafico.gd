@@ -104,6 +104,8 @@ func clasificar(desvio: RefCounted, id: int) -> Dictionary:
 	var v: RefCounted = desvio.urbanos.get(id, null)
 	if v != null and str(v.fase_est) != "":
 		return {"clase": "espera_justificada", "causa": "estacionado_o_maniobra", "cabeza": id, "cadena": [id], "en_ciclo": false}
+	if str(u.motivo) in ["semáforo", "PARE"]:
+		return {"clase": "espera_justificada", "causa": str(u.motivo), "cabeza": id, "cadena": [id], "en_ciclo": false}
 	if (v != null and bool(v.detenido)) or str(u.estado) == "sin ruta":
 		return {"clase": "sin_ruta_aislado", "causa": "sin_ruta", "cabeza": id, "cadena": [id], "en_ciclo": false}
 
