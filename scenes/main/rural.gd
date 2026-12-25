@@ -20,6 +20,7 @@ var lab := Lab.new()
 var ensayo := preload("res://ui/comparacion.gd").new()
 var hora_temporal := -1.
 var panel := preload("res://ui/monitor.gd").new()
+var diagnostico := preload("res://ui/diagnostico_trafico.gd").new()
 var preferencias := preload("res://ui/preferencias.gd").new()
 var hud := {}
 var desde_pausa := false
@@ -530,6 +531,9 @@ func _herramientas() -> void:
 	interfaz.add_child(panel)
 	panel.montar(self)
 	panel.hide()
+	interfaz.add_child(diagnostico)
+	diagnostico.montar(self)
+	diagnostico.hide()
 	interfaz.add_child(lab)
 	lab.montar(self)
 	lab.aplicar.connect(func(v: Dictionary) -> void: ensayo.aplicar(self,v))
@@ -614,7 +618,7 @@ func ajustar_vidrio(i: int) -> void:
 func ocultar_hud() -> void:
 	if not hud.is_empty():
 		return
-	for nodo: Control in [editor,panel,leyenda]:
+	for nodo: Control in [editor,panel,leyenda,diagnostico]:
 		hud[nodo] = nodo.visible
 		nodo.hide()
 
@@ -632,6 +636,7 @@ func capa(i: int) -> void:
 	if editor.ciudad:
 		cambios_capa = editor.ciudad.revision
 	guias.mostrar(i,mapa,bosque.efectivas() if i==7 else bosque.posiciones,trafico)
+	diagnostico.visible = i==4
 	if leyenda.is_inside_tree():
 		explicar()
 	terreno.material.set_shader_parameter("depurar",i if interfaz.visible else 0)
