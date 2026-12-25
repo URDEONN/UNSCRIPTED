@@ -130,6 +130,10 @@ static func tema(compacto := false) -> Theme:
 		t.set_stylebox(k,"HSlider",caja(SOL,0,2,3))
 	for k: String in ["grabber","grabber_highlight"]:
 		t.set_icon(k,"HSlider",svg('<circle cx="12" cy="12" r="10" fill="#f3ebd5" stroke="white" stroke-width="2"/>',20))
+	t.set_stylebox("scroll","VScrollBar",caja(Color("15161766"),3,0,4))
+	t.set_stylebox("grabber","VScrollBar",caja(Color("797a7ab8"),3,0,4))
+	t.set_stylebox("grabber_highlight","VScrollBar",caja(SOL,3,0,4))
+	t.set_stylebox("grabber_pressed","VScrollBar",caja(PAPEL,3,0,4))
 	return t
 
 static func principal(b: Button) -> void:

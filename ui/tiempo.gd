@@ -97,11 +97,10 @@ func _accesos() -> void:
 	accesos.visible = visible and not juego.editor.visible and not juego.menu.visible and not juego.lab.visible
 
 func centrar() -> void:
-	var x := (get_viewport_rect().size.x-size.x)*.5
-	if juego.leyenda.visible and x+size.x+10>juego.leyenda.position.x:
-		juego.leyenda.position.y = 72.
-
+	var x := floorf((get_viewport_rect().size.x-size.x)*.5)
 	position = Vector2(maxf(8.,x),10.)
+	if juego.has_method("ubicar_leyenda"):
+		juego.ubicar_leyenda()
 	if juego.panel.visible:
 		juego.panel.position.y = 70 if x<juego.panel.size.x+28 else 12
 
