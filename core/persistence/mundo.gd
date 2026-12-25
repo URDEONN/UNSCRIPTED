@@ -2,7 +2,7 @@ extends RefCounted
 ## Contrato de datos puros. No se guardan Resources, referencias a nodos ni índices derivados.
 const Ciudad = preload("res://simulation/urbanismo/ciudad.gd")
 const Transito = preload("res://simulation/vehicles/transito.gd")
-const VERSION := 3
+const VERSION := 4
 const Reloj = preload("res://core/reloj.gd")
 const PERFIL := ["perfil","inversa","ancho","calzada","vereda","berma","carriles","sentidos","laterales","kmh","camiones"]
 const MOVIL := ["id","tipo","sentido","s","avance","velocidad","deseada","aceleracion","frenando","estado","recorrido","orientacion","margen","separacion"]
@@ -21,7 +21,7 @@ func capturar(j: Node,id: String,nombre: String,creado: int) -> Dictionary:
 	var c: Ciudad = j.editor.ciudad
 	var t: Transito = j.trafico
 	var d := t.desvio
-	var s := {formato=VERSION,generador=j.mapa.generador,juego="0.2B.3",catalogo=t.catalogo,dimension=512,id=id,nombre=nombre,
+	var s := {formato=VERSION,generador=j.mapa.generador,juego="0.2B.4",catalogo=t.catalogo,dimension=512,id=id,nombre=nombre,
 		creado=creado,fecha=int(Time.get_unix_time_from_system()*1000),mundo=extraer(j,AMBIENTE),
 		camara=extraer(j.camara,CAMARA),pausa=j.anterior_pausa if j.menu.visible else j.pausado,
 		solar={segundos=j.reloj.segundos,factor=j.reloj.factor,faros=j.modo_faros},
@@ -33,7 +33,10 @@ func capturar(j: Node,id: String,nombre: String,creado: int) -> Dictionary:
 		pasos_desvio=d.pasos,recuperacion=d.guardar_recuperacion(),
 		demanda=(d.demanda.exportar() if d.demanda!=null else {}),
 		estacionamiento=d.estacionamiento.guardar(),
-		uso_carriles=d.uso_carriles.duplicate()}
+		uso_carriles=d.uso_carriles.duplicate(),
+		controles_cruce=_guardar_controles(c),
+		senales=_guardar_senales(c),
+		mobiliario=_guardar_mobiliario(c)}
 	s.mundo.hora = j.hora_guardada
 	# En la travesía la flota por sentido la fija la densidad, no el ajuste
 	# "por carril" del laboratorio; se guarda el valor real de la flota.
@@ -42,10 +45,18 @@ func capturar(j: Node,id: String,nombre: String,creado: int) -> Dictionary:
 		s.mundo.densidad_transito = j.densidad_transito
 	for o: Dictionary in c.objetos.values():
 		if o.clase=="via":
-			s.objetos.append({id=o.id,tipo=o.tipo,a=o.curva.get_point_position(0),b=o.curva.get_point_position(1),
-				control=o.control if o.control.is_finite() else null,pendiente=o.pendiente,media=o.media,vial=extraer(o,PERFIL)})
+			var vo := {id=o.id,tipo=o.tipo,a=o.curva.get_point_position(0),b=o.curva.get_point_position(1),
+				control=o.control if o.control.is_finite() else null,pendiente=o.pendiente,media=o.media,vial=extraer(o,PERFIL)}
+			if o.has("acera_cfg"):
+				vo.acera_cfg = o.acera_cfg.duplicate()
+			s.objetos.append(vo)
 		else:
-			s.objetos.append(extraer(o,TERRENO))
+			var lo := extraer(o,TERRENO)
+			if o.has("variante"):
+				lo.variante = int(o.variante)
+			if o.has("zona"):
+				lo.zona = str(o.zona)
+			s.objetos.append(lo)
 	for u in t.flota:
 		var v := extraer(u,MOVIL)
 		v.variante = u.variante
@@ -91,10 +102,11 @@ func cabecera(s: Dictionary) -> bool:
 	error = "Formato o generador incompatible"
 	var antigua: bool = s.get("formato")==1 and s.get("juego")=="0.2B"
 	var anterior: bool = s.get("formato")==2 and s.get("juego")=="0.2B.1"
-	var actual: bool = s.get("formato")==VERSION and s.get("juego") in ["0.2B.2","0.2B.3"]
-	if not (antigua or anterior or actual) or s.get("dimension")!=512:
+	var v3: bool = s.get("formato")==3 and s.get("juego") in ["0.2B.2","0.2B.3"]
+	var actual: bool = s.get("formato")==VERSION and s.get("juego") in ["0.2B.2","0.2B.3","0.2B.4"]
+	if not (antigua or anterior or v3 or actual) or s.get("dimension")!=512:
 		return false
-	if not (entero(s.get("generador"),1,Ciudad.Mapa.TRAVESIA if actual else (Ciudad.Mapa.ACTUAL if anterior else Ciudad.Mapa.HISTORICO)) and entero(s.get("catalogo",Transito.CANTIDAD_LEGACY),Transito.CANTIDAD_LEGACY,Transito.CANTIDAD_TIPOS)):
+	if not (entero(s.get("generador"),1,Ciudad.Mapa.TRAVESIA if (v3 or actual) else (Ciudad.Mapa.ACTUAL if anterior else Ciudad.Mapa.HISTORICO)) and entero(s.get("catalogo",Transito.CANTIDAD_LEGACY),Transito.CANTIDAD_LEGACY,Transito.CANTIDAD_TIPOS)):
 		return false
 	error = "Metadatos incompletos"
 	if not (s.get("id") is String and s.id.length()==32 and s.id.is_valid_hex_number() and s.get("nombre") is String and s.nombre.length()>=1 and s.nombre.length()<=64):
@@ -170,6 +182,8 @@ func preparar(s: Dictionary) -> Dictionary:
 				return {}
 			via.pendiente = o.pendiente
 			via.media = o.media
+			if o.has("acera_cfg") and o.acera_cfg is Dictionary:
+				via.acera_cfg = o.acera_cfg.duplicate()
 		else:
 			error = "Parcela o construcción inválida"
 			if not _lote(c,o):
@@ -189,6 +203,7 @@ func preparar(s: Dictionary) -> Dictionary:
 	c.siguiente = s.siguiente
 	c.historial.clear()
 	c.futuros.clear()
+	_cargar_extras(s,c)
 	var t: Transito = Transito.crear_para_restaurar(mapa,s.vehiculos,m.kmh,int(s.get("catalogo",Transito.CANTIDAD_LEGACY)))
 	t.desvio = Transito.Desvio.new(c)
 	t.resto = s.resto
@@ -215,7 +230,9 @@ func _lote(c: Ciudad,dato: Dictionary) -> bool:
 	if not solar and (o.edificio or o.tam!=Ciudad.MODELOS[o.tipo][1]):
 		return false
 	o.clase = "solar" if solar else "obra"
-	o.garaje = o.tipo in ["R01","R02","R03","R04","P01","P02"]
+	o.variante = int(dato.get("variante",o.id%6))
+	o.zona = str(dato.get("zona","Mixto"))
+	o.garaje = Ciudad.CatEdif.tiene_garaje(o.tipo) if not solar else false
 	o.uso = "Mixto" if solar else Ciudad.CLASES[o.tipo]
 	o.superficie = o.tam.x*o.tam.y if solar else Ciudad.AREAS[o.tipo]
 	o.pendiente = (o.maximo-o.minimo)/o.tam.length()
@@ -370,3 +387,49 @@ func _trafico(s: Dictionary,t: Transito,c: Ciudad) -> bool:
 	d.revisar()
 	d._arbitrar()
 	return true
+
+func _guardar_controles(c: Ciudad) -> Array:
+	var r := []
+	var ks: Array = c.controles_cruce.keys()
+	ks.sort()
+	for k: Vector2i in ks:
+		var v: Dictionary = c.controles_cruce[k]
+		r.append({x=k.x,y=k.y,tipo=str(v.get("tipo","ninguno")),ciclo=float(v.get("ciclo",37.)),fase_offset=float(v.get("fase_offset",0.)),prioritaria_via=int(v.get("prioritaria_via",-1))})
+	return r
+
+func _guardar_senales(c: Ciudad) -> Array:
+	var r := []
+	var ks: Array = c.senales.keys()
+	ks.sort()
+	for k: int in ks:
+		r.append(c.senales[k].duplicate())
+	return r
+
+func _guardar_mobiliario(c: Ciudad) -> Array:
+	var r := []
+	var ks: Array = c.mobiliario.keys()
+	ks.sort()
+	for k: int in ks:
+		r.append(c.mobiliario[k].duplicate())
+	return r
+
+func _cargar_extras(s: Dictionary, c: Ciudad) -> void:
+	var max_id := 0
+	if s.get("controles_cruce") is Array:
+		for item: Variant in s.controles_cruce:
+			if item is Dictionary:
+				var k := Vector2i(int(item.get("x",0)),int(item.get("y",0)))
+				c.controles_cruce[k] = {tipo=str(item.get("tipo","ninguno")),ciclo=float(item.get("ciclo",37.)),fase_offset=float(item.get("fase_offset",0.)),prioritaria_via=int(item.get("prioritaria_via",-1))}
+	if s.get("senales") is Array:
+		for item: Variant in s.senales:
+			if item is Dictionary:
+				var id_s := int(item.get("id",0))
+				c.senales[id_s] = item.duplicate()
+				max_id = maxi(max_id,id_s)
+	if s.get("mobiliario") is Array:
+		for item: Variant in s.mobiliario:
+			if item is Dictionary:
+				var id_m := int(item.get("id",0))
+				c.mobiliario[id_m] = item.duplicate()
+				max_id = maxi(max_id,id_m)
+	c.siguiente_extra = maxi(c.siguiente_extra, max_id + 1)

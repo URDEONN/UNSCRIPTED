@@ -311,6 +311,10 @@ func actualizar_faros() -> void:
 		oscuro = -cos(TAU*hora_temporal/24.)<.16
 	faros = modo==1 or (modo==2 and oscuro)
 	flota.material.set_shader_parameter("faros",faros)
+	if editor and editor.is_inside_tree():
+		var nivel_noche := 1.0 if oscuro else 0.0
+		editor.fabrica.material.set_shader_parameter("noche",nivel_noche)
+		editor.mobiliario.actualizar_iluminacion(faros or oscuro,camara.foco)
 	if trafico:
 		flota.proyectar(trafico,camara,faros)
 
@@ -372,6 +376,8 @@ func simular(dt: float) -> void:
 	flota.actualizar(trafico)
 	if faros:
 		flota.proyectar(trafico,camara,true)
+	if editor and editor.is_inside_tree() and trafico and trafico.desvio:
+		editor.senaletica.actualizar_luces(editor.ciudad,trafico.desvio.control_trafico,float(trafico.desvio.pasos)/30.0)
 	estelas.visible = calidad>0
 	if estelas.visible:
 		estelas.actualizar(trafico,flota.coches,camara.foco,tiempo,direccion*viento)

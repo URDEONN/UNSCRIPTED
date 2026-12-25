@@ -15,6 +15,13 @@ var juego: Node
 var ciudad: Ciudad
 var obras: Obras
 var fabrica := Arq.new()
+var veredas := preload("res://world/urbanismo/veredas.gd").new()
+var senaletica := preload("res://world/urbanismo/senaletica.gd").new()
+var demarcaciones := preload("res://world/urbanismo/demarcaciones.gd").new()
+var mobiliario := preload("res://world/urbanismo/mobiliario.gd").new()
+var red_peatonal := preload("res://simulation/urbanismo/red_peatonal.gd").new()
+var _rev_resumen := -1
+var _txt_resumen := ""
 var grupo := Node3D.new()
 var marcas := MeshInstance3D.new()
 var fantasma := MeshInstance3D.new()
@@ -69,6 +76,10 @@ func montar(rural: Node) -> void:
 	juego = rural
 	juego.interfaz.add_child(self)
 	juego.mundo.add_child(grupo)
+	grupo.add_child(veredas)
+	grupo.add_child(demarcaciones)
+	grupo.add_child(senaletica)
+	grupo.add_child(mobiliario)
 	grupo.add_child(marcas)
 	grupo.add_child(guias)
 	guias.material_override = tinta.duplicate()
@@ -150,6 +161,9 @@ func reiniciar(preparada: Ciudad = null,anteriores: Obras = null) -> void:
 		ciudad.cambio.connect(cambio)
 		ciudad.etapa.connect(mostrar)
 		ciudad.acceso_modificado.connect(_actualizar_acceso)
+		ciudad.detalle_modificado.connect(refrescar_capas_urbanas)
+	_rev_resumen = -1
+	refrescar_capas_urbanas()
 	seleccion = -1
 	limpiar()
 	if is_inside_tree() and visible:
@@ -162,6 +176,17 @@ func reconstruir() -> void:
 	for o: Dictionary in ciudad.objetos.values():
 		if o.clase!="via":
 			cambio(o,true)
+	refrescar_capas_urbanas()
+
+func refrescar_capas_urbanas() -> void:
+	if not ciudad:
+		return
+	veredas.reconstruir(ciudad)
+	demarcaciones.reconstruir(ciudad)
+	senaletica.reconstruir(ciudad)
+	mobiliario.reconstruir(ciudad)
+	red_peatonal.reconstruir(ciudad)
+	_rev_resumen = -1
 
 func boton(fila: Container,texto: String,accion: Callable) -> Button:
 	var b := Button.new()
@@ -374,9 +399,9 @@ func elegir(i: int) -> void:
 		acciones_solar()
 		boton(panel,"M · Cuadrícula",cuadricula)
 	elif i in [3,4,5]:
-		var tipos: Array = [["R01","R02","R03","R04"],["C01"],["P01","P02"]][i-3]
+		var tipos: Array = [ciudad.CatEdif.VIVIENDAS,["C01"],["P01","P02"]][i-3]
 		tipo = tipos[0]
-		detalle.text = "R para girar   ·   G para ajuste   ·   Se requiere un acceso a la calle"
+		detalle.text = "R para girar   ·   G para ajuste   ·   12 tipologías con garaje lateral" if i==3 else "R para girar   ·   G para ajuste   ·   Se requiere un acceso a la calle"
 		for codigo: String in tipos:
 			var info: Array = ciudad.MODELOS[codigo]
 			var b := ficha(info[0],codigo+"_"+str(ciudad.siguiente%3),modelo.bind(codigo))
@@ -396,6 +421,9 @@ func elegir(i: int) -> void:
 			if ciudad.vias[seleccion].perfil in ["par","unica"]:
 				boton(panel,"Invertir sentido",convertir.bind(true))
 			boton(panel,"Inspeccionar",inspeccionar)
+			boton(panel,"Vereda: alternar",_alternar_vereda_via)
+			boton(panel,"Equipar vía",_equipar_via_sel)
+			boton(panel,"Semáforo en cruce",_semaforo_via_sel)
 			cierre = boton(panel,"Cerrar al tráfico",cerrar_via)
 		else:
 			boton(panel,"Terminar obra",terminar)
@@ -736,6 +764,37 @@ func _process(_dt: float) -> void:
 	elif modo!=0:
 		prever(p)
 
+func _alternar_vereda_via() -> void:
+	if seleccion<=0 or not ciudad.vias.has(seleccion):
+		return
+	var v: Dictionary = ciudad.vias[seleccion]
+	var cur: String = str(v.get("acera_cfg",Ciudad.acera_defecto(v.tipo,v.perfil)).get("lado","ambos"))
+	var orden := ["ambos","derecha","izquierda","ninguno"]
+	var sig: String = orden[(orden.find(cur)+1)%orden.size()]
+	ciudad.configurar_acera(seleccion,{lado=sig,ancho=Ciudad.ACERA,franja_verde=(sig=="ambos")})
+	resultado = "Vereda vía #%d → %s"%[seleccion,sig]
+	mostrar_hasta = Time.get_ticks_msec()+2500
+
+func _equipar_via_sel() -> void:
+	if seleccion<=0 or not ciudad.vias.has(seleccion):
+		return
+	var n := ciudad.equipar_via(seleccion)
+	resultado = "Equipamiento colocado: %d elementos"%n
+	mostrar_hasta = Time.get_ticks_msec()+2500
+
+func _semaforo_via_sel() -> void:
+	if seleccion<=0 or not ciudad.vias.has(seleccion):
+		return
+	var v: Dictionary = ciudad.vias[seleccion]
+	var cambiados := 0
+	for k: Vector2i in v.cortes:
+		var actual := str(ciudad.controles_cruce.get(k,{}).get("tipo","ninguno"))
+		var nuevo := "semaforo" if actual!="semaforo" else "pare"
+		ciudad.configurar_cruce(k,{tipo=nuevo})
+		cambiados += 1
+	resultado = "Cruces actualizados: %d"%cambiados
+	mostrar_hasta = Time.get_ticks_msec()+2500
+
 func resumen() -> void:
 	if modo==TALA:
 		estado.text = "TALA   /   %s   ·   %d talados"%["Individual" if not radio_tala else "Radio %d m"%radio_tala,ciudad.talados.size()]
@@ -743,22 +802,26 @@ func resumen() -> void:
 	if modo==1:
 		estado.text = resumen_perfil
 		return
-	var listas := 0
-	var plazas := 0
-	var vacias := 0
-	var curso := 0
-	for o: Dictionary in ciudad.objetos.values():
-		if o.clase=="solar" and not o.edificio:
-			vacias += 1
-		if o.tipo.begins_with("R") and o.clase=="obra":
-			if o.etapa==5:
-				listas += 1
-				plazas += ciudad.MODELOS[o.tipo][3]
-			else:
-				curso += 1
-	estado.text = "%s   /   %d %s · %d en obra · %d %s   /   Capacidad %d · Población 0   /   G %s"%[
-		MODOS[modo],listas,"vivienda" if listas==1 else "viviendas",curso,vacias,
-		"solar" if vacias==1 else "solares",plazas,("asistido" if ajuste else "libre")+(" · M 1 m" if reticula else "")]
+	if _rev_resumen!=ciudad.revision:
+		_rev_resumen = ciudad.revision
+		var listas := 0
+		var plazas := 0
+		var vacias := 0
+		var curso := 0
+		for o: Dictionary in ciudad.objetos.values():
+			if o.clase=="solar" and not o.edificio:
+				vacias += 1
+			if o.tipo.begins_with("R") and o.clase=="obra":
+				if o.etapa==5:
+					listas += 1
+					plazas += ciudad.MODELOS[o.tipo][3]
+				else:
+					curso += 1
+		_txt_resumen = "%s   /   %d %s · %d en obra · %d %s   /   Capacidad %d · Mob %d · G %s"%[
+			MODOS[modo],listas,"vivienda" if listas==1 else "viviendas",curso,vacias,
+			"solar" if vacias==1 else "solares",plazas,ciudad.mobiliario.size(),("asistido" if ajuste else "libre")+(" · M 1 m" if reticula else "")]
+	if estado.text!=_txt_resumen:
+		estado.text = _txt_resumen
 	if modo==0:
 		if seleccion<0:
 			detalle.text = "1–6 herramientas   ·   Clic para inspeccionar   ·   Esc para salir"
@@ -943,6 +1006,7 @@ func cambio(o: Dictionary,alta: bool) -> void:
 	if o.clase=="via":
 		if not alta and seleccion==o.id and not ciudad.vias.has(o.id):
 			seleccion = -1
+		refrescar_capas_urbanas()
 		return
 	if not alta:
 		if seleccion==o.id:
@@ -958,7 +1022,8 @@ func cambio(o: Dictionary,alta: bool) -> void:
 		contorno(g,o)
 		m.mesh = g.malla()
 		m.material_override = StandardMaterial3D.new()
-		m.material_override.albedo_color = Color("dfcf93")
+		var col_zona := {"Mixto":"dfcf93","Residencial":"95cf8b","Comercial":"7db3d8","Pública":"c9a8de"}.get(str(o.get("zona","Mixto")),"dfcf93")
+		m.material_override.albedo_color = Color(col_zona)
 		m.material_override.cull_mode = BaseMaterial3D.CULL_DISABLED
 		m.visible = is_visible_in_tree()
 		grupo.add_child(m)
@@ -987,15 +1052,19 @@ func mostrar(o: Dictionary) -> void:
 	if o.etapa<5 or o.via<0:
 		return
 	var g := Geo.new()
-	for x: float in [0.,o.tam.x*.5-2.3]:
-		if x>0 and o.tipo not in ["R02","R03","R04","P01","P02"]:
-			continue
-		var a: Vector2 = o.acceso+Vector2(x,0).rotated(o.giro)
-		var b: Vector2 = o.salida if x else o.frente
-		var largo := a.distance_to(b)-float(ciudad.vias[o.via].ancho)*.5+.05
-		var dir := a.direction_to(b)
-		for i in ceili(largo*2):
-			linea(g,a+dir*i*.5,a+dir*minf(largo,(i+1)*.5),1.7 if x else .72,Color.WHITE.darkened(.15 if i%4==0 else .045))
+	var a_p: Vector2 = o.acceso
+	var b_p: Vector2 = o.frente
+	var largo_p := a_p.distance_to(b_p)-float(ciudad.vias[o.via].ancho)*.5+.05
+	var dir_p := a_p.direction_to(b_p)
+	for i in ceili(maxf(0.,largo_p)*2):
+		linea(g,a_p+dir_p*i*.5,a_p+dir_p*minf(largo_p,(i+1)*.5),.72,Color.WHITE.darkened(.15 if i%4==0 else .045))
+	for pl: Dictionary in Ciudad.plazas_edificio(o,ciudad.vias):
+		var ap: Vector2 = pl.punto
+		var bp: Vector2 = pl.entrada_calzada
+		var l_d := ap.distance_to(bp)-float(ciudad.vias[o.via].calzada)*.5+.05
+		var d_d := ap.direction_to(bp)
+		for i in ceili(maxf(0.,l_d)*2):
+			linea(g,ap+d_d*i*.5,ap+d_d*minf(l_d,(i+1)*.5),1.55,Color.WHITE.darkened(.18 if i%4==0 else .06))
 	if not g.puntos.is_empty():
 		var camino := MeshInstance3D.new()
 		camino.mesh = g.malla()

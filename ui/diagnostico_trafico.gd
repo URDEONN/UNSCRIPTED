@@ -60,6 +60,9 @@ func montar(j: Node) -> void:
 	var ed = j.get("editor")
 	if ed is Control:
 		ed.visibility_changed.connect(_programar_reubicar)
+		ed.resized.connect(_programar_reubicar)
+	if acc is Control:
+		acc.resized.connect(_programar_reubicar)
 	var ley = j.get("leyenda")
 	if ley is Control:
 		ley.visibility_changed.connect(_programar_reubicar)

@@ -102,7 +102,9 @@ func centrar() -> void:
 	if juego.has_method("ubicar_leyenda"):
 		juego.ubicar_leyenda()
 	if juego.panel.visible:
-		juego.panel.position.y = 70 if x<juego.panel.size.x+28 else 12
+		var y_mon := 70. if x<juego.panel.custom_minimum_size.x+28. else 12.
+		if juego.panel.position.y!=y_mon:
+			juego.panel.position.y = y_mon
 
 func _elegir_hora(h: int) -> void:
 	if HORARIO.has(h):
