@@ -10,7 +10,8 @@ const FORMAS := [
 	'<path fill="white" d="M1 19L12 8L9 5L14 1L23 10L19 15L15 11L4 22Q3 23 1 21Z"/>',
 	"axe",
 	'<path fill="white" fill-rule="evenodd" d="M7 2H17Q19 2 19 4V17Q19 19 17 19H13.5V22H10.5V19H7Q5 19 5 17V4Q5 2 7 2ZM12 4.5A2 2 0 1 0 12 8.5A2 2 0 1 0 12 4.5ZM12 9A2 2 0 1 0 12 13A2 2 0 1 0 12 9ZM12 13.5A2 2 0 1 0 12 17.5A2 2 0 1 0 12 13.5Z"/>',
-	'<path fill="white" fill-rule="evenodd" d="M10 2H18V5H15V6H12V20H16V22H6V20H10V4H10ZM14.5 6H17.5V7.6H14.5Z"/>'
+	'<path fill="white" fill-rule="evenodd" d="M10 2H18V5H15V6H12V20H16V22H6V20H10V4H10ZM14.5 6H17.5V7.6H14.5Z"/>',
+	'<path fill="white" d="M3 3H11V11H3ZM13 3H21V11H13ZM3 13H11V21H3ZM13 13H21V21H13Z"/>'
 ]
 var auxiliar := HBoxContainer.new()
 var base := PanelContainer.new()
@@ -72,7 +73,7 @@ func instalar(e: Node) -> void:
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.accessibility_name = e.MODOS[i]
 		b.add_theme_constant_override("v_separation",1)
-		b.tooltip_text = ("%s · %d"%[e.MODOS[i],i+1]) if i<6 else ("Retirar obra, vía, señal o mobiliario" if i==6 else ("Talar árboles individuales o por área" if i==7 else ("%s · %s"%[e.MODOS[i],"9" if i==8 else "0"])))
+		b.tooltip_text = ("%s · %d"%[e.MODOS[i],i+1]) if i<6 else ("Retirar obra, vía, señal o mobiliario" if i==6 else ("Talar árboles individuales o por área" if i==7 else ("%s · %s"%[e.MODOS[i],"9" if i==8 else ("0" if i==9 else "P")])))
 		b.add_to_group("ayuda_ui")
 		b.set_meta("pista",b.tooltip_text)
 		b.draw.connect(_indicador.bind(b,i))
@@ -134,7 +135,7 @@ func adaptar() -> void:
 	editor.custom_minimum_size.x = minf(980*k,w-28.)
 	for b: Button in editor.barra.get_children():
 		b.add_theme_constant_override("icon_max_width",roundi(54*k))
-		b.add_theme_font_size_override("font_size",roundi(20*k))
+		b.add_theme_font_size_override("font_size",roundi(17*k))
 		b.custom_minimum_size = Vector2(0,85*k)
 	for b: Button in editor.panel.get_children():
 		if b is Ficha:

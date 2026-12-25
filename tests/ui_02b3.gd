@@ -150,7 +150,7 @@ func construccion() -> void:
 		exigir(b.icon!=null and not b.tooltip_text.is_empty(),"icono "+str(i))
 		await pulsar(b)
 		exigir(e.modo==i and c.revision==rev and not e.inicio.is_finite(),"pulsar "+str(i))
-		await foto(["barra","vias","parcelas","casas","comercio","servicios","demoler","tala","trafico","urbano"][i],e)
+		await foto(["barra","vias","parcelas","casas","comercio","servicios","demoler","tala","trafico","urbano","suelo"][i],e)
 		if i==1:
 			for k in [1,2,0]:
 				await pulsar(e.panel.get_child(k))

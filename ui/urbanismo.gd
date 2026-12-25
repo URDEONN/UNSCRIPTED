@@ -6,13 +6,19 @@ const Barrio = preload("res://simulation/urbanismo/barrio.gd")
 const Obras = preload("res://world/urbanismo/obras.gd")
 const Arq = preload("res://world/urbanismo/arquitectura.gd")
 const Geo = preload("res://rendering/geometria.gd")
-const MODOS := ["Elegir","Vías","Parcelas","Casas","Comercio","Servicios","Demoler","Tala","Tráfico","Urbano"]
+const MODOS := ["Elegir","Vías","Parcelas","Casas","Comercio","Servicios","Demoler","Tala","Tráfico","Urbano","Suelo"]
 const TALA := 7
 const TRAFICO := 8
 const URBANO := 9
+const SUELO := 10
 var sub_casas := 0
+var sub_comercio := 0
+var sub_servicios := 0
 var sub_trafico := 0
 var sub_urbano := 0
+var radio_suelo := 4.0
+var tipo_suelo := "hormigon"
+var pintando_suelo := false
 var fantasma_extra: Node3D = null
 var extra_clave := ""
 var extra_nodo := Vector2i.ZERO
@@ -25,18 +31,34 @@ const GRUPOS_CASAS := [
 	["Urbano Chile", ["R04","R06","R07","R08","R09"]],
 	["Norteamérica", ["R11","R12"]]
 ]
+const GRUPOS_COMERCIO := [
+	["Barrio", ["C01","C02","C05","C08"]],
+	["Gran / Vial", ["C03","C04","C06","C07"]]
+]
+const GRUPOS_SERVICIOS := [
+	["Cívico / Emerg.", ["P01","P02","P03","P04"]],
+	["Educ. / Cultura", ["P05","P08","P09"]],
+	["Plazas / Transp.", ["P06","P07","P10"]]
+]
 const GRUPOS_TRAFICO := [
 	["Cruces", ["ctrl_semaforo","ctrl_pare","ctrl_ceda","ctrl_ninguno"]],
 	["Señales", ["sig_vel_max_30","sig_vel_max_50","sig_resalto","sig_no_virar_izq","sig_no_virar_der","sig_paso_peatonal","sig_zona_escolar"]]
 ]
 const GRUPOS_URBANO := [
 	["Vial / Luz", ["mob_farol","mob_poste_electrico","mob_hidrante","mob_bolardo","mob_letrero_calle","mob_barrera_vial"]],
-	["Plaza / Vereda", ["mob_banca","mob_basurero","mob_paradero","mob_jardinera","mob_arbol_urbano","mob_reja"]]
+	["Vereda", ["mob_banca","mob_basurero","mob_paradero","mob_jardinera","mob_arbol_urbano","mob_reja"]],
+	["Plaza / Ocio", ["mob_fuente_agua","mob_juegos_plaza","mob_kiosco","mob_reloj_plaza","mob_bandera","mob_bicicletero"]]
 ]
+const PAVIMENTOS_UI := ["asfalto","hormigon","adoquin","maicillo","tierra","cesped","quitar"]
 const NOMBRES_CORTOS_CASAS := {
 	"R01":"Cabaña sur","R02":"Familiar","R03":"Sureña cont.","R04":"Mediterránea",
 	"R05":"Rural corredor","R06":"Social 1 piso","R07":"Pareada 2P","R08":"Contemporánea",
-	"R09":"Media-alta","R10":"Parcela amplia","R11":"Craftsman","R12":"Ranch"
+	"R09":"Media-alta","R10":"Parcela amplia","R11":"Craftsman","R12":"Ranch",
+	"C01":"Almacén Junco","C02":"Panadería/Café","C03":"Supermercado","C04":"Servicentro",
+	"C05":"Farmacia","C06":"Taller mec.","C07":"Ferretería","C08":"Mercado",
+	"P01":"Municipio","P02":"Comisaría","P03":"Bomberos","P04":"CESFAM",
+	"P05":"Escuela","P06":"Plaza Armas","P07":"Multicancha","P08":"Biblioteca",
+	"P09":"Iglesia sur","P10":"Estacionam."
 }
 const NOMBRES_EXTRA := {
 	"ctrl_semaforo":"Semáforo","ctrl_pare":"PARE","ctrl_ceda":"CEDA","ctrl_ninguno":"Sin control",
@@ -44,7 +66,11 @@ const NOMBRES_EXTRA := {
 	"sig_no_virar_izq":"No virar ←","sig_no_virar_der":"No virar →","sig_paso_peatonal":"Paso peatonal","sig_zona_escolar":"Zona escolar",
 	"mob_farol":"Farol","mob_poste_electrico":"Poste eléc.","mob_hidrante":"Hidrante","mob_bolardo":"Bolardo",
 	"mob_letrero_calle":"Nombre calle","mob_barrera_vial":"Barrera vial","mob_banca":"Banca","mob_basurero":"Basurero",
-	"mob_paradero":"Paradero","mob_jardinera":"Jardinera","mob_arbol_urbano":"Árbol urbano","mob_reja":"Reja"
+	"mob_paradero":"Paradero","mob_jardinera":"Jardinera","mob_arbol_urbano":"Árbol urbano","mob_reja":"Reja",
+	"mob_fuente_agua":"Fuente agua","mob_juegos_plaza":"Juegos plaza","mob_kiosco":"Kiosco",
+	"mob_reloj_plaza":"Reloj plaza","mob_bandera":"Bandera","mob_bicicletero":"Bicicletero",
+	"pav_asfalto":"Asfalto","pav_hormigon":"Hormigón","pav_adoquin":"Adoquín",
+	"pav_maicillo":"Maicillo","pav_tierra":"Tierra","pav_cesped":"Césped","pav_quitar":"Quitar"
 }
 var radio_tala := 0.
 var elegidos := []
@@ -57,6 +83,7 @@ var veredas := preload("res://world/urbanismo/veredas.gd").new()
 var senaletica := preload("res://world/urbanismo/senaletica.gd").new()
 var demarcaciones := preload("res://world/urbanismo/demarcaciones.gd").new()
 var mobiliario := preload("res://world/urbanismo/mobiliario.gd").new()
+var pavimentos := preload("res://world/urbanismo/pavimentos.gd").new()
 var red_peatonal := preload("res://simulation/urbanismo/red_peatonal.gd").new()
 var _rev_resumen := -1
 var _txt_resumen := ""
@@ -119,6 +146,7 @@ func montar(rural: Node) -> void:
 	grupo.add_child(demarcaciones)
 	grupo.add_child(senaletica)
 	grupo.add_child(mobiliario)
+	grupo.add_child(pavimentos)
 	grupo.add_child(marcas)
 	grupo.add_child(guias)
 	guias.material_override = tinta.duplicate()
@@ -224,6 +252,8 @@ func refrescar_capas_urbanas() -> void:
 	demarcaciones.reconstruir(ciudad)
 	senaletica.reconstruir(ciudad)
 	mobiliario.reconstruir(ciudad)
+	pavimentos.reconstruir(ciudad)
+	juego.bosque.actualizar_pavimentos(ciudad.pavimentos)
 	red_peatonal.reconstruir(ciudad)
 	_rev_resumen = -1
 
@@ -446,24 +476,43 @@ func elegir(i: int) -> void:
 		acciones_solar()
 		boton(panel,"M · Cuadrícula",cuadricula)
 	elif i in [3,4,5]:
-		var tipos: Array = [GRUPOS_CASAS[sub_casas][1],["C01"],["P01","P02"]][i-3]
+		var grupos_cat: Array = [GRUPOS_CASAS, GRUPOS_COMERCIO, GRUPOS_SERVICIOS][i-3]
+		var idx_g: int = [sub_casas, sub_comercio, sub_servicios][i-3]
+		var tipos: Array = grupos_cat[idx_g][1]
 		tipo = tipos[0]
 		detalle.text = "R para girar   ·   G para ajuste   ·   12 tipologías con garaje lateral" if i==3 else "R para girar   ·   G para ajuste   ·   Se requiere un acceso a la calle"
-		if i==3:
-			for gi in GRUPOS_CASAS.size():
-				var gb := boton(subbarra,str(GRUPOS_CASAS[gi][0]),func() -> void:
-					sub_casas = gi
-					elegir(3))
-				gb.custom_minimum_size.y = 32
-				gb.add_theme_font_size_override("font_size",14)
-				gb.toggle_mode = true
-				gb.set_pressed_no_signal(gi==sub_casas)
+		for gi in grupos_cat.size():
+			var gb := boton(subbarra,str(grupos_cat[gi][0]),func() -> void:
+				if i==3: sub_casas = gi
+				elif i==4: sub_comercio = gi
+				else: sub_servicios = gi
+				elegir(i))
+			gb.custom_minimum_size.y = 32
+			gb.add_theme_font_size_override("font_size",14)
+			gb.toggle_mode = true
+			gb.set_pressed_no_signal(gi==idx_g)
 		for codigo: String in tipos:
 			var info: Array = ciudad.MODELOS[codigo]
 			var rotulo: String = str(NOMBRES_CORTOS_CASAS.get(codigo,info[0]))
 			var b := ficha(rotulo,codigo+"_"+str(ciudad.siguiente%3),modelo.bind(codigo))
-			b.descripcion = "%s · %s · %d m² · %d planta(s) · requiere acceso vial"%[ciudad.CLASES[codigo],info[5],ciudad.AREAS[codigo],info[2]]
-			b.descripcion += " · %d × %d m"%[info[1].x,info[1].y]
+			b.descripcion = "%s · %s · %d m² · %d planta(s) · %d puestos · %d × %d m"%[info[0],info[5],ciudad.AREAS[codigo],info[2],info[4],info[1].x,info[1].y]
+	elif i==SUELO:
+		extra_clave = "pav_" + tipo_suelo
+		for tam_b: float in [2.0, 4.0, 8.0, 12.0]:
+			var gb := boton(subbarra,"%d m"%int(tam_b),func() -> void:
+				radio_suelo = tam_b * 0.5
+				elegir(SUELO))
+			gb.custom_minimum_size.y = 32
+			gb.add_theme_font_size_override("font_size",14)
+			gb.toggle_mode = true
+			gb.set_pressed_no_signal(is_equal_approx(radio_suelo, tam_b * 0.5))
+		for pv: String in PAVIMENTOS_UI:
+			var pk := "pav_" + pv
+			var b := ficha(str(NOMBRES_EXTRA.get(pk,pv)),pk,func() -> void:
+				tipo_suelo = pv
+				_elegir_extra(pk))
+			b.descripcion = "Arrastra sobre el terreno para quitar pavimento" if pv=="quitar" else "Arrastra sobre el terreno para pintar %s"%str(NOMBRES_EXTRA.get(pk,pv)).to_lower()
+		_elegir_extra(extra_clave)
 	elif i==TRAFICO:
 		var g_items: Array = GRUPOS_TRAFICO[sub_trafico][1]
 		extra_clave = str(g_items[0])
@@ -581,11 +630,11 @@ func cerrar_via() -> void:
 	juego.menu.cambios = true
 
 func indicar() -> void:
-	if modo not in [2,3,4,5,TRAFICO,URBANO]:
+	if modo not in [2,3,4,5,TRAFICO,URBANO,SUELO]:
 		return
 	for b: Button in panel.get_children():
 		if b is Ficha:
-			if modo in [TRAFICO,URBANO]:
+			if modo in [TRAFICO,URBANO,SUELO]:
 				b.marcar(b.clave==extra_clave)
 			else:
 				b.marcar(b.clave.begins_with(tipo+"_"))
@@ -595,7 +644,7 @@ func indicar() -> void:
 			if "×" not in b.text:
 				continue
 			activa = b.text.begins_with("%d ×"%ancho)
-		elif modo in [3,TRAFICO,URBANO]:
+		elif modo in [3,4,5,TRAFICO,URBANO,SUELO]:
 			continue
 		b.toggle_mode = true
 		b.set_pressed_no_signal(activa)
@@ -607,6 +656,8 @@ func _elegir_extra(clave: String) -> void:
 		detalle.text = "%s · haz clic sobre una intersección"%str(NOMBRES_EXTRA.get(clave,clave))
 	elif clave.begins_with("sig_"):
 		detalle.text = "%s · haz clic junto a una vía · R girar"%str(NOMBRES_EXTRA.get(clave,clave))
+	elif clave.begins_with("pav_"):
+		detalle.text = "Pavimento %s · brocha %d m · clic o arrastra sobre el suelo"%[str(NOMBRES_EXTRA.get(clave,clave)), int(round(radio_suelo * 2.0))]
 	else:
 		detalle.text = "%s · haz clic en vereda/plaza · R girar"%str(NOMBRES_EXTRA.get(clave,clave))
 	indicar()
@@ -712,6 +763,8 @@ func entrada(e: InputEvent) -> bool:
 			elegir(e.keycode-KEY_1)
 		elif e.keycode==KEY_0:
 			elegir(URBANO)
+		elif e.keycode==KEY_P:
+			elegir(SUELO)
 		elif e.is_action_pressed("invertir_via") and modo==1:
 			invertir()
 		elif e.keycode==KEY_G:
@@ -730,17 +783,30 @@ func entrada(e: InputEvent) -> bool:
 		else:
 			return false
 		return true
-	if e is InputEventMouseButton and e.pressed:
-		if e.button_index==MOUSE_BUTTON_RIGHT:
+	if e is InputEventMouseButton:
+		if not e.pressed and e.button_index==MOUSE_BUTTON_LEFT:
+			pintando_suelo = false
+			return false
+		if e.pressed and e.button_index==MOUSE_BUTTON_RIGHT:
+			pintando_suelo = false
 			cancelar()
 			return true
-		if e.button_index==MOUSE_BUTTON_LEFT and not e.double_click:
+		if e.pressed and e.button_index==MOUSE_BUTTON_LEFT and not e.double_click:
 			if get_global_rect().has_point(e.position):
 				return true
 			var p := punto(e.position)
 			if p.is_finite():
+				if modo==SUELO:
+					pintando_suelo = true
 				confirmar(p)
 			return true
+	if e is InputEventMouseMotion and pintando_suelo and modo==SUELO:
+		if not get_global_rect().has_point(e.position):
+			var pm := punto(e.position)
+			if pm.is_finite():
+				if ciudad.pintar_pavimento(pm, radio_suelo, tipo_suelo) > 0:
+					juego.menu.cambios = true
+		return true
 	return false
 
 func cancelar() -> void:
@@ -812,6 +878,14 @@ func confirmar(p: Vector2) -> void:
 				var b: Vector2 = v.curva.sample_baked(v.largo)
 				prolongacion = a if p.distance_to(a)<p.distance_to(b) else b
 			elegir(0)
+		return
+	if modo==SUELO:
+		var n_p := ciudad.pintar_pavimento(p, radio_suelo, tipo_suelo)
+		if n_p > 0:
+			juego.menu.cambios = true
+			resultado = "Pavimento %s: %d celdas"%[tipo_suelo, n_p]
+			mostrar_hasta = Time.get_ticks_msec()+2000
+			detalle.text = resultado
 		return
 	if modo in [TRAFICO,URBANO]:
 		prever(p)
@@ -1030,7 +1104,7 @@ func prever(p: Vector2) -> void:
 	if modo==TALA:
 		_prever_tala(p,g)
 		return
-	if modo in [TRAFICO,URBANO]:
+	if modo in [TRAFICO,URBANO,SUELO]:
 		_prever_extra(p,g)
 		return
 	if modo==6:
@@ -1129,6 +1203,23 @@ func _prever_extra(p: Vector2, g: Geo) -> void:
 	if is_instance_valid(fantasma_extra):
 		fantasma_extra.free()
 		fantasma_extra = null
+	if extra_clave.begins_with("pav_"):
+		extra_pos = p
+		extra_valido = true
+		var r := radio_suelo
+		var a := Vector2(p.x - r, p.y - r)
+		var b := Vector2(p.x + r, p.y - r)
+		var c2 := Vector2(p.x + r, p.y + r)
+		var d2 := Vector2(p.x - r, p.y + r)
+		linea(g, a, b, 0.14)
+		linea(g, b, c2, 0.14)
+		linea(g, c2, d2, 0.14)
+		linea(g, d2, a, 0.14)
+		tinta.albedo_color = Color("da7666") if tipo_suelo=="quitar" else Color("6bb695")
+		marcas.mesh = g.malla()
+		marcas.show()
+		detalle.text = "Pavimento %s · brocha %d m · clic o arrastra"%[str(NOMBRES_EXTRA.get(extra_clave,tipo_suelo)), int(round(r * 2.0))]
+		return
 	if extra_clave.begins_with("ctrl_"):
 		var mejor_d := 14.0
 		var mejor_n := Vector2i.ZERO

@@ -115,6 +115,36 @@ func escenario_a_barrio() -> void:
 		if not FileAccess.file_exists("res://ui/previews/" + clave_e + ".png"):
 			faltan_png.append(clave_e + ".png")
 	ok(faltan_png.is_empty(), "miniaturas 3D PreviewLab presentes (faltan=%s)" % str(faltan_png))
+	# Validar catálogo ampliado: 8 comercios, 10 servicios, 18 mobiliario y pavimentos.
+	var arq_t = preload("res://world/urbanismo/arquitectura.gd").new()
+	var faltan_cat: Array[String] = []
+	for tc_id: String in CatEdif.COMERCIOS:
+		var m_c: ArrayMesh = arq_t.modelo(tc_id, 5, 0)
+		if m_c == null or m_c.get_surface_count() == 0 or not FileAccess.file_exists("res://ui/previews/" + tc_id + "_0.png"):
+			faltan_cat.append(tc_id)
+	for ts_id: String in CatEdif.SERVICIOS:
+		var m_s: ArrayMesh = arq_t.modelo(ts_id, 5, 0)
+		if m_s == null or m_s.get_surface_count() == 0 or not FileAccess.file_exists("res://ui/previews/" + ts_id + "_0.png"):
+			faltan_cat.append(ts_id)
+	ok(CatEdif.COMERCIOS.size() == 8 and CatEdif.SERVICIOS.size() == 10 and faltan_cat.is_empty(), "catálogo comercio/servicios válido (faltan=%s)" % str(faltan_cat))
+	var mob_t = preload("res://world/urbanismo/mobiliario.gd").new()
+	var faltan_mob: Array[String] = []
+	for tm_id: String in Ciudad.TIPOS_MOBILIARIO:
+		var m_m: ArrayMesh = mob_t._malla(tm_id)
+		if m_m == null or m_m.get_surface_count() == 0 or not FileAccess.file_exists("res://ui/previews/mob_" + tm_id + ".png"):
+			faltan_mob.append(tm_id)
+	mob_t.free()
+	ok(Ciudad.TIPOS_MOBILIARIO.size() == 18 and faltan_mob.is_empty(), "catálogo 18 mobiliarios válido (faltan=%s)" % str(faltan_mob))
+	# Validar herramienta de pavimentación (todos los tipos, respeto a calzadas, borrado y malla).
+	var p_libre := Vector2(-20.0, yb - 56.0)
+	var n_pintados := c.pintar_pavimento(p_libre, 6.0, "adoquin")
+	var n_asfalto := c.pintar_pavimento(p_libre + Vector2(14.0, 0.0), 4.0, "asfalto")
+	var pav_v = preload("res://world/urbanismo/pavimentos.gd").new()
+	pav_v.reconstruir(c)
+	var tiene_malla_pav := pav_v.get_child_count() > 0
+	pav_v.free()
+	var n_borrados := c.pintar_pavimento(p_libre + Vector2(14.0, 0.0), 4.0, "quitar")
+	ok(n_pintados > 0 and n_asfalto > 0 and n_borrados > 0 and tiene_malla_pav, "pavimentación pinta, borra y construye malla (%d/%d/%d)" % [n_pintados, n_asfalto, n_borrados])
 
 func escenario_b_intersecciones() -> void:
 	print("--- ESCENARIO B: Intersecciones reguladas y semáforos ---")
@@ -257,12 +287,14 @@ func escenario_d_estres() -> void:
 		controles_cruce = mundo_p._guardar_controles(c),
 		senales = mundo_p._guardar_senales(c),
 		mobiliario = mundo_p._guardar_mobiliario(c),
+		pavimentos = mundo_p._guardar_pavimentos(c),
 	}
 	var c2 := Ciudad.new(mapa)
 	mundo_p._cargar_extras(datos_ser, c2)
 	ok(c2.senales.size() == n_senales_antes and n_senales_antes > 0, "persistencia conserva señales CONASET (%d)" % c2.senales.size())
 	ok(c2.mobiliario.size() == n_mob_antes and n_mob_antes > 0, "persistencia conserva mobiliario (%d)" % c2.mobiliario.size())
 	ok(c2.controles_cruce.size() == n_ctrl_antes and n_ctrl_antes > 0, "persistencia conserva controles de cruce (%d)" % c2.controles_cruce.size())
+	ok(c2.pavimentos.size() == c.pavimentos.size(), "persistencia conserva pavimentos (%d)" % c2.pavimentos.size())
 
 	# Verificar bloqueo de demolición de vía ocupada.
 	var t := Transito.new(mapa, 32)

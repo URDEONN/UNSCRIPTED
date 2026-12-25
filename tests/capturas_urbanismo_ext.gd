@@ -183,7 +183,61 @@ func _ejecutar() -> void:
 	juego.editor.sub_urbano = 0
 	juego.editor.elegir(9)
 	await _foto(juego, "11_menu_urbano_miniaturas3d.png", Vector3(-10.0, 0.0, yb - 36.0), 38.0, 34.0, -28.0)
+	# 6c. Menús ampliados Comercio, Servicios y Suelo (pavimentación).
+	juego.editor.sub_comercio = 1
+	juego.editor.elegir(4)
+	await _foto(juego, "15_menu_comercio_miniaturas3d.png", Vector3(-16.0, 0.0, yb - 45.0), 48.0, 36.0, -18.0)
+	juego.editor.sub_servicios = 0
+	juego.editor.elegir(5)
+	await _foto(juego, "16_menu_servicios_miniaturas3d.png", Vector3(-16.0, 0.0, yb - 45.0), 48.0, 36.0, -18.0)
+	juego.editor.tipo_suelo = "adoquin"
+	juego.editor.elegir(10)
+	await _foto(juego, "17_menu_suelo_pavimentos.png", Vector3(-16.0, 0.0, yb - 45.0), 48.0, 36.0, -18.0)
 	juego.editor.abrir()
+
+	# 6d. Distrito cívico-comercial con TODOS los nuevos comercios (C01..C08), servicios (P01..P10),
+	#     plaza de armas, mobiliario de ocio y pavimentos (adoquín, hormigón, maicillo, asfalto).
+	var xs_d := -180.0
+	var yd := yb - 236.0
+	_via(c, Vector2(xs_d, yd), Vector2(xs_d + 185.0, yd))
+	_via(c, Vector2(xs_d, yd + 40.0), Vector2(xs_d + 185.0, yd + 40.0))
+	_edif_forzado(c, "C01", Vector2(xs_d + 14.0, yd - 12.0), 0.0, 0)
+	_edif_forzado(c, "C02", Vector2(xs_d + 30.0, yd - 12.0), 0.0, 0)
+	_edif_forzado(c, "C03", Vector2(xs_d + 54.0, yd - 14.0), 0.0, 0)
+	_edif_forzado(c, "C04", Vector2(xs_d + 80.0, yd - 15.0), 0.0, 0)
+	_edif_forzado(c, "C05", Vector2(xs_d + 104.0, yd - 12.0), 0.0, 0)
+	_edif_forzado(c, "C06", Vector2(xs_d + 126.0, yd - 13.0), 0.0, 0)
+	_edif_forzado(c, "C07", Vector2(xs_d + 150.0, yd - 13.5), 0.0, 0)
+	_edif_forzado(c, "C08", Vector2(xs_d + 174.0, yd - 14.0), 0.0, 0)
+	# Fila de servicios cívicos, emergencias, educación, plaza, deportes, cultura e iglesia.
+	_edif_forzado(c, "P01", Vector2(xs_d + 16.0, yd + 26.0), 0.0, 0)
+	_edif_forzado(c, "P02", Vector2(xs_d + 38.0, yd + 26.0), 0.0, 0)
+	_edif_forzado(c, "P03", Vector2(xs_d + 60.0, yd + 26.0), 0.0, 0)
+	_edif_forzado(c, "P04", Vector2(xs_d + 84.0, yd + 26.0), 0.0, 0)
+	_edif_forzado(c, "P05", Vector2(xs_d + 112.0, yd + 24.0), 0.0, 0)
+	_edif_forzado(c, "P06", Vector2(xs_d + 140.0, yd + 23.0), 0.0, 0)
+	_edif_forzado(c, "P07", Vector2(xs_d + 166.0, yd + 26.0), 0.0, 0)
+	_edif_forzado(c, "P08", Vector2(xs_d + 140.0, yd + 56.0), PI, 0)
+	_edif_forzado(c, "P09", Vector2(xs_d + 114.0, yd + 58.0), PI, 0)
+	_edif_forzado(c, "P10", Vector2(xs_d + 84.0, yd + 56.0), PI, 0)
+	# Pavimentación real alrededor de la plaza y mobiliario de parque.
+	c.pintar_pavimento(Vector2(xs_d + 140.0, yd + 23.0), 13.0, "adoquin")
+	c.pintar_pavimento(Vector2(xs_d + 166.0, yd + 26.0), 10.0, "hormigon")
+	c.pintar_pavimento(Vector2(xs_d + 84.0, yd + 56.0), 10.0, "asfalto")
+	c.pintar_pavimento(Vector2(xs_d + 114.0, yd + 12.0), 5.0, "maicillo")
+	c.colocar_mobiliario("fuente_agua", Vector2(xs_d + 126.0, yd + 20.0), 0.0, -1, false)
+	c.colocar_mobiliario("juegos_plaza", Vector2(xs_d + 126.0, yd + 28.0), 0.0, -1, false)
+	c.colocar_mobiliario("kiosco", Vector2(xs_d + 152.0, yd + 18.0), 0.0, -1, false)
+	c.colocar_mobiliario("reloj_plaza", Vector2(xs_d + 152.0, yd + 28.0), 0.0, -1, false)
+	c.colocar_mobiliario("bandera", Vector2(xs_d + 130.0, yd + 14.0), 0.0, -1, false)
+	c.colocar_mobiliario("bicicletero", Vector2(xs_d + 152.0, yd + 32.0), 0.0, -1, false)
+	c.avanzar(21.0)
+	juego.editor.reconstruir()
+	juego.editor.obras.refrescar()
+	juego.editor.refrescar_capas_urbanas()
+	await _foto(juego, "12_catalogo_comercio.png", Vector3(xs_d + 92.0, 0.0, yd - 12.0), 120.0, 38.0, -8.0)
+	await _foto(juego, "13_catalogo_servicios.png", Vector3(xs_d + 92.0, 0.0, yd + 34.0), 126.0, 40.0, -10.0)
+	await _foto(juego, "14_plaza_y_pavimentos.png", Vector3(xs_d + 138.0, 0.0, yd + 24.0), 46.0, 34.0, -18.0)
 
 	# 7. Vista nocturna REAL (23:30 solar: ventanas emisivas, faroles LED, semáforo, faros vehiculares).
 	juego.reloj.fijar_hora(23)
