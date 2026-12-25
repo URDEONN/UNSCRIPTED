@@ -102,6 +102,8 @@ func clasificar(desvio: RefCounted, id: int) -> Dictionary:
 	if bool(u.en_reserva):
 		return {"clase": "reserva_externa", "causa": "en_reserva", "cabeza": id, "cadena": [id], "en_ciclo": false}
 	var v: RefCounted = desvio.urbanos.get(id, null)
+	if v != null and str(v.fase_est) != "":
+		return {"clase": "espera_justificada", "causa": "estacionado_o_maniobra", "cabeza": id, "cadena": [id], "en_ciclo": false}
 	if (v != null and bool(v.detenido)) or str(u.estado) == "sin ruta":
 		return {"clase": "sin_ruta_aislado", "causa": "sin_ruta", "cabeza": id, "cadena": [id], "en_ciclo": false}
 
@@ -341,6 +343,9 @@ func paso(desvio: RefCounted) -> void:
 	# 2. Evaluar vehículos detenidos >= t_identificar
 	for u: RefCounted in flota:
 		if bool(u.en_reserva):
+			continue
+		var v_est: RefCounted = desvio.urbanos.get(int(u.id), null)
+		if v_est != null and str(v_est.fase_est) != "":
 			continue
 		var espera: float = float(u.espera)
 		if espera < t_id:

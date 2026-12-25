@@ -243,7 +243,7 @@ func proponer(tipo: String,p: Vector2,giro: float,ajuste := true,tam := Vector2(
 		revision=revision,solar=dueno,via=ref.id,frente=ref.p,acceso=p+Vector2(0,tam.y*.5).rotated(giro),
 		pol=PackedVector2Array(),error="",minimo=INF,maximo=-INF,tiempo=0.0,etapa=1,edificio=0}
 	o.entrada = o.acceso+Vector2(tam.x*.5-2.3,0).rotated(giro)
-	o.garaje = tipo in ["R02","R03","R04","P01","P02"]
+	o.garaje = tipo in ["R01","R02","R03","R04","P01","P02"]
 	o.salida = vias[ref.id].curva.get_closest_point(o.entrada)
 	o.uso = "Mixto" if parcela else CLASES[tipo]
 	o.superficie = tam.x*tam.y if parcela else AREAS[tipo]
@@ -306,6 +306,58 @@ func invade_acceso(casa: Dictionary, otro: Dictionary) -> bool:
 		if casa.garaje and distancia(otro,casa.entrada.lerp(casa.salida,t))<1.65:
 			return true
 	return false
+
+## Devuelve las plazas físicas de estacionamiento asociadas a un edificio terminado.
+## Todas quedan fuera de la huella del edificio y fuera de la calzada asfaltada.
+static func plazas_edificio(o: Dictionary, vias: Dictionary = {}) -> Array[Dictionary]:
+	var r: Array[Dictionary] = []
+	if o.is_empty() or o.get("clase","")!="obra" or int(o.get("via",-1))<0:
+		return r
+	var tipo: String = str(o.get("tipo",""))
+	var es_casa: bool = tipo in ["R01","R02","R03","R04"]
+	var es_comisaria: bool = tipo=="P02"
+	if not es_casa and not es_comisaria:
+		return r
+	var tam: Vector2 = o.tam
+	var p: Vector2 = o.p
+	var giro: float = float(o.giro)
+	var via_d: Dictionary = vias.get(int(o.via),{}) if not vias.is_empty() else {}
+	var calzada_media: float = float(via_d.get("calzada",6.8))*.5
+	var dir_frente: Vector2 = Vector2.DOWN.rotated(giro)
+	var dir_est: Vector2 = -dir_frente
+	var offsets_x: Array[float] = []
+	var solo_policia := false
+	if es_casa:
+		var gx: float = tam.x*.5 - (2.1 if tipo=="R01" else 2.3)
+		offsets_x.append(gx)
+	elif es_comisaria:
+		solo_policia = true
+		offsets_x.append(5.2)
+		offsets_x.append(-5.2)
+	for lx: float in offsets_x:
+		var ly: float = tam.y*.5 + (2.35 if es_comisaria else 2.65)
+		var punto: Vector2 = p + Vector2(lx, ly).rotated(giro)
+		var entrada_calzada: Vector2 = punto + dir_frente * 6.5
+		if not via_d.is_empty() and via_d.has("curva"):
+			var curva: Curve2D = via_d.curva
+			entrada_calzada = curva.get_closest_point(punto)
+			var dist_eje: float = punto.distance_to(entrada_calzada)
+			var min_dist: float = calzada_media + 1.05
+			if dist_eje < min_dist and dist_eje > 0.01:
+				# Desplazar suavemente hacia el edificio sin meterse dentro de la huella.
+				var hacia_casa: Vector2 = (punto - entrada_calzada).normalized()
+				var ajuste: float = minf(min_dist - dist_eje, 1.4)
+				punto = punto + hacia_casa * ajuste
+		r.append({
+			"edificio": int(o.id),
+			"tipo": tipo,
+			"punto": punto,
+			"dir": dir_est,
+			"entrada_calzada": entrada_calzada,
+			"solo_policia": solo_policia,
+			"largo_max": 5.6 if es_comisaria else 5.9,
+		})
+	return r
 
 func separado(a: Dictionary,b: Dictionary,e: Vector2) -> bool:
 	var radio := margen

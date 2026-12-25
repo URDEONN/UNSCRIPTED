@@ -232,10 +232,10 @@ func modelo(tipo: String,nivel: int,variante := 0) -> ArrayMesh:
 				caja(2.7,4.25,-1,.05,3.6,.05,HIERRO)
 				caja(2.7,6,-1,1.3,.05,.05,HIERRO)
 			for lado: int in [-1,1]:
-				if lado<0 or tipo not in ["R02","R03","R04","P01","P02"]:
+				if lado<0 or tipo not in ["R01","R02","R03","R04","P01","P02"]:
 					for i in 3:
 						jardin(lado*(1.78+i*.79),z+2.48,variante*40+i+lado*9)
-				if tipo=="R02" and lado>0:
+				if tipo in ["R01","R02"] and lado>0:
 					continue
 				if tipo in ["R01","R02"]:
 					for i in 6:
@@ -244,6 +244,25 @@ func modelo(tipo: String,nivel: int,variante := 0) -> ArrayMesh:
 						caja(lado*2.62,.37+i*.29,z+3.4,2.64,.045,.065,HIERRO)
 					if tipo=="R02":
 						caja(lado*2.62,.19,z+3.4,2.7,.57,.23,BASE)
+			# Huella visual de garajes residenciales (R01..R04) y estacionamiento policial (P02).
+			if tipo in ["R01","R02","R03","R04"]:
+				var gx_pad: float = w*.5 - (2.1 if tipo=="R01" else 2.3)
+				var pw := 3.1 if tipo=="R01" else 3.4
+				caja(gx_pad,.03,z+2.65,pw,.06,5.2,Color(.56,.55,.51,.85))
+				caja(gx_pad,.065,z+0.55,pw*.72,.08,.18,HIERRO)
+				if tipo in ["R01","R02"]:
+					for sx: int in [-1,1]:
+						var px: float = gx_pad + sx*(pw*.46)
+						caja(px,1.25,z+0.45,.13,2.5,.13,MADERA)
+						caja(px,1.25,z+4.15,.13,2.5,.13,MADERA)
+					caja(gx_pad,2.52,z+2.3,pw+.18,.12,4.1,cubierta.darkened(.08))
+			if tipo=="P02":
+				for bx: float in [-5.2, 5.2]:
+					caja(bx,.03,z+2.35,3.2,.06,4.6,Color(.28,.31,.33,.92))
+					caja(bx,.065,z+0.35,2.2,.11,.18,Color(.82,.78,.28,.9))
+					for s_l: int in [-1,1]:
+						caja(bx+s_l*1.42,.068,z+2.35,.11,.02,4.35,Color(.90,.92,.95,.9))
+					caja(bx,.068,z+4.55,2.95,.02,.12,Color(.24,.46,.76,.92))
 	cache[clave] = g.malla()
 	return cache[clave]
 
