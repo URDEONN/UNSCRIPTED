@@ -288,7 +288,8 @@ func demolicion() -> void:
 	var c := ciudad_prueba()
 	var ids := poblar(c)
 	var d := Demanda.new(c,91)
-	d.solicitar(ids.r1,-1,"laboral")
+	var pid: int = d.destinos(ids.r1,"laboral",12.)[0].id
+	d.solicitar(ids.r1,pid,"laboral")
 	comprobar(d.cola.size()>0,"solicitud explícita hacia el portal")
 	c.demoler(ids.r1)
 	d.paso(0.1,12.)
@@ -317,19 +318,20 @@ func api() -> void:
 	var ids := poblar(c)
 	var d := Demanda.new(c,111)
 	d.paso(0.,12.)
-	var ida := d.solicitar(ids.r1,-1,"laboral")
-	comprobar(not ida.is_empty() and ida.ambito=="interurbano" and ida.destino==-1,
+	var ds := d.destinos(ids.r1,"laboral",12.)
+	var pid: int = ds[0].id
+	var ida := d.solicitar(ids.r1,pid,"laboral")
+	comprobar(not ida.is_empty() and ida.ambito=="interurbano" and ida.destino==pid,
 		"solicitar hacia el portal crea viaje interurbano")
 	comprobar(ida.get("frente") is Vector2,"la solicitud lleva el frente vial")
-	var vuelta := d.solicitar(-1,ids.r1,"visita")
-	comprobar(not vuelta.is_empty() and vuelta.origen==-1,"el portal puede ser origen")
-	var ds := d.destinos(ids.r1,"laboral",12.)
+	var vuelta := d.solicitar(pid,ids.r1,"visita")
+	comprobar(not vuelta.is_empty() and vuelta.origen==pid,"el portal puede ser origen")
 	var externos := true
 	for e: Dictionary in ds:
 		if not (e.get("exterior",false) and e.clase=="exterior" and e.id<0):
 			externos = false
 	comprobar(not ds.is_empty() and externos,"destinos laborales son portales exteriores")
-	var dentro := d.destinos(-1,"cliente",12.)
+	var dentro := d.destinos(pid,"cliente",12.)
 	var solo_edificios := true
 	for e: Dictionary in dentro:
 		if e.id<0 or e.get("exterior",false):

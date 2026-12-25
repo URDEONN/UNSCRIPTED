@@ -1,6 +1,8 @@
 extends RefCounted
 ## Indicadores de viaje y seguridad. Máximos de espera individuales y episodios de parada.
-const ANCHO := [.86,.92,.98,1.,1.04,1.19]
+const Cat = preload("res://simulation/vehicles/catalogo_vehiculos.gd")
+static func ancho_de(tipo: int) -> float:
+	return float(Cat.obtener(tipo).get("w", 0.9))
 var t: RefCounted
 var inicial := []
 var anterior := {}
@@ -75,7 +77,7 @@ func comparar(id: int,otro: int,propio: Array,b: Vector2,pos: Vector2,m: float,h
 	var a: Vector2 = propio[2]
 	var p: Vector2 = pos-propio[0]
 	var l: float = propio[3]
-	var w: float = ANCHO[t.flota[id].tipo]
+	var w: float = ancho_de(t.flota[id].tipo)
 	var profundidad := solape(a,b,p,l,w,m,h)
 	_medir(id,otro,profundidad)
 	if profundidad>.02 or not anterior.has(id):
@@ -119,13 +121,16 @@ func comprobar() -> void:
 	var puntos := {}
 	var celdas := {}
 	for u in t.flota:
+		if u.en_reserva:
+			anterior.erase(u.id)
+			continue
 		var v = d.urbanos.get(u.id)
 		var p: Vector2
 		var eje: Vector2
 		if v:
 			p = v.punto
 			eje = v.direccion
-			if not v.detenido and v.tramos[v.indice].g.is_empty():
+			if v.fase_est=="" and not v.detenido and v.tramos[v.indice].g.is_empty():
 				var tramo: Dictionary = v.tramos[v.indice]
 				if not d.ciudad.red.carriles.has(tramo.id) or d.ciudad.red.carriles[tramo.id].signo!=tramo.signo:
 					infracciones += 1
@@ -137,9 +142,10 @@ func comprobar() -> void:
 		puntos[u.id] = [p,u.recorrido,eje,l]
 		var celda := Vector2i((p/16.).floor())
 		for o: Dictionary in edificios.get(celda,[]):
+			if v and v.fase_est!="" and o.id==v.plaza_edificio:
+				continue
 			comparar(u.id,-o.id,puntos[u.id],Vector2.RIGHT.rotated(o.giro),o.p,o.tam.x*.5,o.tam.y*.5)
-		# Diámetro máximo de la caja de un camión < 10 m. La cuadrícula
-		# incluye también los dos sentidos rurales y las transiciones.
+		# Diámetro máximo de la caja incluye buses articulados (14.20 m -> 256 m^2).
 		for x in range(celda.x-1,celda.x+2):
 			for y in range(celda.y-1,celda.y+2):
 				var k := Vector2i(x,y)
@@ -147,12 +153,12 @@ func comprobar() -> void:
 					continue
 				for otro: int in celdas[k]:
 					var q: Array = puntos[otro]
-					if p.distance_squared_to(q[0])<196.:
-						comparar(u.id,otro,puntos[u.id],q[2],q[0],q[3],ANCHO[t.flota[otro].tipo])
+					if p.distance_squared_to(q[0])<256.:
+						comparar(u.id,otro,puntos[u.id],q[2],q[0],q[3],ancho_de(t.flota[otro].tipo))
 		if not celdas.has(celda):
 			celdas[celda] = []
 		celdas[celda].append(u.id)
-		if anterior.has(u.id):
+		if anterior.has(u.id) and (not v or v.fase_est!="estacionado"):
 			var delta: float = u.recorrido-anterior[u.id][1]
 			if p.distance_to(anterior[u.id][0])>delta+.35:
 				saltos += 1
@@ -166,7 +172,7 @@ func medir_filas() -> void:
 	var cabeceras := {}
 	var longitudes := {}
 	for u in t.flota:
-		if u.velocidad>=.01 or cabeceras.has(u.id):
+		if u.en_reserva or u.estado=="estacionado" or u.velocidad>=.01 or cabeceras.has(u.id):
 			continue
 		var cadena := []
 		var id: int = u.id
@@ -192,6 +198,8 @@ func muestra(i: int) -> void:
 	var total := 0.
 	var velocidad := 0.
 	for u in t.flota:
+		if u.en_reserva or u.estado=="estacionado":
+			continue
 		total += u.recorrido-inicial[u.id][3]
 		velocidad += u.velocidad
 		maximo = maxf(maximo,u.espera)

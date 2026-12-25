@@ -111,8 +111,8 @@ func adaptador_circuito() -> void:
 	var d: Dictionary = ad.datos()
 	var f: Dictionary = d.flota
 	comprobar(f.total==t.flota.size() and f.total>0,"flota total real")
-	comprobar(f.circulando+f.detenidos==f.total,"circulando y detenidos suman la flota")
-	comprobar(f.reserva==null,"circuito sin reserva externa: Sin datos")
+	comprobar(f.circulando+f.detenidos+f.estacionados+f.reserva==f.total,"circulando, detenidos, estacionados y reserva suman la flota")
+	comprobar(f.reserva==0,"circuito sin reserva externa")
 	comprobar(f.urbanos>=0 and f.interurbanos==f.total-f.urbanos,"reparto urbano/interurbano")
 	comprobar(not f.categorias.is_empty(),"distribución por categoría")
 	var r: Dictionary = d.red
@@ -121,7 +121,7 @@ func adaptador_circuito() -> void:
 	var dm: Dictionary = d.demanda
 	comprobar(dm.accesibles.total==7,"siete edificios accesibles en el panel")
 	comprobar(dm.accesibles.residencia==4 and dm.accesibles.comercio==1 and dm.accesibles.servicio==2,"accesibles por clase")
-	comprobar(dm.pendientes>=0 and dm.atendidas==null,"atendidas sigue sin integrar: Sin datos")
+	comprobar(dm.pendientes>=0 and dm.atendidas!=null and dm.atendidas>=0,"atendidas integrada con valor real")
 	comprobar(dm.has("franja") and dm.has("espera_media") and dm.has("motivos"),"demanda con motivos, franja y esperas")
 	comprobar(d.tick.is_empty() or d.tick.has("plan"),"tick del desvío disponible tras avanzar")
 	j.free()
@@ -183,6 +183,7 @@ func residencial_exterior() -> void:
 	var ad := Datos.new()
 	ad.montar(j)
 	for i in 80:
+		j.trafico.avanzar(0.25,12.)
 		ad.paso(.25)
 	var d: Dictionary = ad.datos()
 	var dm: Dictionary = d.demanda
@@ -213,7 +214,7 @@ func compartida() -> void:
 	ad.montar(j)
 	for i in 4:
 		ad.paso(.3)
-	comprobar(ad.datos().demanda.estimada==true,"la demanda propia del panel se marca estimada")
+	comprobar(ad.datos().demanda.estimada==false,"el adaptador usa la instancia compartida de desvio sin estimar")
 	var externa := Demanda.new(c)
 	ad.compartir(externa)
 	for i in 4:
@@ -236,10 +237,11 @@ func panel() -> void:
 	for i in 8:
 		p.datos.paso(.3)
 	p._pintar()
-	comprobar(p.secciones.size()==4,"el panel tiene cuatro secciones")
+	comprobar(p.secciones.size()==5,"el panel tiene cinco secciones")
 	comprobar(p.secciones["Flota"].text.contains("circulando"),"sección flota con datos")
-	comprobar(p.secciones["Demanda urbana"].text.contains("Sin datos"),"atendidas muestra Sin datos")
-	comprobar(p.secciones["Demanda urbana"].text.contains("Estimación"),"la demanda propia se etiqueta como estimación")
+	comprobar(p.secciones["Demanda urbana"].text.contains("atendida"),"demanda muestra atendida real")
+	comprobar(not p.secciones["Demanda urbana"].text.contains("Estimación"),"no hay etiqueta de estimación")
+	comprobar(p.secciones["Estacionamiento"].text.contains("Comisaría P02"),"sección estacionamiento presente")
 	comprobar(p.secciones["Demanda urbana"].text.contains("Franja"),"sección demanda con franja")
 	comprobar(p.secciones["Red vial"].text.contains("carriles"),"sección red con carriles")
 	# Plegado de secciones y del panel completo.
