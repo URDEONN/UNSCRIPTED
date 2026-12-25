@@ -8,6 +8,7 @@ const Cat = preload("res://simulation/vehicles/catalogo_vehiculos.gd")
 const Dist = preload("res://simulation/vehicles/distribucion_vehiculos.gd")
 const Perfiles = preload("res://simulation/vehicles/perfiles_vehiculos.gd")
 
+const CatEdif = preload("res://simulation/urbanismo/catalogo_edificios.gd")
 const MAX_COLA := 48
 const MAX_CACHE := 512
 const ALCANCE := 350.
@@ -426,7 +427,7 @@ func _es_estacionable(did: int) -> bool:
 	if not _indice.has(did):
 		return false
 	var tipo: String = str(_indice[did].o.get("tipo",""))
-	return tipo in ["R01","R02","R03","R04","P02"]
+	return CatEdif.es_vivienda(tipo) or tipo=="P02"
 
 func _encolar(oid: int,did: int,motivo: String,h: float) -> bool:
 	var tipo_ruta := 47 if motivo=="patrulla" else 0
@@ -568,7 +569,7 @@ func _construir_hitos(sol: Dictionary) -> Array[Dictionary]:
 			offsets=b.get("offsets",{}).duplicate(),
 			punto=b.punto,
 			cumplido=false,
-			estacionar=bool(sol.get("estacionar",false)) and (d_tipo in ["R01","R02","R03","R04","P02"]),
+			estacionar=bool(sol.get("estacionar",false)) and (CatEdif.es_vivienda(d_tipo) or d_tipo=="P02"),
 		})
 	return hitos
 

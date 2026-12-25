@@ -1,12 +1,17 @@
 shader_type spatial;
 render_mode cull_disabled, diffuse_lambert;
+uniform float noche : hint_range(0.0, 1.0) = 0.0;
 varying vec3 local;
+varying vec3 mundo_obj;
 float hash21(vec2 p){
 	vec3 p3=fract(p.xyx*vec3(.1031,.103,.0973));
 	p3+=dot(p3,p3.yzx+33.33);
 	return fract((p3.x+p3.y)*p3.z);
 }
-void vertex(){local=VERTEX;}
+void vertex(){
+	local=VERTEX;
+	mundo_obj=(MODEL_MATRIX*vec4(0.0,0.0,0.0,1.0)).xyz;
+}
 void fragment(){
 	vec2 p=vec2(local.x+local.z,local.y);
 	int tipo=int(round(COLOR.a*10.));
@@ -17,6 +22,7 @@ void fragment(){
 	float huella=length(fwidth(local));
 	float medio=1.-smoothstep(.24,.68,huella);
 	ROUGHNESS=.9;
+	EMISSION=vec3(0.0);
 	if(tipo==1 || tipo==2 || tipo==3 || tipo==5){
 		vec2 bloque=tipo==1?vec2(2.8,.22):(tipo==2?vec2(.36,.16):vec2(.62,.32));
 		if(tipo==5){p=local.xz; bloque=vec2(.33,.36);}
@@ -37,6 +43,13 @@ void fragment(){
 	}else if(tipo==6){
 		ROUGHNESS=.29;
 		valor+=.38*(1.-abs(dot(NORMAL,VIEW)))+.19*sin(2.4*local.y+veta);
+		if(noche>0.01){
+			float semilla_v=hash21(floor(mundo_obj.xz*0.37)+floor(local.xy*0.45));
+			float encendida=step(.36,semilla_v);
+			float calidez=.78+.22*hash21(floor(local.zy*0.6)+mundo_obj.xz*0.13);
+			vec3 luz_int=mix(vec3(1.0,.72,.38),vec3(1.0,.86,.62),calidez);
+			EMISSION=luz_int*encendida*noche*1.45;
+		}
 	}else if(tipo==7){
 		vec2 losa=local.xz/2.1;
 		valor-=escala*.16*step(.974,max(fract(losa.x),fract(losa.y)));

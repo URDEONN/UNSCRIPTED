@@ -4,19 +4,33 @@ signal cambio(objeto: Dictionary, alta: bool)
 signal etapa(obra: Dictionary)
 
 const Mapa = preload("res://world/generation/comarca.gd")
-# nombre, huella, pisos, capacidad residencial, puestos, región
+const CatEdif = preload("res://simulation/urbanismo/catalogo_edificios.gd")
+# nombre, huella, pisos, capacidad residencial, puestos, región (espejo de CatalogoEdificios)
 const MODELOS := {
-	"R01":["Cabaña del sur",Vector2(8,7),1,3,0,"Andina"],
-	"R02":["Chalet de ladrillo",Vector2(11,9),1,4,0,"Rioplatense"],
-	"R03":["Casa del alero",Vector2(14,10),1,5,0,"Pacífico"],
-	"R04":["Casa en terrazas",Vector2(17,11),2,6,0,"Boreal"],
+	"R01":["Cabaña sureña tradicional",Vector2(8,7),1,3,0,"Chile · Sur"],
+	"R02":["Casa familiar tradicional",Vector2(11,9),1,4,0,"Chile · Centro"],
+	"R03":["Casa sureña contemporánea",Vector2(14,10),1,5,0,"Chile · Sur"],
+	"R04":["Casa mediterránea de dos pisos",Vector2(17,11),2,6,0,"Chile · Central"],
+	"R05":["Vivienda rural con corredor",Vector2(13,9),1,4,0,"Chile · Rural"],
+	"R06":["Vivienda social de un piso",Vector2(7,7),1,3,0,"Chile · Urbana"],
+	"R07":["Vivienda social pareada 2 pisos",Vector2(10,8),2,6,0,"Chile · Urbana"],
+	"R08":["Casa familiar contemporánea",Vector2(12,9),2,5,0,"Chile · Urbana"],
+	"R09":["Vivienda media-alta garaje lateral",Vector2(15,10),2,6,0,"Chile · Urbana"],
+	"R10":["Casa de parcela amplia",Vector2(16,10),1,5,0,"Chile · Parcela"],
+	"R11":["Casa suburbana Craftsman",Vector2(13,10),2,5,0,"Norteamérica"],
+	"R12":["Casa suburbana Ranch",Vector2(16,9),1,5,0,"Norteamérica"],
 	"C01":["Almacén Junco",Vector2(10,8),1,0,4,"Mixta"],
 	"P01":["Municipalidad",Vector2(16,11),2,0,16,"Mixta"],
 	"P02":["Comisaría",Vector2(15,10),1,0,10,"Mixta"]
 }
-const AREAS := {"R01":56,"R02":99,"R03":140,"R04":330,"C01":80,"P01":326,"P02":150}
-const CLASES := {"R01":"Económica","R02":"Media","R03":"Media-alta","R04":"Alta","C01":"Comercial","P01":"Pública","P02":"Pública"}
+const AREAS := {"R01":56,"R02":99,"R03":140,"R04":330,"R05":117,"R06":49,"R07":144,"R08":195,"R09":265,"R10":180,"R11":225,"R12":156,"C01":80,"P01":326,"P02":150}
+const CLASES := {"R01":"Económica","R02":"Media","R03":"Media-alta","R04":"Alta","R05":"Media","R06":"Económica","R07":"Económica","R08":"Media","R09":"Media-alta","R10":"Alta","R11":"Media-alta","R12":"Media","C01":"Comercial","P01":"Pública","P02":"Pública"}
 signal acceso_modificado(o: Dictionary)
+signal detalle_modificado
+var controles_cruce := {}
+var senales := {}
+var mobiliario := {}
+var siguiente_extra := 1
 var revision := 0
 var mapa: Mapa
 var objetos := {}
@@ -111,7 +125,8 @@ func dict_via(c: Curve2D,tipo: String,id: int,perfil := "doble",inversa := false
 		return {error="Perfil incompatible con la superficie o el sentido"}
 	v.merge({id=id,clase="via",curva=c,largo=c.get_baked_length(),caja=caja.grow(maxf(7.,v.ancho*.5+2.)),
 		control=Vector2.INF,media=0.,nivelacion=0.,conexiones=0,cortes={},pendiente=0.,
-		error="",aviso="",revision=revision,tramos=[],estado="Abierta"})
+		error="",aviso="",revision=revision,tramos=[],estado="Abierta",
+		acera_cfg=acera_defecto(tipo,perfil)})
 	return v
 
 func cerca(p: Vector2) -> Dictionary:
@@ -239,15 +254,27 @@ func proponer(tipo: String,p: Vector2,giro: float,ajuste := true,tam := Vector2(
 		giro += objetos[dueno].giro if dueno else (-n).angle()-PI/2
 		if not dueno:
 			p = ref.p+n*(tam.y*.5+(maxf(5.6,vias[ref.id].ancho*.5+.7) if parcela else 9.5))
+	var variante_o := siguiente % 6
 	var o := {id=siguiente,clase="solar" if parcela else "obra",tipo=tipo,p=p,giro=giro,tam=tam,
 		revision=revision,solar=dueno,via=ref.id,frente=ref.p,acceso=p+Vector2(0,tam.y*.5).rotated(giro),
-		pol=PackedVector2Array(),error="",minimo=INF,maximo=-INF,tiempo=0.0,etapa=1,edificio=0}
-	o.entrada = o.acceso+Vector2(tam.x*.5-2.3,0).rotated(giro)
-	o.garaje = tipo in ["R01","R02","R03","R04","P01","P02"]
+		pol=PackedVector2Array(),error="",minimo=INF,maximo=-INF,tiempo=0.0,etapa=1,edificio=0,
+		variante=variante_o,zona="Mixto"}
+	var lx_g := CatEdif.x_garaje_local(tipo, variante_o) if not parcela else tam.x*.5-2.3
+	o.entrada = o.acceso+Vector2(lx_g,0).rotated(giro)
+	o.garaje = CatEdif.tiene_garaje(tipo) if not parcela else false
 	o.salida = vias[ref.id].curva.get_closest_point(o.entrada)
 	o.uso = "Mixto" if parcela else CLASES[tipo]
 	o.superficie = tam.x*tam.y if parcela else AREAS[tipo]
 	o.frente = vias[ref.id].curva.get_closest_point(o.acceso)
+	if not parcela and dueno and objetos.has(dueno):
+		var z_sol: String = str(objetos[dueno].get("zona","Mixto"))
+		var es_viv := CatEdif.es_vivienda(tipo)
+		if z_sol=="Residencial" and not es_viv:
+			o.error = "Parcela reservada para vivienda"
+		elif z_sol=="Comercial" and tipo!="C01":
+			o.error = "Parcela reservada para comercio"
+		elif z_sol=="Pública" and not tipo.begins_with("P"):
+			o.error = "Parcela reservada para equipamiento público"
 	if not parcela and (o.frente-o.acceso).dot(Vector2.DOWN.rotated(giro))<7.0:
 		o.error = "Gira el acceso hacia la vía"
 	for signo: Vector2 in [Vector2.ONE,Vector2(-1,1),-Vector2.ONE,Vector2(1,-1)]:
@@ -314,29 +341,18 @@ static func plazas_edificio(o: Dictionary, vias: Dictionary = {}) -> Array[Dicti
 	if o.is_empty() or o.get("clase","")!="obra" or int(o.get("via",-1))<0:
 		return r
 	var tipo: String = str(o.get("tipo",""))
-	var es_casa: bool = tipo in ["R01","R02","R03","R04"]
-	var es_comisaria: bool = tipo=="P02"
-	if not es_casa and not es_comisaria:
+	var variante: int = int(o.get("variante",int(o.get("id",0))%6))
+	var locales: Array[Dictionary] = CatEdif.plazas_locales(tipo, variante)
+	if locales.is_empty():
 		return r
-	var tam: Vector2 = o.tam
 	var p: Vector2 = o.p
 	var giro: float = float(o.giro)
 	var via_d: Dictionary = vias.get(int(o.via),{}) if not vias.is_empty() else {}
 	var calzada_media: float = float(via_d.get("calzada",6.8))*.5
 	var dir_frente: Vector2 = Vector2.DOWN.rotated(giro)
 	var dir_est: Vector2 = -dir_frente
-	var offsets_x: Array[float] = []
-	var solo_policia := false
-	if es_casa:
-		var gx: float = tam.x*.5 - (2.1 if tipo=="R01" else 2.3)
-		offsets_x.append(gx)
-	elif es_comisaria:
-		solo_policia = true
-		offsets_x.append(5.2)
-		offsets_x.append(-5.2)
-	for lx: float in offsets_x:
-		var ly: float = tam.y*.5 + (2.35 if es_comisaria else 2.65)
-		var punto: Vector2 = p + Vector2(lx, ly).rotated(giro)
+	for pl: Dictionary in locales:
+		var punto: Vector2 = p + Vector2(float(pl.lx), float(pl.ly)).rotated(giro)
 		var entrada_calzada: Vector2 = punto + dir_frente * 6.5
 		if not via_d.is_empty() and via_d.has("curva"):
 			var curva: Curve2D = via_d.curva
@@ -344,7 +360,6 @@ static func plazas_edificio(o: Dictionary, vias: Dictionary = {}) -> Array[Dicti
 			var dist_eje: float = punto.distance_to(entrada_calzada)
 			var min_dist: float = calzada_media + 1.05
 			if dist_eje < min_dist and dist_eje > 0.01:
-				# Desplazar suavemente hacia el edificio sin meterse dentro de la huella.
 				var hacia_casa: Vector2 = (punto - entrada_calzada).normalized()
 				var ajuste: float = minf(min_dist - dist_eje, 1.4)
 				punto = punto + hacia_casa * ajuste
@@ -354,10 +369,164 @@ static func plazas_edificio(o: Dictionary, vias: Dictionary = {}) -> Array[Dicti
 			"punto": punto,
 			"dir": dir_est,
 			"entrada_calzada": entrada_calzada,
-			"solo_policia": solo_policia,
-			"largo_max": 5.6 if es_comisaria else 5.9,
+			"solo_policia": bool(pl.solo_policia),
+			"largo_max": float(pl.largo_max),
 		})
 	return r
+
+static func acera_defecto(tipo: String, perfil := "doble") -> Dictionary:
+	if tipo=="Calle":
+		return {lado="ambos",ancho=ACERA*.5 if perfil=="unica" else ACERA,franja_verde=false}
+	return {lado="ninguno",ancho=0.,franja_verde=false}
+
+func configurar_acera(via_id: int, cfg: Dictionary) -> bool:
+	if not vias.has(via_id) or via_id<=0:
+		return false
+	var v: Dictionary = vias[via_id]
+	var lado: String = str(cfg.get("lado","ambos"))
+	if lado not in ["ambos","izquierda","derecha","ninguno"]:
+		return false
+	var ancho_a: float = clampf(float(cfg.get("ancho",ACERA)),0.,3.0)
+	v.acera_cfg = {lado=lado,ancho=0. if lado=="ninguno" else ancho_a,franja_verde=bool(cfg.get("franja_verde",false))}
+	revision += 1
+	detalle_modificado.emit()
+	return true
+
+func configurar_cruce(nodo: Vector2i, cfg: Dictionary) -> bool:
+	var tipo_c: String = str(cfg.get("tipo","ninguno"))
+	if tipo_c not in ["ninguno","pare","ceda","semaforo"]:
+		return false
+	if tipo_c=="ninguno":
+		controles_cruce.erase(nodo)
+	else:
+		controles_cruce[nodo] = {
+			tipo=tipo_c,
+			ciclo=clampf(float(cfg.get("ciclo",37.)),12.,90.),
+			fase_offset=float(cfg.get("fase_offset",0.)),
+			prioritaria_via=int(cfg.get("prioritaria_via",-1)),
+		}
+	revision += 1
+	red.reconstruir(vias,mapa)
+	detalle_modificado.emit()
+	return true
+
+func quitar_control_cruce(nodo: Vector2i) -> void:
+	if controles_cruce.erase(nodo):
+		revision += 1
+		red.reconstruir(vias,mapa)
+		detalle_modificado.emit()
+
+const TIPOS_SENAL := [
+	"pare","ceda","vel_max","dir_obligatoria","sentido_unico","no_entrar",
+	"no_virar_izq","no_virar_der","no_estacionar","paso_peatonal",
+	"zona_escolar","resalto","curva_peligrosa","nombre_calle","destino"
+]
+
+func colocar_senal(tipo_s: String, p: Vector2, giro_s := 0., via_id := -1, valor := 30, texto := "", signo := 1) -> Dictionary:
+	if tipo_s not in TIPOS_SENAL or not p.is_finite():
+		return {}
+	if via_id<0:
+		var c_ref := cerca(p)
+		if c_ref.id>=0 and c_ref.d<=14.:
+			via_id = int(c_ref.id)
+	var id_s := siguiente_extra
+	siguiente_extra += 1
+	var s := {id=id_s,tipo=tipo_s,p=p,giro=giro_s,via=via_id,signo=signo,valor=valor,texto=texto}
+	senales[id_s] = s
+	revision += 1
+	detalle_modificado.emit()
+	return s
+
+func quitar_senal(id_s: int) -> bool:
+	if not senales.erase(id_s):
+		return false
+	revision += 1
+	detalle_modificado.emit()
+	return true
+
+const TIPOS_MOBILIARIO := [
+	"farol","poste_electrico","basurero","banca","paradero","bolardo",
+	"jardinera","arbol_urbano","reja","hidrante","letrero_calle","barrera_vial"
+]
+
+func validar_mobiliario(p: Vector2, tipo_m: String) -> String:
+	if tipo_m not in TIPOS_MOBILIARIO or not p.is_finite():
+		return "Tipo o posición inválida"
+	var ref := cerca(p)
+	if ref.id>=0 and vias.has(ref.id):
+		var v: Dictionary = vias[ref.id]
+		if tipo_m not in ["barrera_vial"] and ref.d<float(v.calzada)*.5+0.25:
+			return "No bloquear la calzada vehicular"
+	for o: Dictionary in objetos.values():
+		if o.clase!="obra":
+			continue
+		if distancia(o,p)<0.15:
+			return "Sobre una construcción"
+		if int(o.via)>=0 and p.distance_to(Geometry2D.get_closest_point_to_segment(p,o.acceso,o.frente))<1.25:
+			return "No bloquear acceso peatonal"
+		if bool(o.get("garaje",false)) and int(o.via)>=0 and p.distance_to(Geometry2D.get_closest_point_to_segment(p,o.entrada,o.salida))<1.75:
+			return "No bloquear entrada vehicular"
+	return ""
+
+func colocar_mobiliario(tipo_m: String, p: Vector2, giro_m := 0., via_id := -1, validar := true) -> Dictionary:
+	if validar and validar_mobiliario(p,tipo_m)!="":
+		return {}
+	if via_id<0:
+		var c_ref := cerca(p)
+		if c_ref.id>=0 and c_ref.d<=16.:
+			via_id = int(c_ref.id)
+	var id_m := siguiente_extra
+	siguiente_extra += 1
+	var m := {id=id_m,tipo=tipo_m,p=p,giro=giro_m,via=via_id}
+	mobiliario[id_m] = m
+	revision += 1
+	detalle_modificado.emit()
+	return m
+
+func quitar_mobiliario(id_m: int) -> bool:
+	if not mobiliario.erase(id_m):
+		return false
+	revision += 1
+	detalle_modificado.emit()
+	return true
+
+## Distribuye automáticamente alumbrado, basureros, bancas, hidrantes y letreros
+## coherentes sobre las veredas de una vía sin bloquear accesos ni calzadas.
+func equipar_via(via_id: int) -> int:
+	if not vias.has(via_id) or via_id<=0:
+		return 0
+	var v: Dictionary = vias[via_id]
+	var curva: Curve2D = v.curva
+	var largo: float = v.largo
+	var lat: float = float(v.calzada)*.5 + 0.72
+	var puestos := 0
+	var paso := 22.0
+	var s := 9.0
+	var par := 0
+	while s < largo - 8.0:
+		var pt := curva.sample_baked(s)
+		var dir := (curva.sample_baked(minf(largo,s+0.5))-curva.sample_baked(maxf(0.,s-0.5))).normalized()
+		var n := dir.orthogonal()
+		var lado := 1.0 if par%2==0 else -1.0
+		var pos_f := pt + n * lado * lat
+		var ang := dir.angle()
+		if not colocar_mobiliario("farol", pos_f, ang + (PI*0.5 if lado>0 else -PI*0.5), via_id, true).is_empty():
+			puestos += 1
+		if par%2==0 and s+8.0 < largo - 8.0:
+			var pt2 := curva.sample_baked(s+8.0)
+			if not colocar_mobiliario("basurero", pt2 + n * lat, ang, via_id, true).is_empty():
+				puestos += 1
+		if par%3==1 and s+5.0 < largo - 8.0:
+			var pt3 := curva.sample_baked(s+5.0)
+			if not colocar_mobiliario("banca", pt3 - n * lat, ang, via_id, true).is_empty():
+				puestos += 1
+		if par==1:
+			var pt4 := curva.sample_baked(s+3.0)
+			if not colocar_mobiliario("hidrante", pt4 + n * (lat-0.1), ang, via_id, true).is_empty():
+				puestos += 1
+		s += paso
+		par += 1
+	return puestos
 
 func separado(a: Dictionary,b: Dictionary,e: Vector2) -> bool:
 	var radio := margen
@@ -566,7 +735,14 @@ func _aplicar(o: Dictionary,alta: bool) -> void:
 				if brazos.size()==1:
 					vias[brazos.keys()[0]].cortes.erase(clave)
 					nodos.erase(clave)
+					controles_cruce.erase(clave)
 			o.cortes.clear()
+			for sid_v: Variant in senales.keys():
+				if int(senales[sid_v].get("via",-1))==o.id:
+					senales.erase(sid_v)
+			for mid_v: Variant in mobiliario.keys():
+				if int(mobiliario[mid_v].get("via",-1))==o.id:
+					mobiliario.erase(mid_v)
 		for v: Dictionary in vias.values():
 			if v.caja.intersects(o.caja):
 				_dividir(v)

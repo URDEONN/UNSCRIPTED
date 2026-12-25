@@ -52,13 +52,11 @@ func aplicar(o: Dictionary,alta: bool) -> void:
 					var acceso: bool = o.via>=0 and p.distance_to(Geometry2D.get_closest_point_to_segment(p,o.acceso,o.frente))<1.65
 					if o.via>=0 and o.garaje and p.distance_to(Geometry2D.get_closest_point_to_segment(p,o.entrada,o.salida))<2.45:
 						acceso = true
-					if o.via>=0 and o.tipo=="P02":
-						var est_izq: Vector2 = o.acceso+Vector2(-5.2,0).rotated(o.giro)
-						var sal_izq: Vector2 = o.frente+Vector2(-5.2,0).rotated(o.giro)
-						var est_der: Vector2 = o.acceso+Vector2(5.2,0).rotated(o.giro)
-						var sal_der: Vector2 = o.frente+Vector2(5.2,0).rotated(o.giro)
-						if p.distance_to(Geometry2D.get_closest_point_to_segment(p,est_izq,sal_izq))<2.6 or p.distance_to(Geometry2D.get_closest_point_to_segment(p,est_der,sal_der))<2.6:
-							acceso = true
+					if o.via>=0 and o.clase=="obra":
+						for pl: Dictionary in Ciudad.plazas_edificio(o,ciudad.vias):
+							if p.distance_to(Geometry2D.get_closest_point_to_segment(p,pl.punto,pl.entrada_calzada))<2.6:
+								acceso = true
+								break
 					if d>5.5 and not acceso:
 						continue
 					var local: Vector2 = (p-o.p).rotated(-o.giro)
