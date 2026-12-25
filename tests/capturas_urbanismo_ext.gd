@@ -190,10 +190,20 @@ func _ejecutar() -> void:
 	juego.editor.sub_servicios = 0
 	juego.editor.elegir(5)
 	await _foto(juego, "16_menu_servicios_miniaturas3d.png", Vector3(-16.0, 0.0, yb - 45.0), 48.0, 36.0, -18.0)
-	juego.editor.tipo_suelo = "adoquin"
+	juego.editor.tipo_suelo = "maicillo"
+	juego.editor.forma_suelo = "redondo"
 	juego.editor.elegir(10)
 	await _foto(juego, "17_menu_suelo_pavimentos.png", Vector3(-16.0, 0.0, yb - 45.0), 48.0, 36.0, -18.0)
 	juego.editor.abrir()
+
+	# 6c2. Demarcaciones desgastadas de día y prueba de pintado real en terreno (redondo + cuadrado).
+	await _foto(juego, "19_cebra_desgastada_dia.png", Vector3(-62.0, 0.0, yb - 32.0), 16.0, 48.0, 0.0)
+	c.pintar_pavimento(Vector2(28.0, yb - 12.0), 9.0, "maicillo", "redondo")
+	c.pintar_pavimento(Vector2(48.0, yb - 12.0), 7.5, "hormigon", "cuadrado")
+	c.pintar_pavimento(Vector2(66.0, yb - 12.0), 6.5, "cesped", "redondo")
+	c.pintar_pavimento(Vector2(38.0, yb - 28.0), 6.0, "adoquin", "cuadrado")
+	juego.editor.refrescar_capas_urbanas()
+	await _foto(juego, "18_suelo_pintado_ladera_formas.png", Vector3(44.0, 0.0, yb - 20.0), 54.0, 40.0, -10.0)
 
 	# 6d. Distrito cívico-comercial con TODOS los nuevos comercios (C01..C08), servicios (P01..P10),
 	#     plaza de armas, mobiliario de ocio y pavimentos (adoquín, hormigón, maicillo, asfalto).
@@ -238,6 +248,12 @@ func _ejecutar() -> void:
 	await _foto(juego, "12_catalogo_comercio.png", Vector3(xs_d + 92.0, 0.0, yd - 12.0), 120.0, 38.0, -8.0)
 	await _foto(juego, "13_catalogo_servicios.png", Vector3(xs_d + 92.0, 0.0, yd + 34.0), 126.0, 40.0, -10.0)
 	await _foto(juego, "14_plaza_y_pavimentos.png", Vector3(xs_d + 138.0, 0.0, yd + 24.0), 46.0, 34.0, -18.0)
+	# Primer plano de árboles Vivero urbanos, jardineras orgánicas y Plaza de Armas junto al bosque.
+	c.colocar_mobiliario("arbol_urbano", Vector2(xs_d + 123.0, yd + 34.0), 0.0, -1, false)
+	c.colocar_mobiliario("arbol_urbano", Vector2(xs_d + 129.0, yd + 34.0), 0.5, -1, false)
+	c.colocar_mobiliario("jardinera", Vector2(xs_d + 126.0, yd + 34.0), 0.0, -1, false)
+	juego.editor.refrescar_capas_urbanas()
+	await _foto(juego, "21_arboles_y_arbustos_vivero.png", Vector3(xs_d + 132.0, 0.0, yd + 29.0), 28.0, 28.0, -24.0)
 
 	# 7. Vista nocturna REAL (23:30 solar: ventanas emisivas, faroles LED, semáforo, faros vehiculares).
 	juego.reloj.fijar_hora(23)
@@ -248,6 +264,7 @@ func _ejecutar() -> void:
 	juego.editor.mobiliario.actualizar_iluminacion(true, Vector3(-18.0, 0.0, yb - 45.0))
 	juego.editor.senaletica.actualizar_luces(c, juego.trafico.desvio.control_trafico, 16.0)
 	await _foto(juego, "06_vista_nocturna.png", Vector3(-18.0, 0.0, yb - 48.0), 64.0, 36.0, -20.0)
+	await _foto(juego, "20_cebra_desgastada_noche.png", Vector3(-62.0, 0.0, yb - 32.0), 16.0, 48.0, 0.0)
 	# Restaurar día soleado para la toma de monitor + diagnóstico.
 	juego.reloj.fijar_hora(12)
 	juego.ensayo_luz = true

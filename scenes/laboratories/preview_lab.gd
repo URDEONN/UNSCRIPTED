@@ -130,12 +130,14 @@ func renderizar(datos: Dictionary,ruta: String) -> bool:
 		var nm := mob.crear_preview(datos.tipo)
 		if nm:
 			modelo.add_child(nm)
-	elif clase == "pav":
+	elif clase == "pav" and datos.tipo == "quitar":
 		r = 3
 		var npv := pav.crear_preview(datos.tipo)
 		if npv:
 			npv.position.y = 0.02
 			modelo.add_child(npv)
+	elif clase == "pav":
+		r = 3
 	bloque(modelo,r,datos)
 	vista.add_child(modelo)
 	# Encuadre adaptado de ProtoForge Systems, thumbnailer.gd (MIT).
@@ -234,6 +236,12 @@ func bloque(modelo: Node3D,r: int,d: Dictionary) -> void:
 	var corte := MeshInstance3D.new()
 	corte.mesh = plano.commit()
 	suelo.material.shader = preload("res://rendering/shaders/suelo.gdshader")
+	if str(d.get("clase", "")) == "pav" and str(d.get("tipo", "")) != "quitar":
+		var pav_muestra := {}
+		for pz in range(-r - 1, r + 2):
+			for px in range(-r - 1, r + 2):
+				pav_muestra[Vector2i(px, pz)] = str(d.tipo)
+		suelo.actualizar_pavimentos(pav_muestra)
 	corte.material_override = suelo.material
 	modelo.add_child(corte)
 	suelo.free()

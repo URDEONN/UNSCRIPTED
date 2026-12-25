@@ -135,16 +135,31 @@ func escenario_a_barrio() -> void:
 			faltan_mob.append(tm_id)
 	mob_t.free()
 	ok(Ciudad.TIPOS_MOBILIARIO.size() == 18 and faltan_mob.is_empty(), "catálogo 18 mobiliarios válido (faltan=%s)" % str(faltan_mob))
-	# Validar herramienta de pavimentación (todos los tipos, respeto a calzadas, borrado y malla).
+	# Validar herramienta de pavimentación real sobre terreno (redondo/cuadrado, 1 m, textura R8).
 	var p_libre := Vector2(-20.0, yb - 56.0)
-	var n_pintados := c.pintar_pavimento(p_libre, 6.0, "adoquin")
-	var n_asfalto := c.pintar_pavimento(p_libre + Vector2(14.0, 0.0), 4.0, "asfalto")
-	var pav_v = preload("res://world/urbanismo/pavimentos.gd").new()
-	pav_v.reconstruir(c)
-	var tiene_malla_pav := pav_v.get_child_count() > 0
-	pav_v.free()
-	var n_borrados := c.pintar_pavimento(p_libre + Vector2(14.0, 0.0), 4.0, "quitar")
-	ok(n_pintados > 0 and n_asfalto > 0 and n_borrados > 0 and tiene_malla_pav, "pavimentación pinta, borra y construye malla (%d/%d/%d)" % [n_pintados, n_asfalto, n_borrados])
+	var n_red := c.pintar_pavimento(p_libre, 5.0, "adoquin", "redondo")
+	var n_cua := c.pintar_pavimento(p_libre + Vector2(16.0, 0.0), 5.0, "asfalto", "cuadrado")
+	var sup_v = preload("res://world/terrain/superficie.gd").new()
+	sup_v.construir(mapa)
+	sup_v.actualizar_pavimentos(c.pavimentos)
+	var usa_pav: bool = bool(sup_v.material.get_shader_parameter("usar_pavimento"))
+	sup_v.free()
+	var n_borrados := c.pintar_pavimento(p_libre + Vector2(16.0, 0.0), 5.0, "quitar", "cuadrado")
+	ok(n_red > 0 and n_cua > n_red and n_borrados == n_cua and usa_pav, "pavimentación real 1 m redondo/cuadrado en superficie (%d/%d/%d, shader=%s)" % [n_red, n_cua, n_borrados, str(usa_pav)])
+	# Validar maniobra de estacionamiento en reversa C1-continua (sin salto de 180°).
+	var est_t = preload("res://simulation/urbanismo/estacionamiento.gd").new()
+	var pl_t := {punto = Vector2(10.0, -5.0), dir = Vector2(0.0, -1.0)}
+	var c_sal: Curve2D = est_t.construir_maniobra_salida(pl_t, Vector2(8.0, 1.5), Vector2(1.0, 0.0))
+	var v_sal = preload("res://simulation/urbanismo/viaje.gd").new(0, [], c.red, mapa, 4.5, 2.7)
+	v_sal.fase_est = "saliendo"
+	v_sal.curva_est = c_sal
+	v_sal.dist_est = 0.0
+	v_sal.actualizar()
+	var ang_ini := rad_to_deg(v_sal.direccion.angle_to(pl_t.dir))
+	v_sal.dist_est = c_sal.get_baked_length()
+	v_sal.actualizar()
+	var ang_fin := rad_to_deg(v_sal.direccion.angle_to(Vector2(1.0, 0.0)))
+	ok(absf(ang_ini) < 5.0 and absf(ang_fin) < 5.0, "maniobra salida en reversa continua sin salto 180° (ini=%.1f° fin=%.1f°)" % [ang_ini, ang_fin])
 
 func escenario_b_intersecciones() -> void:
 	print("--- ESCENARIO B: Intersecciones reguladas y semáforos ---")
@@ -288,6 +303,7 @@ func escenario_d_estres() -> void:
 		senales = mundo_p._guardar_senales(c),
 		mobiliario = mundo_p._guardar_mobiliario(c),
 		pavimentos = mundo_p._guardar_pavimentos(c),
+		pavimentos_paso = Ciudad.PASO_PAVIMENTO,
 	}
 	var c2 := Ciudad.new(mapa)
 	mundo_p._cargar_extras(datos_ser, c2)
@@ -295,6 +311,10 @@ func escenario_d_estres() -> void:
 	ok(c2.mobiliario.size() == n_mob_antes and n_mob_antes > 0, "persistencia conserva mobiliario (%d)" % c2.mobiliario.size())
 	ok(c2.controles_cruce.size() == n_ctrl_antes and n_ctrl_antes > 0, "persistencia conserva controles de cruce (%d)" % c2.controles_cruce.size())
 	ok(c2.pavimentos.size() == c.pavimentos.size(), "persistencia conserva pavimentos (%d)" % c2.pavimentos.size())
+	# Retrocompatibilidad: si un guardado antiguo no tiene pavimentos_paso (era 2 m), se expande a 1 m.
+	var c_old := Ciudad.new(mapa)
+	mundo_p._cargar_extras({pavimentos = [[1, 2, "maicillo"]]}, c_old)
+	ok(c_old.pavimentos.size() == 4, "persistencia expande pavimentos antiguos 2 m -> 1 m (%d)" % c_old.pavimentos.size())
 
 	# Verificar bloqueo de demolición de vía ocupada.
 	var t := Transito.new(mapa, 32)
