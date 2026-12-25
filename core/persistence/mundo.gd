@@ -29,7 +29,8 @@ func capturar(j: Node,id: String,nombre: String,creado: int) -> Dictionary:
 		viajes=d.viajes,completos=d.completos,distancia=d.longitud_recorrida,cierres=d.cierres.keys(),
 		reserva_pos=t.reserva_pos.duplicate(),reserva_neg=t.reserva_neg.duplicate(),
 		total_reinserciones=t.total_reinserciones,max_espera_reserva=t.max_espera_reserva,
-		suma_espera_reserva=t.suma_espera_reserva}
+		suma_espera_reserva=t.suma_espera_reserva,
+		pasos_desvio=d.pasos,recuperacion=d.guardar_recuperacion()}
 	s.mundo.hora = j.hora_guardada
 	# En la travesía la flota por sentido la fija la densidad, no el ajuste
 	# "por carril" del laboratorio; se guarda el valor real de la flota.
@@ -48,6 +49,8 @@ func capturar(j: Node,id: String,nombre: String,creado: int) -> Dictionary:
 		if u.en_reserva:
 			v.en_reserva = true
 			v.espera_reserva = u.espera_reserva
+		if u.espera>0.:
+			v.espera = u.espera
 		if d.urbanos.has(u.id):
 			var viaje: RefCounted = d.urbanos[u.id]
 			if viaje.detenido:
@@ -247,6 +250,8 @@ func _trafico(s: Dictionary,t: Transito,c: Ciudad) -> bool:
 		u.freno = float(o.freno) if (o.has("freno") and numero(o.freno, 0.5, 20.0)) else float(fis.freno_base)
 		u.en_reserva = bool(o.get("en_reserva", false))
 		u.espera_reserva = float(o.get("espera_reserva", 0.0)) if numero(o.get("espera_reserva", 0.0), 0.0, 1e12) else 0.0
+		if o.has("espera") and numero(o.espera, 0.0, 1e12):
+			u.espera = float(o.espera)
 		if o.has("aislado"):
 			var a: Variant = o.aislado
 			if not (a is Dictionary and punto(a.get("p")) and punto(a.get("dir")) and is_equal_approx(a.dir.length(),1.) and a.get("carril") is String and c.red.carriles.has(a.carril)):
@@ -306,6 +311,13 @@ func _trafico(s: Dictionary,t: Transito,c: Ciudad) -> bool:
 	t.total_reinserciones = int(s.get("total_reinserciones", 0))
 	t.max_espera_reserva = float(s.get("max_espera_reserva", 0.0))
 	t.suma_espera_reserva = float(s.get("suma_espera_reserva", 0.0))
+	if s.has("pasos_desvio"):
+		if not entero(s.pasos_desvio, 0, 2147483647):
+			return false
+		d.pasos = int(s.pasos_desvio)
+	if s.has("recuperacion"):
+		if not (s.recuperacion is Dictionary) or not d.cargar_recuperacion(s.recuperacion):
+			return false
 	t.ordenar()
 	d.revisar()
 	d._arbitrar()
