@@ -30,7 +30,10 @@ func capturar(j: Node,id: String,nombre: String,creado: int) -> Dictionary:
 		reserva_pos=t.reserva_pos.duplicate(),reserva_neg=t.reserva_neg.duplicate(),
 		total_reinserciones=t.total_reinserciones,max_espera_reserva=t.max_espera_reserva,
 		suma_espera_reserva=t.suma_espera_reserva,
-		pasos_desvio=d.pasos,recuperacion=d.guardar_recuperacion()}
+		pasos_desvio=d.pasos,recuperacion=d.guardar_recuperacion(),
+		demanda=(d.demanda.exportar() if d.demanda!=null else {}),
+		estacionamiento=d.estacionamiento.guardar(),
+		uso_carriles=d.uso_carriles.duplicate()}
 	s.mundo.hora = j.hora_guardada
 	# En la travesía la flota por sentido la fija la densidad, no el ajuste
 	# "por carril" del laboratorio; se guarda el valor real de la flota.
@@ -57,6 +60,21 @@ func capturar(j: Node,id: String,nombre: String,creado: int) -> Dictionary:
 				v.aislado = {p=viaje.punto,dir=viaje.direccion,carril=viaje.tramos[0].id}
 			else:
 				v.urbano = extraer(viaje,["ids","distancia","espera"])
+				if viaje.solicitud_id>=0 or viaje.fase_est!="" or not viaje.hitos.is_empty():
+					v.urbano.solicitud_id = viaje.solicitud_id
+					v.urbano.ambito = viaje.ambito
+					v.urbano.motivo = viaje.motivo
+					v.urbano.hitos = viaje.hitos.duplicate(true)
+					v.urbano.hitos_cumplidos = viaje.hitos_cumplidos
+					if viaje.fase_est!="":
+						v.urbano.fase_est = viaje.fase_est
+						v.urbano.plaza_edificio = viaje.plaza_edificio
+						v.urbano.plaza_idx = viaje.plaza_idx
+						v.urbano.estancia_restante = viaje.estancia_restante
+						v.urbano.punto_est = viaje.punto_est
+						v.urbano.dir_est = viaje.dir_est
+						v.urbano.dist_reincorporacion = viaje.dist_reincorporacion
+						v.urbano.dist_est = viaje.dist_est
 		s.vehiculos.append(v)
 	return s.duplicate(true)
 
@@ -197,7 +215,7 @@ func _lote(c: Ciudad,dato: Dictionary) -> bool:
 	if not solar and (o.edificio or o.tam!=Ciudad.MODELOS[o.tipo][1]):
 		return false
 	o.clase = "solar" if solar else "obra"
-	o.garaje = o.tipo in ["R02","R03","R04","P01","P02"]
+	o.garaje = o.tipo in ["R01","R02","R03","R04","P01","P02"]
 	o.uso = "Mixto" if solar else Ciudad.CLASES[o.tipo]
 	o.superficie = o.tam.x*o.tam.y if solar else Ciudad.AREAS[o.tipo]
 	o.pendiente = (o.maximo-o.minimo)/o.tam.length()
@@ -291,6 +309,30 @@ func _trafico(s: Dictionary,t: Transito,c: Ciudad) -> bool:
 			return false
 		v.distancia = r.distancia
 		v.espera = r.espera
+		if r.has("solicitud_id"):
+			v.solicitud_id = int(r.get("solicitud_id",-1))
+			v.ambito = str(r.get("ambito","paso"))
+			v.motivo = str(r.get("motivo",""))
+			if r.get("hitos") is Array:
+				v.configurar_hitos(r.hitos)
+		if r.has("fase_est") and str(r.fase_est)!="":
+			v.fase_est = str(r.fase_est)
+			v.plaza_edificio = int(r.get("plaza_edificio",0))
+			v.plaza_idx = int(r.get("plaza_idx",-1))
+			v.estancia_restante = float(r.get("estancia_restante",0.))
+			v.punto_est = r.get("punto_est",Vector2.ZERO)
+			v.dir_est = r.get("dir_est",Vector2.RIGHT)
+			v.dist_reincorporacion = float(r.get("dist_reincorporacion",v.distancia))
+			v.dist_est = float(r.get("dist_est",0.))
+			var plaza_r := {punto=v.punto_est,dir=v.dir_est}
+			if v.fase_est=="entrando":
+				v.curva_est = d.estacionamiento.construir_maniobra_entrada(v.ruta.sample_baked(v.distancia),v.direccion if v.direccion.length_squared()>1e-4 else -v.dir_est,plaza_r)
+			elif v.fase_est=="saliendo":
+				var p_sal := v.ruta.sample_baked(v.dist_reincorporacion)
+				var dir_sal := (v.ruta.sample_baked(minf(v.ruta.get_baked_length(),v.dist_reincorporacion+1.))-p_sal).normalized()
+				v.curva_est = d.estacionamiento.construir_maniobra_salida(plaza_r,p_sal,dir_sal if dir_sal.length_squared()>1e-4 else -v.dir_est)
+			else:
+				v.curva_est = d.estacionamiento.construir_maniobra_entrada(v.ruta.sample_baked(v.distancia),-v.dir_est,plaza_r)
 		v.actualizar()
 		# Sólo la ocupación física obliga a mantener el paso al reconstruir el mundo.
 		v.reservado = v.indice==v.tramos.size()-1
@@ -318,6 +360,12 @@ func _trafico(s: Dictionary,t: Transito,c: Ciudad) -> bool:
 	if s.has("recuperacion"):
 		if not (s.recuperacion is Dictionary) or not d.cargar_recuperacion(s.recuperacion):
 			return false
+	if s.has("demanda") and s.demanda is Dictionary and not s.demanda.is_empty() and d.demanda!=null:
+		d.demanda.restaurar(s.demanda)
+	if s.has("estacionamiento") and s.estacionamiento is Dictionary:
+		d.estacionamiento.cargar(s.estacionamiento)
+	if s.has("uso_carriles") and s.uso_carriles is Dictionary:
+		d.uso_carriles = s.uso_carriles.duplicate()
 	t.ordenar()
 	d.revisar()
 	d._arbitrar()

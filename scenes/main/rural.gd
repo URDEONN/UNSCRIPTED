@@ -226,6 +226,8 @@ func generar(preparado := {}) -> void:
 		trafico = preparado.trafico
 		editor.reconstruir()
 		flota.montar(trafico)
+	if trafico and trafico.desvio and diagnostico:
+		diagnostico.datos.compartir(trafico.desvio.demanda)
 	capa(guias.modo)
 
 
@@ -233,6 +235,8 @@ func reiniciar() -> void:
 	trafico = Transito.new(mapa,cantidad,kmh,Transito.CANTIDAD_TIPOS,densidad_transito if mapa.lineal else -1.)
 	if editor.ciudad:
 		trafico.desvio = preload("res://simulation/urbanismo/desvio.gd").new(editor.ciudad)
+		if diagnostico:
+			diagnostico.datos.compartir(trafico.desvio.demanda)
 	flota.montar(trafico)
 	camara.seguimiento = -1
 	tiempo = 0.0
@@ -360,11 +364,11 @@ func simular(dt: float) -> void:
 	if editor.ciudad:
 		editor.ciudad.avanzar(dt)
 	if trafico.resto+dt+1e-10>=2.*Transito.PASO:
-		trafico.avanzar(dt-Transito.PASO)
+		trafico.avanzar(dt-Transito.PASO,reloj.hora())
 		flota.registrar_penultima(trafico)
-		trafico.avanzar(Transito.PASO)
+		trafico.avanzar(Transito.PASO,reloj.hora())
 	else:
-		trafico.avanzar(dt)
+		trafico.avanzar(dt,reloj.hora())
 	flota.actualizar(trafico)
 	if faros:
 		flota.proyectar(trafico,camara,true)
@@ -533,6 +537,8 @@ func _herramientas() -> void:
 	panel.hide()
 	interfaz.add_child(diagnostico)
 	diagnostico.montar(self)
+	if trafico and trafico.desvio:
+		diagnostico.datos.compartir(trafico.desvio.demanda)
 	diagnostico.hide()
 	interfaz.add_child(lab)
 	lab.montar(self)
@@ -636,10 +642,25 @@ func capa(i: int) -> void:
 	if editor.ciudad:
 		cambios_capa = editor.ciudad.revision
 	guias.mostrar(i,mapa,bosque.efectivas() if i==7 else bosque.posiciones,trafico)
-	diagnostico.visible = i==4
+	diagnostico.visible = i==4 and not lab.visible and not menu.visible and interfaz.visible
 	if leyenda.is_inside_tree():
 		explicar()
 	terreno.material.set_shader_parameter("depurar",i if interfaz.visible else 0)
+
+
+func ubicar_leyenda() -> void:
+	if not leyenda.visible:
+		return
+	var vis := get_viewport().get_visible_rect().size
+	var lx := floorf(maxf(8.,vis.x-leyenda.size.x-16.))
+	var ly := 16.
+	if mando_tiempo and mando_tiempo.is_visible_in_tree():
+		var mr := mando_tiempo.get_global_rect()
+		if mr.end.x+10.>lx:
+			ly = floorf(mr.end.y+8.)
+	var objetivo := Vector2(lx,ly)
+	if leyenda.position!=objetivo:
+		leyenda.position = objetivo
 
 
 func explicar() -> void:
@@ -668,9 +689,11 @@ func explicar() -> void:
 				texto += "\nCursor · humedad %.2f"%agua
 				if i==2:
 					texto += " · bosque %.2f · mancha %.2f"%[mapa.bosque(p.x,p.y),.5+.5*mapa.mancha.get_noise_2d(p.x,p.y)]
-	leyenda.text = texto
-	leyenda.reset_size()
-	leyenda.position = Vector2(get_viewport().get_visible_rect().size.x-leyenda.size.x-16,16)
+	var texto_nuevo := texto
+	if leyenda.text!=texto_nuevo:
+		leyenda.text = texto_nuevo
+		leyenda.reset_size()
+	ubicar_leyenda()
 
 func ajustes() -> Dictionary:
 	return {"foco":camara.foco,"preset":preset,"hora":hora,"calidad":calidad,"capa":guias.modo,"semilla":semilla,

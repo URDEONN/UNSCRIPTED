@@ -327,18 +327,18 @@ func pose(v: Vehiculo,anticipar := true) -> Transform3D:
 	return Transform3D(Basis.looking_at(direccion(v,s),Vector3.UP),mapa.carril(s,v.sentido))
 
 
-func avanzar(dt: float) -> void:
+func avanzar(dt: float,hora_sim := -1.) -> void:
 	resto += dt
 	while resto+1e-10>=PASO:
-		_paso()
+		_paso(hora_sim)
 		resto -= PASO
 
 
-func _paso() -> void:
+func _paso(hora_sim := -1.) -> void:
 	reloj += PASO
 	ticks += 1
 	# Las entradas y salidas urbanas también cambian los líderes de la vía abierta.
-	var cambio := desvio!=null and desvio.paso(flota,PASO)
+	var cambio := desvio!=null and desvio.paso(flota,PASO,hora_sim)
 	if cambio or (lineal and (suciedad_orden or ticks%30==0)):
 		ordenar()
 		suciedad_orden = false
