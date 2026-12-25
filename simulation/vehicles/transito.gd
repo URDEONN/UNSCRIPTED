@@ -86,6 +86,8 @@ class Vehiculo:
 	var replanes := 0
 	var cruce := INF
 	var cediendo := -1
+	var en_reserva := false
+	var espera_reserva := 0.0
 
 	# Hueco entre parachoques. Reacción, reserva creciente con la velocidad
 	# y diferencia de frenado sólo al aproximarse al líder.
@@ -105,6 +107,49 @@ var reloj := 0.
 var ticks := 0
 var suciedad_orden := true
 var frecuencias: Dictionary = {}
+var reserva_pos: Array[int] = []
+var reserva_neg: Array[int] = []
+var total_reinserciones: int = 0
+var max_espera_reserva: float = 0.0
+var suma_espera_reserva: float = 0.0
+
+## Indica si un vehículo (por instancia o id) está actualmente en reserva externa.
+## Útil para excluirlo de renderizado, selección e interacción en la escena.
+func esta_en_reserva(id_o_veh: Variant) -> bool:
+	if id_o_veh is Vehiculo:
+		return id_o_veh.en_reserva
+	var idx := int(id_o_veh)
+	return idx >= 0 and idx < flota.size() and flota[idx].en_reserva
+
+func es_activo(v: Vehiculo) -> bool:
+	return not v.en_reserva
+
+func ids_en_reserva() -> Array[int]:
+	var r: Array[int] = []
+	for id: int in reserva_pos:
+		r.append(id)
+	for id: int in reserva_neg:
+		r.append(id)
+	return r
+
+func vehiculos_activos() -> Array[Vehiculo]:
+	var r: Array[Vehiculo] = []
+	for v in flota:
+		if not v.en_reserva:
+			r.append(v)
+	return r
+
+func metricas_reserva() -> Dictionary:
+	var en_res := reserva_pos.size() + reserva_neg.size()
+	return {
+		"activos": flota.size() - en_res,
+		"en_reserva": en_res,
+		"reserva_pos": reserva_pos.size(),
+		"reserva_neg": reserva_neg.size(),
+		"total_reinserciones": total_reinserciones,
+		"espera_max": snappedf(max_espera_reserva, 0.01),
+		"espera_promedio": snappedf(suma_espera_reserva / float(maxi(1, total_reinserciones)), 0.01),
+	}
 const Desvio = preload("res://simulation/urbanismo/desvio.gd")
 var desvio: Desvio:
 	set(valor):
@@ -285,7 +330,7 @@ func _paso() -> void:
 		suciedad_orden = false
 	# Leer todos los líderes antes de modificar sus velocidades.
 	for v in flota:
-		if desvio and desvio.urbanos.has(v.id):
+		if v.en_reserva or (desvio and desvio.urbanos.has(v.id)):
 			continue
 		var otro: Vehiculo = flota[v.lider] if v.lider>=0 else null
 		var libre := distancia(v)
@@ -314,6 +359,10 @@ func _paso() -> void:
 		v.aceleracion = clampf((minf(objetivo,seguir)-v.velocidad)*1.45,-v.freno,acelerar)
 		v.frenando = v.aceleracion<-.55
 	for v in flota:
+		if v.en_reserva:
+			v.espera_reserva += PASO
+			v.espera = v.espera_reserva
+			continue
 		if desvio and desvio.urbanos.has(v.id):
 			_progreso(v)
 			continue
@@ -330,10 +379,16 @@ func _paso() -> void:
 		v.orientacion = direccion(v,v.s)
 		_progreso(v)
 	if lineal:
-		# Comprobar el hueco con todas las posiciones del mismo tick.
+		# Comprobar salida del mapa -> cola FIFO externa, y reinsertar solo el primero de cada cola.
 		for v in flota:
+			if v.en_reserva:
+				continue
 			if v.lider<0 and not (desvio and desvio.urbanos.has(v.id)):
 				_reciclar(v)
+		_procesar_reservas()
+		if suciedad_orden:
+			ordenar()
+			suciedad_orden = false
 	if desvio and not desvio.finalizadas.is_empty():
 		for n: Vector2i in desvio.finalizadas:
 			desvio.reservas.erase(n)
@@ -353,7 +408,7 @@ func ordenar() -> void:
 	for signo: int in [-1,1]:
 		var carril: Array[Vehiculo] = []
 		for v in flota:
-			if v.sentido==signo and not (desvio and desvio.urbanos.has(v.id)):
+			if v.sentido==signo and not v.en_reserva and not (desvio and desvio.urbanos.has(v.id)):
 				carril.append(v)
 		carril.sort_custom(func(a: Vehiculo,b: Vehiculo) -> bool: return a.s*signo<b.s*signo)
 		for i in carril.size():
@@ -363,30 +418,26 @@ func ordenar() -> void:
 				carril[i].lider = carril[(i+1)%carril.size()].id
 
 
-# Vía abierta: al salir del tramo visible el vehículo espera fuera del mapa
-# y reaparece espaciado en el extremo contrario. Nunca hay teletransporte
-# visible ni solapamientos: el destino debe quedar libre por delante y por
-# detrás con margen, y quien no encuentra hueco se retiene en el extremo.
+# Vía abierta: al salir del tramo visible el vehículo abandona el mapa hacia
+# una cola FIFO externa por sentido si el destino está ocupado, evitando que
+# la cabeza bloquee la propia circulación. Sólo se evalúa el primero de cada cola.
 const RETIRO := 10.
 const DESTINO := 45.
 const HUECO_MINIMO := 6.5
-func _reciclar(v: Vehiculo) -> void:
+
+func _destino_reentrada(v: Vehiculo) -> float:
 	var medio: float = LARGOS[v.tipo]*.5
-	var destino := 0.
-	if v.sentido==1:
-		if v.s+medio<mapa.longitud-RETIRO-.0001:
-			return
-		destino = clampf(mapa.entrada-medio-DESTINO,medio+1.,mapa.longitud-medio-1.)
-	else:
-		if v.s-medio>RETIRO+.0001:
-			return
-		destino = clampf(mapa.salida+medio+DESTINO,medio+1.,mapa.longitud-medio-1.)
+	if v.sentido == 1:
+		return clampf(mapa.entrada-medio-DESTINO,medio+1.,mapa.longitud-medio-1.)
+	return clampf(mapa.salida+medio+DESTINO,medio+1.,mapa.longitud-medio-1.)
+
+func _hueco_seguro_en(v: Vehiculo, destino: float) -> Dictionary:
 	var delante := INF
 	var detras := -INF
 	var vecino := -1
 	var vecino_atras := -1
 	for u in flota:
-		if u==v or u.sentido!=v.sentido or (desvio and desvio.urbanos.has(u.id)):
+		if u==v or u.en_reserva or u.sentido!=v.sentido or (desvio and desvio.urbanos.has(u.id)):
 			continue
 		var d: float = (u.s-destino)*v.sentido
 		if d>=0. and d<delante:
@@ -402,13 +453,64 @@ func _reciclar(v: Vehiculo) -> void:
 	if libre and vecino_atras>=0:
 		var u := flota[vecino_atras]
 		libre = -detras-(LARGOS[v.tipo]+LARGOS[u.tipo])*.5>=HUECO_MINIMO
-	if not libre:
-		# Retenido fuera del mapa: la cola se forma con el seguimiento normal.
-		v.velocidad = 0.
-		v.avance = 0.
-		return
-	v.s = destino
-	v.orientacion = direccion(v,v.s)
+	return {"libre": libre, "vecino": vecino}
+
+func _reciclar(v: Vehiculo) -> void:
+	var medio: float = LARGOS[v.tipo]*.5
+	if v.sentido==1:
+		if v.s+medio<mapa.longitud-RETIRO-.0001:
+			return
+	else:
+		if v.s-medio>RETIRO+.0001:
+			return
+	var cola: Array[int] = reserva_pos if v.sentido==1 else reserva_neg
+	var destino := _destino_reentrada(v)
+	if cola.is_empty():
+		var h := _hueco_seguro_en(v, destino)
+		if bool(h.libre):
+			v.s = destino
+			v.orientacion = direccion(v,v.s)
+			v.lider = -1
+			v.velocidad = minf(v.velocidad,v.deseada)
+			if int(h.vecino) >= 0:
+				v.velocidad = minf(v.velocidad, flota[int(h.vecino)].velocidad)
+			total_reinserciones += 1
+			suciedad_orden = true
+			return
+	# Sin hueco seguro o con cola existente: salir del mapa hacia la reserva FIFO externa.
+	v.en_reserva = true
+	v.espera_reserva = 0.0
+	v.velocidad = 0.0
+	v.avance = 0.0
 	v.lider = -1
-	v.velocidad = minf(v.velocidad,v.deseada)
+	v.estado = "reserva"
+	cola.append(v.id)
 	suciedad_orden = true
+
+func _procesar_reservas() -> void:
+	for signo: int in [1, -1]:
+		var cola: Array[int] = reserva_pos if signo==1 else reserva_neg
+		if cola.is_empty():
+			continue
+		var v: Vehiculo = flota[cola[0]]
+		var destino := _destino_reentrada(v)
+		var h := _hueco_seguro_en(v, destino)
+		if not bool(h.libre):
+			continue
+		cola.pop_front()
+		v.en_reserva = false
+		v.s = destino
+		v.orientacion = direccion(v, v.s)
+		v.lider = -1
+		var vel_obj := v.deseada * 0.85
+		if int(h.vecino) >= 0:
+			vel_obj = minf(vel_obj, maxf(2.0, flota[int(h.vecino)].velocidad))
+		v.velocidad = vel_obj
+		v.avance = 0.0
+		v.estado = "crucero"
+		max_espera_reserva = maxf(max_espera_reserva, v.espera_reserva)
+		suma_espera_reserva += v.espera_reserva
+		v.espera_reserva = 0.0
+		v.espera = 0.0
+		total_reinserciones += 1
+		suciedad_orden = true
