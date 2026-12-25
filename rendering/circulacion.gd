@@ -18,6 +18,7 @@ var taller := Taller.new()
 var material := ShaderMaterial.new()
 var previas: Array[Transform3D] = []
 var actuales: Array[Transform3D] = []
+var frenos_cache: PackedByteArray = PackedByteArray()
 var instante := -1.
 
 
@@ -93,7 +94,13 @@ func actualizar(datos: Transito) -> void:
 			var salto := pose.origin.distance_to(actuales[v.id].origin)>24.
 			previas[v.id] = actuales[v.id] if consecutivo and not salto else pose
 			actuales[v.id] = pose
-		coche.set_instance_shader_parameter("freno",1. if v.frenando else 0.)
+		var f_val: int = 1 if v.frenando else 0
+		if frenos_cache.size()<=v.id:
+			frenos_cache.resize(datos.flota.size())
+			frenos_cache.fill(255)
+		if frenos_cache[v.id]!=f_val:
+			frenos_cache[v.id] = f_val
+			coche.set_instance_shader_parameter("freno",float(f_val))
 		coche.transform = previas[v.id].interpolate_with(actuales[v.id],fraccion)
 		if datos.mapa.lineal:
 			var p := coche.transform.origin

@@ -39,11 +39,11 @@ func reconstruir(ciudad: Ciudad) -> void:
 		for tr: Dictionary in v.tramos:
 			for lado: float in lados:
 				var p_a: Vector2 = v.curva.sample_baked(float(tr.desde))
-				var d_a := (v.curva.sample_baked(minf(v.largo, float(tr.desde) + 0.5)) - v.curva.sample_baked(maxf(0.0, float(tr.desde) - 0.5))).normalized()
+				var d_a: Vector2 = (v.curva.sample_baked(minf(v.largo, float(tr.desde) + 0.5)) - v.curva.sample_baked(maxf(0.0, float(tr.desde) - 0.5))).normalized()
 				var p_b: Vector2 = v.curva.sample_baked(float(tr.hasta))
-				var d_b := (v.curva.sample_baked(minf(v.largo, float(tr.hasta) + 0.5)) - v.curva.sample_baked(maxf(0.0, float(tr.hasta) - 0.5))).normalized()
-				var qa := p_a + d_a.orthogonal() * lado * b
-				var qb := p_b + d_b.orthogonal() * lado * b
+				var d_b: Vector2 = (v.curva.sample_baked(minf(v.largo, float(tr.hasta) + 0.5)) - v.curva.sample_baked(maxf(0.0, float(tr.hasta) - 0.5))).normalized()
+				var qa: Vector2 = p_a + d_a.orthogonal() * lado * b
+				var qb: Vector2 = p_b + d_b.orthogonal() * lado * b
 				var ka := "p/%d/%d/%d" % [vid, int(round(qa.x)), int(round(qa.y))]
 				var kb := "p/%d/%d/%d" % [vid, int(round(qb.x)), int(round(qb.y))]
 				nodos[ka] = {p = qa, via = vid, tipo = "vereda"}

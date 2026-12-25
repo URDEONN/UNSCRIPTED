@@ -213,7 +213,7 @@ func _region(mapa: Comarca, x: int,z: int) -> void:
 		var tono := rng.randf_range(.65,1.04) if tipo!=2 else .97
 		listas[tipo+15].append([Transform3D(base,mapa.lugar(px,pz)),Color(tono,tono,tono)])
 	for i in 6:
-		grupo(bajos[i],hierbas[i],listas[15+i],i==4 or calidad==2)
+		grupo(bajos[i],hierbas[i],listas[15+i],i==4)
 
 
 func soplar(t: float, fuerza: float, direccion: Vector2, rapidez: float) -> void:

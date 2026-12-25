@@ -42,7 +42,7 @@ func _construir_fases(ciudad: Ciudad, nodo: Vector2i) -> Array:
 	for cid: String in entradas:
 		var c: Dictionary = red.carriles[cid]
 		var largo: float = float(c.largo)
-		var dir := (c.eje.sample_baked(largo) - c.eje.sample_baked(maxf(0.0, largo - 1.0))).normalized()
+		var dir: Vector2 = (c.eje.sample_baked(largo) - c.eje.sample_baked(maxf(0.0, largo - 1.0))).normalized()
 		if eje_a == Vector2.ZERO:
 			eje_a = dir
 			grupo_a.append(cid)

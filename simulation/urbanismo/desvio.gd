@@ -246,6 +246,8 @@ func _migrar(v: Viaje) -> Viaje:
 	return resultado
 
 func _recalcular(v: Viaje) -> void:
+	if v.tramos.is_empty():
+		return
 	var unidad = flota[v.coche]
 	_liberar_zonas_vehiculo(v,true)
 	var red := ciudad.red

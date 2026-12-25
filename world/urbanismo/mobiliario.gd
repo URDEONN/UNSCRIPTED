@@ -93,9 +93,9 @@ func _malla(tipo: String) -> ArrayMesh:
 			_caja(g, 0.45, 4.3, -0.2, 1.6, 1.3, 1.6, VERDE.lightened(0.14))
 		"reja":
 			for i in 6:
-				_caja(lerpf(-1.2, 1.2, float(i) / 5.0), 0.55, 0, 0.06, 1.1, 0.06, ACERO)
-			_caja(0, 0.92, 0, 2.5, 0.06, 0.07, ACERO)
-			_caja(0, 0.26, 0, 2.5, 0.06, 0.07, ACERO)
+				_caja(g, lerpf(-1.2, 1.2, float(i) / 5.0), 0.55, 0, 0.06, 1.1, 0.06, ACERO)
+			_caja(g, 0, 0.92, 0, 2.5, 0.06, 0.07, ACERO)
+			_caja(g, 0, 0.26, 0, 2.5, 0.06, 0.07, ACERO)
 		"hidrante":
 			g.vara(Vector3(0, 0, 0), Vector3(0, 0.72, 0), 0.13, 0.12, ROJO, 6)
 			_caja(g, 0, 0.52, 0, 0.36, 0.14, 0.14, ROJO)

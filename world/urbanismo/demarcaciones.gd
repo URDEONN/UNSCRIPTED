@@ -49,18 +49,18 @@ func reconstruir(ciudad: Ciudad) -> void:
 			if v_c.is_empty() or v_c.tipo == "Tierra":
 				continue
 			var pt: Vector2 = car.eje.sample_baked(float(car.largo))
-			var dir := (pt - car.eje.sample_baked(maxf(0.0, float(car.largo) - 0.8))).normalized()
-			var n_lat := dir.orthogonal()
+			var dir: Vector2 = (pt - car.eje.sample_baked(maxf(0.0, float(car.largo) - 0.8))).normalized()
+			var n_lat: Vector2 = dir.orthogonal()
 			# Línea de detención.
-			var p_det := pt - dir * 0.65
+			var p_det: Vector2 = pt - dir * 0.65
 			_banda(g, ciudad, p_det - n_lat * 1.45, p_det + n_lat * 1.45, 0.36, BLANCO)
 			# Paso de cebra en calles con vereda o intersecciones con control.
 			var ac_cfg: Dictionary = v_c.get("acera_cfg", Ciudad.acera_defecto(v_c.tipo, v_c.perfil))
 			if str(ac_cfg.get("lado", "ninguno")) != "ninguno" or tiene_ctrl:
-				var p_cebra := pt + dir * 0.9
+				var p_cebra: Vector2 = pt + dir * 0.9
 				for k in 5:
 					var lat := lerpf(-1.35, 1.35, float(k) / 4.0)
-					var pc := p_cebra + n_lat * lat
+					var pc: Vector2 = p_cebra + n_lat * lat
 					_banda(g, ciudad, pc - dir * 1.05, pc + dir * 1.05, 0.34, BLANCO)
 			# Triángulo/marca amarilla de advertencia en PARE o CEDA.
 			if tiene_ctrl:
@@ -69,13 +69,14 @@ func reconstruir(ciudad: Ciudad) -> void:
 					_banda(g, ciudad, pt - dir * 2.1 - n_lat * 0.9, pt - dir * 2.1 + n_lat * 0.9, 0.28, BLANCO)
 				elif tc == "ceda":
 					_banda(g, ciudad, pt - dir * 2.0 - n_lat * 0.7, pt - dir * 2.0 + n_lat * 0.7, 0.26, AMARILLO)
-	var malla := g.malla()
-	if malla and malla.get_surface_count() > 0:
-		var mi := MeshInstance3D.new()
-		mi.mesh = malla
-		mi.material_override = _mat
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(mi)
+	if not g.puntos.is_empty():
+		var malla := g.malla()
+		if malla and malla.get_surface_count() > 0:
+			var mi := MeshInstance3D.new()
+			mi.mesh = malla
+			mi.material_override = _mat
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(mi)
 
 func _pintar_via(g: Geo, ciudad: Ciudad, v: Dictionary) -> void:
 	var curva: Curve2D = v.curva

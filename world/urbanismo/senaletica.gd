@@ -65,11 +65,11 @@ func reconstruir(ciudad: Ciudad) -> void:
 			if int(ctrl.get("prioritaria_via", -1)) == int(car.via) and tc != "semaforo":
 				continue
 			var pt: Vector2 = car.eje.sample_baked(float(car.largo))
-			var dir := (pt - car.eje.sample_baked(maxf(0.0, float(car.largo) - 0.8))).normalized()
-			var der := dir.orthogonal()
-			var pos_poste := pt + der * 2.15 - dir * 1.15
+			var dir: Vector2 = (pt - car.eje.sample_baked(maxf(0.0, float(car.largo) - 0.8))).normalized()
+			var der: Vector2 = dir.orthogonal()
+			var pos_poste: Vector2 = pt + der * 2.15 - dir * 1.15
 			var h := ciudad.altura(pos_poste)
-			var ang := (-dir).angle() - PI * 0.5
+			var ang: float = (-dir).angle() - PI * 0.5
 			if tc == "semaforo":
 				_crear_semaforo(pos_poste, h, ang, n, cid, idx)
 			else:
@@ -134,6 +134,8 @@ func _crear_senal(ciudad: Ciudad, s: Dictionary) -> Node3D:
 	var root_s := Node3D.new()
 	root_s.position = Vector3(p.x, h, p.y)
 	root_s.rotation.y = -float(s.get("giro", 0.0))
+	if g.puntos.is_empty():
+		return null
 	var mi := MeshInstance3D.new()
 	mi.mesh = g.malla()
 	mi.material_override = material

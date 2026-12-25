@@ -133,4 +133,6 @@ func _construir_via(ciudad: Ciudad, v: Dictionary, lado_cfg: String, ancho: floa
 				g.cara(puntos_v_end[i], puntos_out[i], puntos_out[i + 1], puntos_v_end[i + 1], col_piso, Vector3.UP)
 			else:
 				g.cara(puntos_in[i], puntos_out[i], puntos_out[i + 1], puntos_in[i + 1], col_piso, Vector3.UP)
+	if g.puntos.is_empty():
+		return null
 	return g.malla()

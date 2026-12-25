@@ -1022,7 +1022,7 @@ func cambio(o: Dictionary,alta: bool) -> void:
 		contorno(g,o)
 		m.mesh = g.malla()
 		m.material_override = StandardMaterial3D.new()
-		var col_zona := {"Mixto":"dfcf93","Residencial":"95cf8b","Comercial":"7db3d8","Pública":"c9a8de"}.get(str(o.get("zona","Mixto")),"dfcf93")
+		var col_zona: String = str({"Mixto":"dfcf93","Residencial":"95cf8b","Comercial":"7db3d8","Pública":"c9a8de"}.get(str(o.get("zona","Mixto")),"dfcf93"))
 		m.material_override.albedo_color = Color(col_zona)
 		m.material_override.cull_mode = BaseMaterial3D.CULL_DISABLED
 		m.visible = is_visible_in_tree()
