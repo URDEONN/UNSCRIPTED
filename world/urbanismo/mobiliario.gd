@@ -168,6 +168,20 @@ func reconstruir(ciudad: Ciudad) -> void:
 			_faroles_focos.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			add_child(_faroles_focos)
 
+func crear_preview(tipo: String) -> Node3D:
+	var root_m := Node3D.new()
+	var mi := MeshInstance3D.new()
+	mi.mesh = _malla(tipo)
+	mi.material_override = material
+	root_m.add_child(mi)
+	if tipo == "farol":
+		var foco := MeshInstance3D.new()
+		foco.mesh = _malla_foco
+		foco.material_override = _mat_foco_on
+		foco.position = Vector3(0.0, 4.92, 1.15)
+		root_m.add_child(foco)
+	return root_m
+
 func actualizar_iluminacion(encendido: bool, foco_camara: Vector3) -> void:
 	_noche_actual = encendido
 	if _faroles_focos:

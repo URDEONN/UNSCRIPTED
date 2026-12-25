@@ -1,7 +1,9 @@
 extends Node3D
-## Demarcaciones viales procedurales sobre malla superpuesta (+0.038 m sin z-fighting).
-## Incluye líneas centrales (continuas/discontinuas), líneas de detención, pasos de cebra,
-## flechas direccionales, marcas PARE/CEDA y zonas de intersección.
+## Demarcaciones viales procedurales sobre malla superpuesta (+0.042 m sin z-fighting).
+## - Líneas centrales discontinuas únicamente en Calle doble (Ruta/unica/par ya van en suelo.gdshader).
+## - Pasos de cebra de ANCHO COMPLETO (de solera a solera) alineados con el eje real de cada brazo.
+## - Líneas de detención únicamente en la mitad entrante y detrás del paso de cebra.
+## - Marcas PARE/CEDA alineadas en la pista entrante.
 ## Nunca se pinta sobre caminos de tierra.
 
 const Geo = preload("res://rendering/geometria.gd")
@@ -13,12 +15,16 @@ const Y_OFF := 0.042
 
 var _mat := StandardMaterial3D.new()
 var _revision_cache := -1
+var _cebras_info: Array[Dictionary] = []
 
 func _init() -> void:
 	_mat.vertex_color_use_as_albedo = true
 	_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_mat.render_priority = 1
+
+func cebras_info() -> Array[Dictionary]:
+	return _cebras_info.duplicate()
 
 func reconstruir(ciudad: Ciudad) -> void:
 	if not ciudad or _revision_cache == ciudad.revision:
@@ -27,48 +33,84 @@ func reconstruir(ciudad: Ciudad) -> void:
 	for c in get_children():
 		remove_child(c)
 		c.queue_free()
+	_cebras_info.clear()
 	var g := Geo.new()
-	for vid: int in ciudad.vias:
+	for vid_v: Variant in ciudad.vias:
+		var vid := int(vid_v)
 		if vid <= 0:
 			continue
 		var v: Dictionary = ciudad.vias[vid]
-		if v.tipo == "Tierra":
+		if str(v.tipo) == "Tierra":
 			continue
 		_pintar_via(g, ciudad, v)
-	# Pasos de cebra y líneas de detención en intersecciones controladas o con vereda.
-	for n: Vector2i in ciudad.red.cruces:
-		var cr: Dictionary = ciudad.red.cruces[n]
-		var tiene_ctrl := ciudad.controles_cruce.has(n)
-		if cr.entradas.size() < 2 and not tiene_ctrl:
+
+	# Pasos de cebra de ancho completo y líneas de detención por cada brazo real del cruce.
+	for n: Vector2i in ciudad.nodos:
+		var brazos := Ciudad.brazos_cruce(ciudad.vias, ciudad.nodos, n)
+		if brazos.size() < 2:
 			continue
-		for cid: String in cr.entradas:
-			var car: Dictionary = ciudad.red.carriles[cid]
-			if int(car.via) <= 0:
+		var tiene_ctrl := ciudad.controles_cruce.has(n)
+		for brazo: Dictionary in brazos:
+			var v: Dictionary = brazo.via
+			if int(v.id) <= 0 or str(v.tipo) == "Tierra":
 				continue
-			var v_c: Dictionary = ciudad.vias.get(int(car.via), {})
-			if v_c.is_empty() or v_c.tipo == "Tierra":
+			var largo_brazo: float = float(brazo.largo_brazo)
+			var d_cebra: float = float(brazo.d_cebra_centro)
+			var d_det: float = float(brazo.d_detencion)
+			if largo_brazo < d_cebra * 2.0 + 4.5:
 				continue
-			var pt: Vector2 = car.eje.sample_baked(float(car.largo))
-			var dir: Vector2 = (pt - car.eje.sample_baked(maxf(0.0, float(car.largo) - 0.8))).normalized()
-			var n_lat: Vector2 = dir.orthogonal()
-			# Línea de detención.
-			var p_det: Vector2 = pt - dir * 0.65
-			_banda(g, ciudad, p_det - n_lat * 1.45, p_det + n_lat * 1.45, 0.36, BLANCO)
-			# Paso de cebra en calles con vereda o intersecciones con control.
-			var ac_cfg: Dictionary = v_c.get("acera_cfg", Ciudad.acera_defecto(v_c.tipo, v_c.perfil))
+			var curva: Curve2D = v.curva
+			var largo: float = float(v.largo)
+			var s_corte: float = float(brazo.s_corte)
+			var signo_h: float = float(brazo.signo_hacia)
+			var ac_cfg: Dictionary = v.get("acera_cfg", Ciudad.acera_defecto(v.tipo, v.perfil))
+			var half_w: float = float(v.calzada) * 0.5 - 0.28
+
+			# Paso de cebra de ancho completo sobre el eje de v.curva.
 			if str(ac_cfg.get("lado", "ninguno")) != "ninguno" or tiene_ctrl:
-				var p_cebra: Vector2 = pt + dir * 0.9
-				for k in 5:
-					var lat := lerpf(-1.35, 1.35, float(k) / 4.0)
-					var pc: Vector2 = p_cebra + n_lat * lat
-					_banda(g, ciudad, pc - dir * 1.05, pc + dir * 1.05, 0.34, BLANCO)
-			# Triángulo/marca amarilla de advertencia en PARE o CEDA.
-			if tiene_ctrl:
-				var tc: String = str(ciudad.controles_cruce[n].get("tipo", ""))
-				if tc == "pare":
-					_banda(g, ciudad, pt - dir * 2.1 - n_lat * 0.9, pt - dir * 2.1 + n_lat * 0.9, 0.28, BLANCO)
-				elif tc == "ceda":
-					_banda(g, ciudad, pt - dir * 2.0 - n_lat * 0.7, pt - dir * 2.0 + n_lat * 0.7, 0.26, AMARILLO)
+				var s_c := clampf(s_corte - signo_h * d_cebra, 1.0, largo - 1.0)
+				var p_c := curva.sample_baked(s_c)
+				var t_c := (curva.sample_baked(clampf(s_c + signo_h * 0.6, 0.0, largo)) - curva.sample_baked(clampf(s_c - signo_h * 0.6, 0.0, largo))).normalized()
+				if t_c.length_squared() < 0.01:
+					t_c = brazo.dir_hacia
+				var n_lat := Ciudad.derecha_2d(t_c)
+				var n_franjas: int = maxi(4, int(round((half_w * 2.0) / 0.82)))
+				var min_lat := INF
+				var max_lat := -INF
+				for k in n_franjas:
+					var lat := lerpf(-half_w + 0.20, half_w - 0.20, float(k) / float(maxi(1, n_franjas - 1)))
+					var pc := p_c + n_lat * lat
+					var pa := pc - t_c * 1.12
+					var pb := pc + t_c * 1.12
+					if ciudad.punto_libre_de_calzadas(pa, -0.05, int(v.id)) and ciudad.punto_libre_de_calzadas(pb, -0.05, int(v.id)):
+						_banda(g, ciudad, pa, pb, 0.38, BLANCO)
+						min_lat = minf(min_lat, lat)
+						max_lat = maxf(max_lat, lat)
+				if max_lat > min_lat:
+					_cebras_info.append({nodo = n, via = int(v.id), ancho_franjas = max_lat - min_lat, calzada = float(v.calzada)})
+
+			# Línea de detención sólo en la pista entrante y detrás del paso de cebra.
+			if bool(brazo.entra) and largo_brazo >= d_det + 0.8:
+				var s_d := clampf(s_corte - signo_h * d_det, 0.8, largo - 0.8)
+				var p_d := curva.sample_baked(s_d)
+				var t_d := (curva.sample_baked(clampf(s_d + signo_h * 0.6, 0.0, largo)) - curva.sample_baked(clampf(s_d - signo_h * 0.6, 0.0, largo))).normalized()
+				if t_d.length_squared() < 0.01:
+					t_d = brazo.dir_hacia
+				var n_d := Ciudad.derecha_2d(t_d)
+				var lat_ini := 0.14 if str(v.perfil) == "doble" else -(float(v.calzada) * 0.5 - 0.18)
+				var lat_fin := float(v.calzada) * 0.5 - 0.18
+				_banda(g, ciudad, p_d + n_d * lat_ini, p_d + n_d * lat_fin, 0.36, BLANCO)
+
+				if tiene_ctrl:
+					var tc := str(ciudad.controles_cruce[n].get("tipo", ""))
+					if tc in ["pare", "ceda"]:
+						var s_m := clampf(s_corte - signo_h * (d_det + 1.35), 0.8, largo - 0.8)
+						var p_m := curva.sample_baked(s_m)
+						var lat_centro := float(v.calzada) * 0.25 if str(v.perfil) == "doble" else 0.0
+						var pc_m := p_m + n_d * lat_centro
+						var hw_m := 0.85 if tc == "pare" else 0.68
+						_banda(g, ciudad, pc_m - n_d * hw_m, pc_m + n_d * hw_m, 0.28, BLANCO if tc == "pare" else AMARILLO)
+
 	if not g.puntos.is_empty():
 		var malla := g.malla()
 		if malla and malla.get_surface_count() > 0:
@@ -78,40 +120,38 @@ func reconstruir(ciudad: Ciudad) -> void:
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			add_child(mi)
 
+func _radio_corte(ciudad: Ciudad, v: Dictionary, k: Vector2i) -> float:
+	var max_calz := 6.0
+	var con: Dictionary = ciudad.nodos.get(k, {})
+	for vid_v: Variant in con:
+		var vid := int(vid_v)
+		if vid == int(v.id) or not ciudad.vias.has(vid):
+			continue
+		max_calz = maxf(max_calz, float(ciudad.vias[vid].calzada))
+	return maxf(6.5, max_calz * 0.5 + 4.6)
+
 func _pintar_via(g: Geo, ciudad: Ciudad, v: Dictionary) -> void:
+	# suelo.gdshader ya pinta ejes y flechas para Ruta, unica y par.
+	if str(v.tipo) != "Calle" or str(v.perfil) != "doble":
+		return
 	var curva: Curve2D = v.curva
-	var largo: float = v.largo
-	var es_doble: bool = str(v.perfil) == "doble"
-	var es_ruta: bool = v.tipo == "Ruta"
-	var color_eje := AMARILLO if es_ruta else BLANCO
+	var largo: float = float(v.largo)
+	var exclusiones: Array[Vector2] = []
+	for k: Vector2i in v.cortes:
+		var sc := float(v.cortes[k])
+		var rad := _radio_corte(ciudad, v, k)
+		exclusiones.append(Vector2(sc - rad, sc + rad))
 	var s := 3.5
 	while s < largo - 3.5:
 		var s2 := minf(largo - 3.5, s + 2.8)
-		var p1 := curva.sample_baked(s)
-		var p2 := curva.sample_baked(s2)
 		var libre := true
-		for k: Vector2i in v.cortes:
-			if absf(s - float(v.cortes[k])) < 4.5 or absf(s2 - float(v.cortes[k])) < 4.5:
+		for ex: Vector2 in exclusiones:
+			if s2 > ex.x and s < ex.y:
 				libre = false
 				break
 		if libre:
-			if es_doble:
-				_banda(g, ciudad, p1, p2, 0.14, color_eje)
-			elif str(v.perfil) == "par":
-				_banda(g, ciudad, p1, p2, 0.12, BLANCO)
+			_banda(g, ciudad, curva.sample_baked(s), curva.sample_baked(s2), 0.14, BLANCO)
 		s += 6.2
-	# Flechas direccionales en calles de un sentido.
-	if str(v.perfil) in ["unica", "par"]:
-		var sf := 10.0
-		var sig := -1.0 if bool(v.inversa) else 1.0
-		while sf < largo - 8.0:
-			var c_pt := curva.sample_baked(sf)
-			var dir := ((curva.sample_baked(minf(largo, sf + 0.5)) - curva.sample_baked(maxf(0.0, sf - 0.5))).normalized()) * sig
-			var n := dir.orthogonal()
-			_banda(g, ciudad, c_pt - dir * 1.1, c_pt + dir * 0.9, 0.18, BLANCO)
-			_banda(g, ciudad, c_pt + dir * 0.9, c_pt + dir * 0.2 + n * 0.45, 0.16, BLANCO)
-			_banda(g, ciudad, c_pt + dir * 0.9, c_pt + dir * 0.2 - n * 0.45, 0.16, BLANCO)
-			sf += 24.0
 
 func _banda(g: Geo, ciudad: Ciudad, a: Vector2, b: Vector2, ancho: float, col: Color) -> void:
 	var dir := (b - a)

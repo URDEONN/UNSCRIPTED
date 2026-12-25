@@ -47,8 +47,9 @@ void fragment(){
 			float semilla_v=hash21(floor(mundo_obj.xz*0.37)+floor(local.xy*0.45));
 			float encendida=step(.36,semilla_v);
 			float calidez=.78+.22*hash21(floor(local.zy*0.6)+mundo_obj.xz*0.13);
-			vec3 luz_int=mix(vec3(1.0,.72,.38),vec3(1.0,.86,.62),calidez);
-			EMISSION=luz_int*encendida*noche*1.45;
+			vec3 luz_int=mix(vec3(1.0,.64,.26),vec3(1.0,.80,.46),calidez);
+			float peso_cara=abs(NORMAL.y)>0.7 ? 0.38 : 0.92;
+			EMISSION=luz_int*encendida*noche*peso_cara;
 		}
 	}else if(tipo==7){
 		vec2 losa=local.xz/2.1;

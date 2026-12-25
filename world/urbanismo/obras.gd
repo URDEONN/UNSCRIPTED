@@ -118,7 +118,8 @@ func _combinar(k: int) -> void:
 			bosque.exclusion[k] = true
 		if v.tipo=="Calle":
 			if d<perfil.x:
-				vereda = v.vereda
+				var ac_cfg: Dictionary = v.get("acera_cfg",{})
+				vereda = 0.0 if str(ac_cfg.get("lado","ambos"))=="ninguno" else float(v.vereda)
 			# Unión suave de calzadas de distinto ancho.
 			const RADIO := 1.65
 			var mezcla := maxf(0,RADIO-absf(perfil.x-d))

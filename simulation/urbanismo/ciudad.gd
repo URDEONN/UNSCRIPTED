@@ -449,14 +449,120 @@ const TIPOS_MOBILIARIO := [
 	"jardinera","arbol_urbano","reja","hidrante","letrero_calle","barrera_vial"
 ]
 
+static func derecha_2d(dir: Vector2) -> Vector2:
+	return Vector2(-dir.y, dir.x)
+
+static func giro_hacia(dir: Vector2) -> float:
+	return atan2(-dir.x, dir.y)
+
+static func brazos_cruce(vias_dict: Dictionary, nodos_dict: Dictionary, nodo: Vector2i) -> Array[Dictionary]:
+	var brazos: Array[Dictionary] = []
+	var conexiones: Dictionary = nodos_dict.get(nodo, {})
+	for vid_v: Variant in conexiones:
+		var vid := int(vid_v)
+		if not vias_dict.has(vid):
+			continue
+		var v: Dictionary = vias_dict[vid]
+		var s_corte: float = float(conexiones[vid_v])
+		var curva: Curve2D = v.curva
+		var largo: float = float(v.largo)
+		var est: Array[float] = [0.0, largo]
+		for k: Vector2i in v.cortes:
+			var sc := float(v.cortes[k])
+			if not (sc in est):
+				est.append(sc)
+		est.sort()
+		if s_corte > 2.5:
+			var prev_s := 0.0
+			for st: float in est:
+				if st < s_corte - 0.1:
+					prev_s = st
+			var p0 := curva.sample_baked(maxf(0.0, s_corte - 1.2))
+			var p1 := curva.sample_baked(s_corte)
+			var dir := (p1 - p0).normalized()
+			if dir.length_squared() < 0.01:
+				dir = Vector2.RIGHT
+			var entra: bool = true if str(v.perfil) == "doble" else (1 == (-1 if bool(v.inversa) else 1))
+			brazos.append({
+				via_id = vid,
+				via = v,
+				s_corte = s_corte,
+				signo_hacia = 1,
+				largo_brazo = s_corte - prev_s,
+				dir_hacia = dir,
+				derecha = derecha_2d(dir),
+				entra = entra,
+			})
+		if s_corte < largo - 2.5:
+			var next_s := largo
+			for st: float in est:
+				if st > s_corte + 0.1:
+					next_s = st
+					break
+			var p0 := curva.sample_baked(minf(largo, s_corte + 1.2))
+			var p1 := curva.sample_baked(s_corte)
+			var dir := (p1 - p0).normalized()
+			if dir.length_squared() < 0.01:
+				dir = Vector2.LEFT
+			var entra: bool = true if str(v.perfil) == "doble" else (-1 == (-1 if bool(v.inversa) else 1))
+			brazos.append({
+				via_id = vid,
+				via = v,
+				s_corte = s_corte,
+				signo_hacia = -1,
+				largo_brazo = next_s - s_corte,
+				dir_hacia = dir,
+				derecha = derecha_2d(dir),
+				entra = entra,
+			})
+	for i in brazos.size():
+		var a: Dictionary = brazos[i]
+		var r_calz := 0.0
+		for j in brazos.size():
+			if i == j:
+				continue
+			var b: Dictionary = brazos[j]
+			if int(b.via_id) == int(a.via_id):
+				continue
+			if absf((a.dir_hacia as Vector2).dot(b.dir_hacia as Vector2)) < 0.88:
+				r_calz = maxf(r_calz, float(b.via.calzada) * 0.5)
+		if r_calz <= 0.01:
+			r_calz = 3.0
+		var r_borde := r_calz + 0.55
+		a.r_calzada_cruce = r_calz
+		a.r_borde_cruce = r_borde
+		a.d_cebra_centro = r_borde + 1.15
+		a.d_detencion = r_borde + 3.05
+		a.d_poste = r_borde + 2.95
+	return brazos
+
+func punto_libre_de_calzadas(p: Vector2, margen := 0.45, ignorar_via := -1) -> bool:
+	for vid_v: Variant in vias:
+		var vid := int(vid_v)
+		if vid == ignorar_via:
+			continue
+		var v: Dictionary = vias[vid]
+		var q: Vector2 = v.curva.get_closest_point(p)
+		if p.distance_to(q) < float(v.calzada) * 0.5 + margen:
+			return false
+	return true
+
 func validar_mobiliario(p: Vector2, tipo_m: String) -> String:
 	if tipo_m not in TIPOS_MOBILIARIO or not p.is_finite():
 		return "Tipo o posición inválida"
-	var ref := cerca(p)
-	if ref.id>=0 and vias.has(ref.id):
-		var v: Dictionary = vias[ref.id]
-		if tipo_m not in ["barrera_vial"] and ref.d<float(v.calzada)*.5+0.25:
-			return "No bloquear la calzada vehicular"
+	var margen := 0.45
+	if tipo_m == "paradero":
+		margen = 0.95
+	elif tipo_m in ["arbol_urbano", "jardinera"]:
+		margen = 0.65
+	elif tipo_m == "barrera_vial":
+		margen = 0.10
+	if tipo_m != "barrera_vial" and not punto_libre_de_calzadas(p, margen):
+		return "No bloquear la calzada vehicular"
+	if tipo_m != "letrero_calle":
+		for k: Vector2i in nodos:
+			if p.distance_to(Vector2(k.x, k.y)) < 6.0:
+				return "No bloquear esquina ni cruce peatonal"
 	for o: Dictionary in objetos.values():
 		if o.clase!="obra":
 			continue
@@ -490,40 +596,136 @@ func quitar_mobiliario(id_m: int) -> bool:
 	detalle_modificado.emit()
 	return true
 
+func quitar_extra_cerca(p: Vector2, radio := 2.8) -> String:
+	var best_s := -1
+	var d_s := radio
+	for sid_v: Variant in senales:
+		var sid := int(sid_v)
+		var d: float = p.distance_to(senales[sid].p)
+		if d < d_s:
+			d_s = d
+			best_s = sid
+	if best_s >= 0:
+		var tipo_s := str(senales[best_s].tipo)
+		senales.erase(best_s)
+		revision += 1
+		detalle_modificado.emit()
+		return "Señal %s retirada" % tipo_s
+	var best_m := -1
+	var d_m := radio
+	for mid_v: Variant in mobiliario:
+		var mid := int(mid_v)
+		var d: float = p.distance_to(mobiliario[mid].p)
+		if d < d_m:
+			d_m = d
+			best_m = mid
+	if best_m >= 0:
+		var tipo_m := str(mobiliario[best_m].tipo)
+		mobiliario.erase(best_m)
+		revision += 1
+		detalle_modificado.emit()
+		return "Mobiliario %s retirado" % tipo_m
+	var best_k := Vector2i.ZERO
+	var d_k := 6.0
+	var hallado := false
+	for k: Vector2i in controles_cruce:
+		var d: float = p.distance_to(Vector2(k.x, k.y))
+		if d < d_k:
+			d_k = d
+			best_k = k
+			hallado = true
+	if hallado:
+		var tipo_c := str(controles_cruce[best_k].tipo)
+		controles_cruce.erase(best_k)
+		revision += 1
+		red.reconstruir(vias, mapa)
+		detalle_modificado.emit()
+		return "Control %s retirado del cruce" % tipo_c
+	return ""
+
 ## Distribuye automáticamente alumbrado, basureros, bancas, hidrantes y letreros
 ## coherentes sobre las veredas de una vía sin bloquear accesos ni calzadas.
 func equipar_via(via_id: int) -> int:
 	if not vias.has(via_id) or via_id<=0:
 		return 0
 	var v: Dictionary = vias[via_id]
+	if str(v.tipo) == "Tierra":
+		return 0
+	var cfg: Dictionary = v.get("acera_cfg", acera_defecto(v.tipo, v.perfil))
+	var lado_cfg := str(cfg.get("lado", "ninguno"))
+	if lado_cfg == "ninguno":
+		return 0
+	var lados: Array[float] = []
+	if lado_cfg in ["ambos", "derecha"]:
+		lados.append(1.0)
+	if lado_cfg in ["ambos", "izquierda"]:
+		lados.append(-1.0)
 	var curva: Curve2D = v.curva
 	var largo: float = v.largo
-	var lat: float = float(v.calzada)*.5 + 0.72
+	var lat: float = float(v.calzada)*.5 + 0.65
 	var puestos := 0
 	var paso := 22.0
 	var s := 9.0
 	var par := 0
-	while s < largo - 8.0:
+	while s < largo - 6.0:
+		var cerca_corte := false
+		for k: Vector2i in v.cortes:
+			if absf(s - float(v.cortes[k])) < 7.5:
+				cerca_corte = true
+				break
+		if cerca_corte:
+			s += 4.5
+			continue
 		var pt := curva.sample_baked(s)
 		var dir := (curva.sample_baked(minf(largo,s+0.5))-curva.sample_baked(maxf(0.,s-0.5))).normalized()
-		var n := dir.orthogonal()
-		var lado := 1.0 if par%2==0 else -1.0
-		var pos_f := pt + n * lado * lat
-		var ang := dir.angle()
-		if not colocar_mobiliario("farol", pos_f, ang + (PI*0.5 if lado>0 else -PI*0.5), via_id, true).is_empty():
+		var der := derecha_2d(dir)
+		var lado: float = lados[par % lados.size()]
+		var pos_f := pt + der * lado * lat
+		var giro_calzada := giro_hacia(-der * lado)
+		if not colocar_mobiliario("farol", pos_f, giro_calzada, via_id, true).is_empty():
 			puestos += 1
-		if par%2==0 and s+8.0 < largo - 8.0:
-			var pt2 := curva.sample_baked(s+8.0)
-			if not colocar_mobiliario("basurero", pt2 + n * lat, ang, via_id, true).is_empty():
-				puestos += 1
-		if par%3==1 and s+5.0 < largo - 8.0:
-			var pt3 := curva.sample_baked(s+5.0)
-			if not colocar_mobiliario("banca", pt3 - n * lat, ang, via_id, true).is_empty():
-				puestos += 1
-		if par==1:
-			var pt4 := curva.sample_baked(s+3.0)
-			if not colocar_mobiliario("hidrante", pt4 + n * (lat-0.1), ang, via_id, true).is_empty():
-				puestos += 1
+		if par%2==0 and s+8.0 < largo - 6.0:
+			var sc2 := s+8.0
+			var libre2 := true
+			for k: Vector2i in v.cortes:
+				if absf(sc2 - float(v.cortes[k])) < 7.5:
+					libre2 = false
+					break
+			if libre2:
+				var pt2 := curva.sample_baked(sc2)
+				var dir2 := (curva.sample_baked(minf(largo,sc2+0.5))-curva.sample_baked(maxf(0.,sc2-0.5))).normalized()
+				var der2 := derecha_2d(dir2)
+				var lado2: float = lados[0]
+				if not colocar_mobiliario("basurero", pt2 + der2 * lado2 * lat, giro_hacia(-der2 * lado2), via_id, true).is_empty():
+					puestos += 1
+		if par%3==1 and s+5.0 < largo - 6.0:
+			var sc3 := s+5.0
+			var libre3 := true
+			for k: Vector2i in v.cortes:
+				if absf(sc3 - float(v.cortes[k])) < 7.5:
+					libre3 = false
+					break
+			if libre3:
+				var pt3 := curva.sample_baked(sc3)
+				var dir3 := (curva.sample_baked(minf(largo,sc3+0.5))-curva.sample_baked(maxf(0.,sc3-0.5))).normalized()
+				var der3 := derecha_2d(dir3)
+				var lado3: float = lados[mini(1, lados.size()-1)] if lados.size() == 1 else -1.0
+				if not colocar_mobiliario("banca", pt3 + der3 * lado3 * lat, giro_hacia(-der3 * lado3), via_id, true).is_empty():
+					puestos += 1
+		if par==1 and s+3.0 < largo - 6.0:
+			var sc4 := s+3.0
+			var libre4 := true
+			for k: Vector2i in v.cortes:
+				if absf(sc4 - float(v.cortes[k])) < 7.5:
+					libre4 = false
+					break
+			if libre4:
+				var pt4 := curva.sample_baked(sc4)
+				var dir4 := (curva.sample_baked(minf(largo,sc4+0.5))-curva.sample_baked(maxf(0.,sc4-0.5))).normalized()
+				var der4 := derecha_2d(dir4)
+				var lado4: float = lados[0]
+				if not colocar_mobiliario("hidrante", pt4 + der4 * lado4 * (lat-0.08), giro_hacia(-der4 * lado4), via_id, true).is_empty():
+					puestos += 1
 		s += paso
 		par += 1
 	return puestos
