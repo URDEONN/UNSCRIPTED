@@ -90,9 +90,11 @@ func poblado() -> void:
 	var rutas_bien := true
 	for s: Dictionary in d.cola:
 		motivos[s.motivo] = motivos.get(s.motivo,0)+1
+		var extremo_valido := func(id: int) -> bool:
+			return id<0 or id in ids.values()
 		if s.ida.is_empty() or s.vuelta.is_empty():
 			rutas_bien = false
-		if not (s.origen in ids.values() and s.destino in ids.values()):
+		if not (extremo_valido.call(s.origen) and extremo_valido.call(s.destino)):
 			rutas_bien = false
 	comprobar(rutas_bien,"toda solicitud tiene ida y vuelta válidas")
 	comprobar(motivos.has("salida") or motivos.has("cliente") or motivos.has("servicio"),"viviendas producen salidas")
@@ -209,7 +211,8 @@ func api() -> void:
 	var manual := d.solicitar(ids.r1,ids.comercio,"cliente")
 	comprobar(not manual.is_empty() and manual.motivo=="cliente","solicitar crea una visita explícita")
 	comprobar(d.solicitar(ids.r1,ids.r1,"visita").is_empty(),"no se admite origen igual a destino")
-	comprobar(d.solicitar(-1,ids.comercio,"visita").is_empty(),"no se admite origen inexistente")
+	comprobar(d.solicitar(999999,ids.comercio,"visita").is_empty(),"no se admite origen inexistente")
+	comprobar(d.solicitar(-1,-2,"visita").is_empty(),"portal desconocido no genera viaje")
 	var antes := d.cola.size()
 	for i in Demanda.MAX_COLA+5:
 		d.solicitar(ids.r2,ids.servicio,"servicio")

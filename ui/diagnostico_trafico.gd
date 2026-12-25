@@ -142,11 +142,16 @@ func _demanda(d: Dictionary) -> String:
 		return SIN_DATOS
 	var a: Dictionary = d.get("accesibles",{})
 	var s := ("Estimación · demanda aún no conectada a la simulación\n" if d.get("estimada") else "")+\
-		"Accesibles: %s viviendas · %s comercios · %s servicios"%[
-		_num(a.get("residencia")),_num(a.get("comercio")),_num(a.get("servicio"))]
+		"Accesibles: %s viviendas · %s comercios · %s servicios · %s portales"%[
+		_num(a.get("residencia")),_num(a.get("comercio")),_num(a.get("servicio")),
+		_num(d.get("portales"))]
 	s += "\nViajes: %s pendientes · atendidas %s · %s canceladas · %s rechazadas · %s descartadas"%[
 		_num(d.get("pendientes")),SIN_DATOS if d.get("atendidas")==null else str(d.atendidas),
 		_num(d.get("canceladas")),_num(d.get("rechazadas")),_num(d.get("descartadas"))]
+	var ab: Dictionary = d.get("ambitos",{})
+	if not ab.is_empty():
+		s += "\nÁmbito: %s urbanos · %s interurbanos"%[
+			_num(ab.get("urbano")),_num(ab.get("interurbano"))]
 	s += "\nMotivos: "+_lineas(d.get("motivos",{}))
 	s += "\nFranja %s · por franja: %s"%[d.get("franja",SIN_DATOS),_lineas(d.get("franjas",{}))]
 	s += "\nEspera media %s s · máx %s s"%[_real(d.get("espera_media")),_real(d.get("espera_max"))]

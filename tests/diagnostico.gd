@@ -180,7 +180,6 @@ func ritmo() -> void:
 func residencial_exterior() -> void:
 	var a := armar(Mapa.new(777,Mapa.HISTORICO),poblar_residencial)
 	var j: Juego = a[0]
-	var c: Ciudad = a[1]
 	var ad := Datos.new()
 	ad.montar(j)
 	for i in 80:
@@ -188,18 +187,22 @@ func residencial_exterior() -> void:
 	var d: Dictionary = ad.datos()
 	var dm: Dictionary = d.demanda
 	comprobar(dm.pendientes>0 or dm.generadas>0,"la población residencial genera demanda")
-	var solo_residencial := true
+	# Fase 4B.2: una población exclusivamente residencial sí alcanza el
+	# exterior mediante portales (trabajo, compras, visitas, regresos).
+	var local := 0
+	var exterior := 0
 	var motivos := {}
 	for s: Dictionary in ad.demanda.cola:
-		var o: Dictionary = c.objetos.get(s.origen,{})
-		var dd: Dictionary = c.objetos.get(s.destino,{})
-		var co: String = o.get("tipo","")
-		var cd: String = dd.get("tipo","")
 		motivos[s.motivo] = true
-		if not (co.begins_with("R") and cd.begins_with("R")):
-			solo_residencial = false
-	comprobar(solo_residencial,"toda solicitud une viviendas: no hay destinos comerciales ni de servicio")
-	comprobar(not motivos.has("cliente") and not motivos.has("servicio") and not motivos.has("proveedor"),"sin motivos que requieran actividad externa")
+		if s.origen<0 or s.destino<0:
+			exterior += 1
+		else:
+			local += 1
+	comprobar(local>0,"la demanda local entre viviendas se conserva")
+	comprobar(exterior>0,"la población residencial alcanza el exterior")
+	comprobar(motivos.has("laboral") or motivos.has("compras")
+		or motivos.has("visita") or motivos.has("regreso"),
+		"hay motivos de ida y vuelta al exterior")
 	j.free()
 
 func compartida() -> void:

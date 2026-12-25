@@ -122,7 +122,8 @@ func _demanda() -> Dictionary:
 		estimada=demanda!=compartida,
 		canceladas=m.cancelados,rechazadas=m.get("rechazadas",0),
 		descartadas=m.descartados,generadas=m.generados,
-		motivos=m.por_motivo,franjas=m.por_franja,
+		portales=m.get("exteriores",demanda.conteo().get("exterior",0)),
+		motivos=m.por_motivo,franjas=m.por_franja,ambitos=m.get("por_ambito",{}),
 		franja=demanda.franja(demanda.hora),
 		espera_media=(espera/n if n else 0.),espera_max=espera_max}
 
