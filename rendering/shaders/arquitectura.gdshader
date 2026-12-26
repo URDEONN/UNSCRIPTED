@@ -1,8 +1,10 @@
 shader_type spatial;
 render_mode cull_disabled, diffuse_lambert;
 uniform float noche : hint_range(0.0, 1.0) = 0.0;
+uniform float hora_solar : hint_range(0.0, 24.0) = 22.0;
 varying vec3 local;
 varying vec3 mundo_obj;
+varying vec2 uv_arq;
 float hash21(vec2 p){
 	vec3 p3=fract(p.xyx*vec3(.1031,.103,.0973));
 	p3+=dot(p3,p3.yzx+33.33);
@@ -10,6 +12,7 @@ float hash21(vec2 p){
 }
 void vertex(){
 	local=VERTEX;
+	uv_arq=UV;
 	mundo_obj=(MODEL_MATRIX*vec4(0.0,0.0,0.0,1.0)).xyz;
 }
 void fragment(){
@@ -41,15 +44,42 @@ void fragment(){
 		valor+=medio*(.18*hash21(floor(chapa))-.085);
 		ROUGHNESS=.65;
 	}else if(tipo==6){
-		ROUGHNESS=.29;
-		valor+=.38*(1.-abs(dot(NORMAL,VIEW)))+.19*sin(2.4*local.y+veta);
+		ROUGHNESS=.24;
+		float fres=1.-abs(dot(NORMAL,VIEW));
+		valor+=.34*fres+.10*sin(2.4*local.y+veta);
 		if(noche>0.01){
-			float semilla_v=hash21(floor(mundo_obj.xz*0.37)+floor(local.xy*0.45));
-			float encendida=step(.36,semilla_v);
-			float calidez=.78+.22*hash21(floor(local.zy*0.6)+mundo_obj.xz*0.13);
-			vec3 luz_int=mix(vec3(1.0,.64,.26),vec3(1.0,.80,.46),calidez);
-			float peso_cara=abs(NORMAL.y)>0.7 ? 0.38 : 0.92;
-			EMISSION=luz_int*encendida*noche*peso_cara;
+			vec2 win_id;
+			vec2 win_uv;
+			if(uv_arq.x>=0.0){
+				win_id=floor(uv_arq);
+				win_uv=fract(uv_arq);
+			}else{
+				win_id=vec2(floor((local.x+local.z)*0.45),floor(local.y/2.9));
+				win_uv=clamp(fract(vec2(local.x+local.z,local.y*0.65)),0.0,1.0);
+			}
+			vec2 sem_edif=floor(mundo_obj.xz*0.5+0.5);
+			float bloque_h=floor(hora_solar*0.5);
+			float r_estado=hash21(sem_edif*1.37+win_id*vec2(3.17,5.41)+vec2(bloque_h*0.73,bloque_h*0.29));
+			float umbral_off=(hora_solar>=1.0 && hora_solar<5.5)?0.68:0.36;
+			float encendida=step(umbral_off,r_estado);
+			float r_temp=hash21(sem_edif*0.91+win_id*vec2(7.13,2.71));
+			vec3 calido=mix(vec3(1.0,.66,.28),vec3(1.0,.82,.52),clamp(r_temp/0.72,0.0,1.0));
+			vec3 frio=vec3(.82,.90,1.0);
+			vec3 luz_int=mix(calido,frio,step(0.72,r_temp));
+			float r_cort=hash21(sem_edif*2.11+win_id*vec2(11.3,4.9));
+			float trans=1.0;
+			if(r_cort<0.35){
+				float grad_h=mix(0.72,1.0,smoothstep(0.0,0.65,1.0-abs(win_uv.x-0.5)*1.55));
+				float grad_v=mix(0.76,1.0,1.0-win_uv.y*0.42);
+				trans=grad_h*grad_v;
+			}else if(r_cort<0.70){
+				float abertura=smoothstep(0.14,0.23,win_uv.x)*(1.0-smoothstep(0.77,0.86,win_uv.x));
+				trans=mix(0.36,1.0,abertura);
+			}else{
+				trans=mix(1.0,0.40,smoothstep(0.56,0.66,win_uv.y));
+			}
+			float peso_cara=abs(NORMAL.y)>0.7 ? 0.35 : 0.96;
+			EMISSION=luz_int*encendida*trans*noche*peso_cara*1.12;
 		}
 	}else if(tipo==7){
 		vec2 losa=local.xz/2.1;

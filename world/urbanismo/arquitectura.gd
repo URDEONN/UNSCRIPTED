@@ -30,6 +30,7 @@ var _mat_agua := ShaderMaterial.new()
 var _mat_vegetacion := ShaderMaterial.new()
 var _vivero_mallas: Array[ArrayMesh] = []
 var _malla_agua_p06: ArrayMesh = null
+var _win_seq: int = 0
 var cache := {}
 
 func _init() -> void:
@@ -92,22 +93,55 @@ func techo_un_agua(x: float, y_bajo: float, y_alto: float, z: float, w: float, d
 	g.cara(p0, p1, p1 + esp, p0 + esp, ACERO, Vector3.LEFT)
 	g.cara(p2, p3, p3 + esp, p2 + esp, ACERO, Vector3.RIGHT)
 
+func _cara_vidrio(a: Vector3, b: Vector3, c: Vector3, d: Vector3, n: Vector3, win_id: int, room_id: int, u0 := 0.0, v0 := 0.0, u1 := 1.0, v1 := 1.0, u2 := 1.0, v2 := 1.0, u3 := 0.0, v3 := 0.0) -> void:
+	var idx := g.puntos.size()
+	var n_eff := n if n != Vector3.ZERO else (c - a).cross(b - a).normalized()
+	for p: Vector3 in [a, b, c, d]:
+		g.puntos.append(p)
+		g.tonos.append(VIDRIO)
+		g.normales.append(n_eff)
+	var wx := float(maxi(0, win_id))
+	var ry := float(maxi(0, room_id))
+	g.uv.append(Vector2(wx + u0 * 0.996 + 0.002, ry + v0 * 0.996 + 0.002))
+	g.uv.append(Vector2(wx + u1 * 0.996 + 0.002, ry + v1 * 0.996 + 0.002))
+	g.uv.append(Vector2(wx + u2 * 0.996 + 0.002, ry + v2 * 0.996 + 0.002))
+	g.uv.append(Vector2(wx + u3 * 0.996 + 0.002, ry + v3 * 0.996 + 0.002))
+	g.indices.append_array(PackedInt32Array([idx, idx + 1, idx + 2, idx, idx + 2, idx + 3]))
+
+func _caja_vidrio(x: float, y: float, z: float, w: float, h: float, d: float, win_id: int, room_id: int) -> void:
+	var p := Vector3(x, y, z)
+	var vx := Vector3.RIGHT * w * .5
+	var vy := Vector3.UP * h * .5
+	var vz := Vector3.BACK * d * .5
+	_cara_vidrio(p - vx + vy - vz, p + vx + vy - vz, p + vx + vy + vz, p - vx + vy + vz, Vector3.UP, win_id, room_id, 0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0)
+	for lado in [-1, 1]:
+		var a: Vector3 = p + vx * lado
+		var b: Vector3 = p + vz * lado
+		_cara_vidrio(a - vy - vz, a + vy - vz, a + vy + vz, a - vy + vz, Vector3.RIGHT * lado, win_id, room_id, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 0.0)
+		_cara_vidrio(b - vx - vy, b - vx + vy, b + vx + vy, b + vx - vy, Vector3.BACK * lado, win_id, room_id, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 0.0)
+
 func ventana(x: float, y: float, z: float, w: float, h: float) -> void:
+	_win_seq += 1
+	var room_id := maxi(0, int(floor(y / 2.9)))
 	caja(x, y, z, w + .22, h + .22, .14, MARCO)
-	caja(x, y, z + .08, w, h, .08, VIDRIO)
+	_caja_vidrio(x, y, z + .08, w, h, .08, _win_seq, room_id)
 	caja(x, y, z + .14, .07, h, .07, MARCO)
 	caja(x, y - h * .5 - .09, z, w + .34, .10, .38, BASE)
 
 func ventana_lat(x: float, y: float, z: float, d: float, h: float, lado: int) -> void:
+	_win_seq += 1
+	var room_id := maxi(0, int(floor(y / 2.9)))
 	var sx := float(lado)
 	caja(x + sx * .04, y, z, .16, h + .20, d + .20, MARCO)
-	caja(x + sx * .11, y, z, .08, h, d, VIDRIO)
+	_caja_vidrio(x + sx * .11, y, z, .08, h, d, _win_seq, room_id)
 	caja(x + sx * .15, y, z, .06, h, .06, MARCO)
 
 func puerta(x: float, y: float, z: float, color_hoja := MADERA) -> void:
+	_win_seq += 1
+	var room_id := maxi(0, int(floor(y / 2.9)))
 	caja(x, y, z, 1.12, 2.18, .22, MARCO)
 	caja(x, y - .03, z + .11, .94, 2.08, .12, color_hoja)
-	caja(x, y + .44, z + .19, .58, .64, .05, VIDRIO)
+	_caja_vidrio(x, y + .44, z + .19, .58, .64, .05, _win_seq, room_id)
 
 func jardin(x: float, z: float, semilla: int) -> void:
 	var rng := RandomNumberGenerator.new()
@@ -135,8 +169,9 @@ func azotea(w: float, d: float, y: float) -> void:
 		caja(x, y + .45, -1.4, 1.48, .66, 1.62, ACERO)
 		g.vara(Vector3(x, y + .22, -.5), Vector3(x, y + .22, d * .32), .08, .08, ACERO)
 	for i in 2:
+		_win_seq += 1
 		caja(w * .26, y + .18, i * 2.2 - 1.2, 1.85, .22, 1.55, MARCO)
-		caja(w * .26, y + .30, i * 2.2 - 1.2, 1.62, .06, 1.38, VIDRIO)
+		_caja_vidrio(w * .26, y + .30, i * 2.2 - 1.2, 1.62, .06, 1.38, _win_seq, 9)
 
 ## Cobertizo/garaje lateral conectado coherentemente con el costado de la vivienda.
 func _carport_lateral(gx: float, gz: float, pw: float, pd: float, techo_c: Color, lado: int, alto_union: float, con_muro_fondo := false) -> void:
@@ -302,6 +337,7 @@ func modelo(tipo: String, nivel: int, variante := 0) -> ArrayMesh:
 	if cache.has(clave):
 		return cache[clave]
 	g = Geo.new()
+	_win_seq = 0
 	var tam: Vector2 = Ciudad.MODELOS[tipo][1]
 	var w := tam.x
 	var d := tam.y
@@ -389,8 +425,9 @@ func _gen_r01(w: float, d: float, z: float, muro: Color, cubierta: Color, lado: 
 	# Ventanas laterales y trasera.
 	ventana_lat(-sl * w * .5, 1.86, .4, 1.65, 1.25, -lado)
 	ventana_lat(sl * w * .5, 1.86, -1.6, 1.35, 1.15, lado)
+	_win_seq += 1
 	caja(0, 1.86, -z - .08, 1.8, 1.25, .14, MARCO)
-	caja(0, 1.86, -z - .14, 1.6, 1.08, .08, VIDRIO)
+	_caja_vidrio(0, 1.86, -z - .14, 1.6, 1.08, .08, _win_seq, 0)
 	# Cobertizo/garaje estrictamente AL COSTADO de la cabaña, nunca delante de la puerta.
 	var gx := CatEdif.x_garaje_local("R01", v)
 	_carport_lateral(gx, .35, 3.0, 5.1, cubierta.darkened(.06), lado, 2.95, true)
@@ -461,8 +498,9 @@ func _gen_r03(w: float, d: float, z: float, muro: Color, cubierta: Color, lado: 
 	puerta((puertas_r03[0].pos as Vector2).x, 1.44, z, MADERA_CLARA)
 	ventana(x + sl * 1.9, 1.96, z, 2.4, 1.65)
 	ventana_lat(x - sl * ancho * .5, 1.96, 0.0, 2.2, 1.55, -lado)
+	_win_seq += 1
 	caja(x, 1.96, -z - .08, 3.2, 1.55, .14, MARCO)
-	caja(x, 1.96, -z - .14, 3.0, 1.38, .08, VIDRIO)
+	_caja_vidrio(x, 1.96, -z - .14, 3.0, 1.38, .08, _win_seq, 0)
 	if nivel == 5:
 		var z_c03 := CatEdif.cerco_z_local("R03")
 		caja(gx, .035, z + 2.55, 3.5, .07, 4.9, CONCRETO_PAD)
@@ -541,8 +579,9 @@ func _gen_r06(w: float, d: float, z: float, muro: Color, cubierta: Color, lado: 
 	puerta(px_r06, 1.34, z, MADERA_OSC)
 	ventana(sl * 1.45, 1.72, z, 1.55, 1.15)
 	ventana_lat(-sl * w * .5, 1.72, 0.0, 1.35, 1.08, -lado)
+	_win_seq += 1
 	caja(0, 1.72, -z - .08, 1.45, 1.08, .14, MARCO)
-	caja(0, 1.72, -z - .14, 1.28, .92, .08, VIDRIO)
+	_caja_vidrio(0, 1.72, -z - .14, 1.28, .92, .08, _win_seq, 0)
 	# Acceso vehicular lateral compacto.
 	_carport_lateral(CatEdif.x_garaje_local("R06", v), .3, 2.85, 4.9, cubierta, lado, 2.68, false)
 	if nivel == 5:
@@ -822,7 +861,10 @@ func _gen_c03(w: float, d: float, z: float, muro: Color, nivel: int) -> void:
 	for sx: int in [-1, 1]:
 		caja(sx * 3.5, 1.65, z + 1.3, .24, 2.8, .24, ACERO)
 		ventana(sx * 5.6, 2.0, z - .6, 3.8, 1.95)
-	caja(0, 1.72, z - .52, 4.2, 2.6, .16, VIDRIO)
+	_win_seq += 1
+	_caja_vidrio(-1.05, 1.72, z - .52, 2.05, 2.6, .16, _win_seq, 0)
+	_win_seq += 1
+	_caja_vidrio(1.05, 1.72, z - .52, 2.05, 2.6, .16, _win_seq, 0)
 	caja(0, 1.72, z - .48, .12, 2.6, .20, MARCO)
 	azotea(w - .6, d - 1.2, 4.58)
 	if nivel == 5:
@@ -857,7 +899,8 @@ func _gen_c04(w: float, d: float, z: float, muro: Color, nivel: int) -> void:
 		for iz: float in [0.8, 3.4]:
 			caja(ix, 1.02, iz, .72, 1.48, .54, Color("d2cdc0"))
 			caja(ix, 1.56, iz, .74, .34, .56, Color("8f3b32"))
-			caja(ix, 1.18, iz + .28, .46, .28, .04, VIDRIO)
+			_win_seq += 1
+			_caja_vidrio(ix, 1.18, iz + .28, .46, .28, .04, _win_seq, 0)
 	# Tótem alto de precios en esquina.
 	caja(-w * .44, 3.25, z - 1.2, 1.35, 6.2, .42, Color("2f4d68"))
 	caja(-w * .44, 5.85, z - 1.2, 1.45, .85, .48, Color("8f3b32"))
@@ -970,8 +1013,9 @@ func _gen_p03(w: float, d: float, z: float, muro: Color, _cubierta: Color, nivel
 	for gx: float in [-3.6, 3.6]:
 		caja(gx, 1.92, z - .52, 4.4, 3.25, .28, MARCO)
 		caja(gx, 1.88, z - .44, 3.95, 3.0, .20, Color("8c322b"))
+		_win_seq += 1
 		for sy in 3:
-			caja(gx, 2.2 + sy * .35, z - .32, 3.4, .18, .06, VIDRIO)
+			_caja_vidrio(gx, 2.2 + sy * .35, z - .32, 3.4, .18, .06, _win_seq, 0)
 	# Torre esquinera para secado de mangueras con baliza roja mate.
 	var tx := w * .5 - 1.8
 	caja(tx, 5.2, -z + 1.8, 2.8, 10.2, 2.8, muro.darkened(.08))
@@ -1322,8 +1366,13 @@ func _cerco_cancha_linea(a: Vector2, b: Vector2, alto: float) -> void:
 func _gen_p08(w: float, d: float, z: float, muro: Color, cubierta: Color, nivel: int) -> void:
 	caja(0, 2.95, -.4, w, 5.2, d - .8, muro)
 	techo_un_agua(0, 5.55, 6.85, -.4, w + .8, d + .6, cubierta, true)
-	# Gran muro cortina frontal de doble altura con quiebravistas verticales de madera.
-	caja(0, 2.95, z - .72, w - 2.0, 4.4, .18, VIDRIO)
+	# Gran muro cortina frontal de doble altura dividido en 5 paños coherentes con quiebravistas.
+	var cw_tot := w - 2.0
+	var cw_seg := cw_tot / 5.0
+	for bi in 5:
+		_win_seq += 1
+		var bx_lib := -cw_tot * 0.5 + cw_seg * (float(bi) + 0.5)
+		_caja_vidrio(bx_lib, 2.95, z - .72, cw_seg - 0.08, 4.4, .18, _win_seq, bi % 2)
 	for i in 11:
 		var lx := lerpf(-w * .42, w * .42, float(i) / 10.0)
 		caja(lx, 3.0, z - .46, .14, 4.6, .42, MADERA_CLARA)
@@ -1348,7 +1397,8 @@ func _gen_p09(w: float, d: float, z: float, muro: Color, cubierta: Color, nivel:
 	# Torre campanario frontal + chapitel octogonal + cruz.
 	caja(0, 6.2, z - 2.5, 3.6, 4.8, 3.6, muro.darkened(.06))
 	for sx: int in [-1, 1]:
-		caja(sx * .9, 7.6, z - .68, .55, 1.35, .12, VIDRIO)
+		_win_seq += 1
+		_caja_vidrio(sx * .9, 7.6, z - .68, .55, 1.35, .12, _win_seq, 2)
 	g.vara(Vector3(0, 8.6, z - 2.5), Vector3(0, 12.6, z - 2.5), 1.95, .08, cubierta.darkened(.12), 8)
 	g.vara(Vector3(0, 12.5, z - 2.5), Vector3(0, 13.7, z - 2.5), .07, .07, MARCO, 5)
 	g.vara(Vector3(-.45, 13.25, z - 2.5), Vector3(.45, 13.25, z - 2.5), .06, .06, MARCO, 5)
@@ -1402,8 +1452,9 @@ func _gen_p10(w: float, d: float, z: float, _nivel: int) -> void:
 	caja(-1.6, .11, 4.6, 2.8, .14, 3.6, CONCRETO_PAD)
 	caja(-1.6, 1.24, 4.6, 2.2, 2.18, 2.6, Color("d4d0c4"))
 	caja(-1.6, 2.40, 4.6, 2.55, .18, 2.95, Color("2e4f6e"))
-	caja(-1.6, 1.48, 5.92, 1.55, .86, .06, VIDRIO)
-	caja(-1.6, 1.48, 3.28, 1.55, .86, .06, VIDRIO)
+	_win_seq += 1
+	_caja_vidrio(-1.6, 1.48, 5.92, 1.55, .86, .06, _win_seq, 0)
+	_caja_vidrio(-1.6, 1.48, 3.28, 1.55, .86, .06, _win_seq, 0)
 	# Barrera vehicular hacia el carril de entrada (-3.0 -> -6.4).
 	caja(-3.05, .56, 4.6, .28, 1.02, .28, col_tope)
 	g.vara(Vector3(-3.05, .98, 4.6), Vector3(-6.45, .98, 4.6), .055, .055, Color("9c352d"), 6)

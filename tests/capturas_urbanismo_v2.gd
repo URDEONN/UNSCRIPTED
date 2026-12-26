@@ -227,24 +227,26 @@ func _ejecutar() -> void:
 	juego.modo_faros = 1
 	juego.iluminar()
 	juego.editor.fabrica.material.set_shader_parameter("noche", 1.0)
+	juego.editor.fabrica.material.set_shader_parameter("hora_solar", 22.0)
+	juego.editor.mobiliario.sincronizar_luminarias_edificios(c)
 	juego.editor.senaletica.actualizar_luces(c, juego.trafico.desvio.control_trafico, 16.0)
 
 	# U16: Ventanas al anochecer (media y acercamiento).
 	var foco_vent := Vector3(-16.0, 1.5, yb - 84.0)
-	juego.editor.mobiliario.actualizar_iluminacion(true, foco_vent)
+	juego.editor.mobiliario.actualizar_iluminacion(true, foco_vent, 2)
 	await _foto(juego, "07_ventanas_anochecer.png", foco_vent, 42.0, 28.0, -12.0)
 	var foco_vc := Vector3(-24.0, 2.0, yb - 84.0)
-	juego.editor.mobiliario.actualizar_iluminacion(true, foco_vc)
+	juego.editor.mobiliario.actualizar_iluminacion(true, foco_vc, 2)
 	await _foto(juego, "07b_ventanas_cercano.png", foco_vc, 15.0, 20.0, -18.0)
 
 	# U17: Alumbrado en calle residencial.
 	var foco_calle := Vector3(-15.0, 0.5, yb - 34.0)
-	juego.editor.mobiliario.actualizar_iluminacion(true, foco_calle)
+	juego.editor.mobiliario.actualizar_iluminacion(true, foco_calle, 2)
 	await _foto(juego, "08_alumbrado_calle_residencial.png", foco_calle, 40.0, 34.0, -18.0)
 
-	# U17 / U21: Plaza de Armas iluminada de noche (evidenciar faroles apagados y agua emisiva).
+	# U17 / U21: Plaza de Armas iluminada de noche (faroles encendidos y agua sin brillo artificial).
 	var foco_plaza := Vector3(xs_d + 62.0, 0.5, yd - 18.0)
-	juego.editor.mobiliario.actualizar_iluminacion(true, foco_plaza)
+	juego.editor.mobiliario.actualizar_iluminacion(true, foco_plaza, 2)
 	await _foto(juego, "09_plaza_iluminada_noche.png", foco_plaza, 28.0, 34.0, -18.0)
 
 	print("ENTORNO engine=%s renderer=%s gpu=%s fase=%s capturas=%d" % [

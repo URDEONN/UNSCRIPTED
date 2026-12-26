@@ -25,6 +25,8 @@ var giro_suelo := 0.0
 var poli_suelo: PackedVector2Array = PackedVector2Array()
 var trazos_suelo: Array[Dictionary] = []
 var pintando_suelo := false
+var _luz_tick_ms := 0
+var _luz_rev_cache := -1
 var fantasma_extra: Node3D = null
 var extra_clave := ""
 var extra_nodo := Vector2i.ZERO
@@ -1000,6 +1002,18 @@ func confirmar(p: Vector2) -> void:
 func _process(_dt: float) -> void:
 	if not obras.regiones.is_empty():
 		obras.refrescar()
+	var ahora_ms := Time.get_ticks_msec()
+	if ciudad and juego and ahora_ms >= _luz_tick_ms:
+		_luz_tick_ms = ahora_ms + 250
+		if _luz_rev_cache != ciudad.revision:
+			_luz_rev_cache = ciudad.revision
+			mobiliario.sincronizar_luminarias_edificios(ciudad)
+		var hora_s: float = juego.reloj.hora() if juego.get("reloj") != null else 12.0
+		var noche_raw: Variant = fabrica.material.get_shader_parameter("noche")
+		var noche_v: float = float(noche_raw) if noche_raw != null else 0.0
+		fabrica.material.set_shader_parameter("hora_solar", hora_s)
+		if noche_v > 0.05 and juego.get("camara") != null:
+			mobiliario.actualizar_iluminacion(true, juego.camara.foco, int(juego.calidad))
 	if not is_visible_in_tree() or juego.menu.visible or juego.lab.visible:
 		marcas.hide()
 		fantasma.hide()
