@@ -13,12 +13,17 @@ var _pav_id_tex: ImageTexture
 var _pav_peso_tex: ImageTexture
 var _trazos_activos: Array[Dictionary] = []
 var _pav_usar := false
+var _pav_sig_cache := ""
+var _pav_rev_cache := -1
+var _pav_grid := PackedByteArray()
 
 func _init() -> void:
 	_pav_id_bytes.resize(PAV_RES * PAV_RES)
 	_pav_id_bytes.fill(0)
 	_pav_peso_bytes.resize(PAV_RES * PAV_RES * 2)
 	_pav_peso_bytes.fill(0)
+	_pav_grid.resize(512 * 512)
+	_pav_grid.fill(0)
 	_pav_id_img = Image.create_from_data(PAV_RES, PAV_RES, false, Image.FORMAT_R8, _pav_id_bytes)
 	_pav_peso_img = Image.create_from_data(PAV_RES, PAV_RES, false, Image.FORMAT_RG8, _pav_peso_bytes)
 	_pav_id_tex = ImageTexture.create_from_image(_pav_id_img)
@@ -36,15 +41,31 @@ func _subir_pav_texturas() -> void:
 func _es_organico(pid: int) -> bool:
 	return pid == 5 or pid == 6
 
+func _firma_pavimentos(pavs: Dictionary) -> String:
+	var n := pavs.size()
+	if n == 0:
+		return "0"
+	var h := n * 1000003
+	var muestras := 0
+	for kv: Variant in pavs:
+		var k: Vector2i = kv
+		h = ((h * 131) ^ (k.x * 73856093) ^ (k.y * 19349663) ^ str(pavs[k]).hash()) & 0x7fffffff
+		muestras += 1
+		if muestras >= 64:
+			break
+	return "%d:%d:%d" % [n, h, _trazos_activos.size()]
+
 ## Compatibilidad total con el diccionario legacy de celdas discretas de 1 m.
-## Rasteriza en 1024x1024 sin mezclar IDs discretos y con suavizado local de cobertura.
-func actualizar_pavimentos(pavs: Dictionary) -> void:
+## Rasteriza en O(|pavs|) sobre 1024x1024 (sin escanear jamás el millón de texeles).
+func actualizar_pavimentos(pavs: Dictionary, forzar := false) -> void:
+	var sig := _firma_pavimentos(pavs)
+	if not forzar and sig == _pav_sig_cache:
+		return
+	_pav_sig_cache = sig
 	_pav_id_bytes.fill(0)
 	_pav_peso_bytes.fill(0)
-	var grid := PackedByteArray()
-	grid.resize(512 * 512)
-	grid.fill(0)
-	var alguno := false
+	_pav_grid.fill(0)
+	var celdas: Array[Vector2i] = []
 	for kv: Variant in pavs:
 		var k: Vector2i = kv
 		if k.x < -256 or k.x > 255 or k.y < -256 or k.y > 255:
@@ -52,60 +73,54 @@ func actualizar_pavimentos(pavs: Dictionary) -> void:
 		var pid: int = int(PAV_IDS.get(str(pavs[k]), 0))
 		if pid <= 0:
 			continue
-		grid[(k.y + 256) * 512 + (k.x + 256)] = pid
-		alguno = true
+		_pav_grid[(k.y + 256) * 512 + (k.x + 256)] = pid
+		celdas.append(k)
+	var alguno := not celdas.is_empty()
 	if alguno:
-		for tz in PAV_RES:
-			var gz := clampi(tz >> 1, 0, 511)
-			var row_off := tz * PAV_RES
-			var wz := -256.0 + (float(tz) + 0.5) * 0.5
-			for tx in PAV_RES:
-				var gx := clampi(tx >> 1, 0, 511)
-				var wx := -256.0 + (float(tx) + 0.5) * 0.5
-				var pid_c := grid[gz * 512 + gx]
-				var idx := row_off + tx
-				if pid_c > 0:
-					_pav_id_bytes[idx] = pid_c * 32
-					# Peso interpolado suave usando vecinos 3x3 sin alterar el ID discreto.
-					var sum_w := 0.0
-					var tot_w := 0.0
-					for oz in [-1, 0, 1]:
-						var nz := floori(wz + float(oz) * 0.5) + 256
-						if nz < 0 or nz > 511:
-							continue
-						for ox in [-1, 0, 1]:
-							var nx := floori(wx + float(ox) * 0.5) + 256
-							if nx < 0 or nx > 511:
-								continue
-							var wt := 1.0 if (ox == 0 and oz == 0) else 0.65
-							tot_w += wt
-							if grid[nz * 512 + nx] > 0:
-								sum_w += wt
-					var w_norm := clampf(sum_w / maxf(1.0, tot_w), 0.0, 1.0)
-					var dur := 0.30 if _es_organico(pid_c) else 0.68
-					_pav_peso_bytes[idx * 2] = int(round(w_norm * 255.0))
-					_pav_peso_bytes[idx * 2 + 1] = int(round(dur * 255.0))
-				else:
-					# En borde exterior de 0.5 m, propagar ID del vecino más cercano para antialias sin ID falso.
-					var pid_n := 0
-					var hits := 0
-					for oz in [-1, 0, 1]:
-						var nz := clampi(gz + oz, 0, 511)
-						for ox in [-1, 0, 1]:
-							if ox == 0 and oz == 0:
-								continue
-							var nx := clampi(gx + ox, 0, 511)
-							var p_nb := grid[nz * 512 + nx]
-							if p_nb > 0:
-								hits += 1
-								if pid_n == 0:
-									pid_n = p_nb
-					if hits >= 2 and pid_n > 0:
-						var w_edge := clampf(float(hits) / 7.0, 0.0, 0.45)
-						var dur_e := 0.30 if _es_organico(pid_n) else 0.68
-						_pav_id_bytes[idx] = pid_n * 32
-						_pav_peso_bytes[idx * 2] = int(round(w_edge * 255.0))
-						_pav_peso_bytes[idx * 2 + 1] = int(round(dur_e * 255.0))
+		for k: Vector2i in celdas:
+			var gx := k.x + 256
+			var gz := k.y + 256
+			var pid_c := _pav_grid[gz * 512 + gx]
+			var pid_byte := pid_c * 32
+			var dur_byte := int(round((0.30 if _es_organico(pid_c) else 0.68) * 255.0))
+			var tx0 := gx << 1
+			var tz0 := gz << 1
+			# 2x2 texeles interiores de la celda (0.5 m/texel).
+			for dz in 2:
+				var tz := tz0 + dz
+				var row_off := tz * PAV_RES
+				var nz := clampi(gz + (1 if dz == 1 else -1), 0, 511)
+				for dx in 2:
+					var tx := tx0 + dx
+					var idx := row_off + tx
+					var nx := clampi(gx + (1 if dx == 1 else -1), 0, 511)
+					var vec := 0
+					if _pav_grid[gz * 512 + nx] > 0: vec += 1
+					if _pav_grid[nz * 512 + gx] > 0: vec += 1
+					if _pav_grid[nz * 512 + nx] > 0: vec += 1
+					var w_byte := 255 if vec >= 2 else (218 if vec == 1 else 172)
+					_pav_id_bytes[idx] = pid_byte
+					_pav_peso_bytes[idx * 2] = w_byte
+					_pav_peso_bytes[idx * 2 + 1] = dur_byte
+			# Borde exterior suave de 1 texel (0.5 m) alrededor de la celda si está vacío.
+			for oz in range(-1, 3):
+				var tz_e := tz0 + oz
+				if tz_e < 0 or tz_e >= PAV_RES:
+					continue
+				var row_e := tz_e * PAV_RES
+				for ox in range(-1, 3):
+					if ox >= 0 and ox < 2 and oz >= 0 and oz < 2:
+						continue
+					var tx_e := tx0 + ox
+					if tx_e < 0 or tx_e >= PAV_RES:
+						continue
+					var idx_e := row_e + tx_e
+					if _pav_id_bytes[idx_e] != 0:
+						continue
+					var es_esquina := (ox < 0 or ox > 1) and (oz < 0 or oz > 1)
+					_pav_id_bytes[idx_e] = pid_byte
+					_pav_peso_bytes[idx_e * 2] = 64 if es_esquina else 112
+					_pav_peso_bytes[idx_e * 2 + 1] = dur_byte
 	_pav_usar = alguno
 	# Reaplicar trazos vectoriales V2 activos encima del respaldo discreto.
 	for tr: Dictionary in _trazos_activos:
@@ -115,19 +130,21 @@ func actualizar_pavimentos(pavs: Dictionary) -> void:
 
 func limpiar_trazos_pavimento() -> void:
 	_trazos_activos.clear()
+	_pav_sig_cache = ""
 
 func reconstruir_trazos(pavs_legacy: Dictionary, trazos: Array) -> void:
 	_trazos_activos.clear()
 	for tr: Variant in trazos:
 		if tr is Dictionary:
 			_trazos_activos.append((tr as Dictionary).duplicate(true))
-	actualizar_pavimentos(pavs_legacy)
+	actualizar_pavimentos(pavs_legacy, true)
 
 ## Aplica un único trazo vectorial SDF sobre la máscara regional sin reconstruir mallas.
 func aplicar_trazo_pavimento(trazo: Dictionary) -> void:
 	_trazos_activos.append(trazo.duplicate(true))
 	if _rasterizar_trazo(trazo):
 		_pav_usar = true
+	_pav_sig_cache = ""
 	_subir_pav_texturas()
 
 func _dist_punto_poligono(pt: Vector2, poli: PackedVector2Array) -> float:

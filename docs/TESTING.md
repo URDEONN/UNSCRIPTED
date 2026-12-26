@@ -1,5 +1,13 @@
 # Validación y regresión
 
+## Urbanismo V2 · Hotfix de pruebas reales
+
+- **Entorno:** Windows PowerShell `5.1.26100.10248`, Godot `4.8.stable.official.6b1d9928d`, Vulkan `1.4.341` Forward+, `NVIDIA GeForce RTX 3050 Laptop GPU`.
+- **`tests/regresion_hotfix_v2.gd` (headless):** verifica latencia de pintado/borrado/colocación, `P11` en `Servicios` con `P11_0.png`, selección persistente de `mob_arbol_urbano`, selección/opciones/`Pasos peatonales`/borrado de vías, nivelación de `P11` y arrastre corto de postes (`< 18 m`). Resultado: `REGRESION_HOTFIX_V2_OK postes_arrastre=2` (`PERF superficie_400=3.20ms cache=0.014ms trazo=0.82ms`, `PERF colocar_mob=0.27ms quitar_mob=0.03ms`, `P11 cota=-0.90 h_antes=-0.90 h_desp=-0.90`).
+- **`tests/red_electrica_v2.gd` (headless):** ampliado con bloqueo por casa de 1 piso (`alto=4,7`), límite de 2 enlaces automáticos por poste en grupo de 4 postes y 3.er enlace manual permitido. Resultado: `RED_ELECTRICA_V2_OK`.
+- **`tests/capturas_hotfix_v2.gd` (Vulkan Forward+, `1920×1080`, interna `640×360`):** 5 capturas en `captures/urbanismo_v2/hotfix/` (`01_c03_supermercado_entrada.png`, `02_c07_ferreteria_entrada.png`, `03_c04_servicentro_entrada.png`, `04_p11_nivelada_y_cables.png`, `05_ui_servicios_p11.png`) inspeccionadas visualmente: accesos adaptables desde la fachada hasta la vereda sin losas flotantes ni abultamiento, rótulos `FERRETERÍA` y `SUBESTACIÓN` legibles, cables libres de edificios, `P11` nivelada y miniatura visible en `Servicios → Plazas / Transp.`.
+- **Miniaturas y regresión:** `PreviewLab.tscn` (`PREVIEWLAB_02B3_OK total 155 regeneradas 119`; `C03_0`, `C07_0`, `C04_0` y `P11_0` inspeccionadas), `tests/urbanismo_integral_escenarios.gd` (`URBANISMO_INTEGRAL_OK`: 110 viviendas, cebras `4`, angostas `0`) y `.\tools\Validar-Proyecto.ps1 -Grafica` (`Importacion OK`, `SCRIPTS 165 FALLOS 0`, `RURAL_TEST_OK`, `VALIDACION_OK`).
+
 ## Urbanismo V2 (rama `feat/urbanismo-v2-antigravity`)
 
 - **Entorno verificado:** Windows PowerShell `5.1.26100.10248`, Godot `4.8.stable.official.6b1d9928d`, Vulkan `1.4.341` Forward+, `NVIDIA GeForce RTX 3050 Laptop GPU`, ventana `1280 × 720` (SubViewport interno `960 × 540`, calidad `1`, semilla `37127`).

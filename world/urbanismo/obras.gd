@@ -52,24 +52,44 @@ func aplicar(o: Dictionary,alta: bool) -> void:
 					var d := ciudad.distancia(o,p)
 					var var_o: int = int(o.get("variante", int(o.id) % 6))
 					var acceso: bool = false
-					if o.via>=0:
+					var t_rampa := 0.0
+					var h_rampa_fin := float(o.cota)
+					if o.via>=0 and ciudad.vias.has(int(o.via)):
+						var curva_o: Curve2D = ciudad.vias[int(o.via)].curva
 						var puertas_o: Array[Dictionary] = CatEdif.puertas_locales(str(o.tipo), var_o)
 						if not puertas_o.is_empty():
 							for pt_o: Dictionary in puertas_o:
 								var ap_w: Vector2 = CatEdif.local_a_mundo_2d(o, pt_o.pos)
-								var fp_w: Vector2 = ciudad.vias[int(o.via)].curva.get_closest_point(ap_w)
-								if p.distance_to(Geometry2D.get_closest_point_to_segment(p, ap_w, fp_w)) < 1.35:
+								var fp_w: Vector2 = curva_o.get_closest_point(ap_w)
+								var q_p := Geometry2D.get_closest_point_to_segment(p, ap_w, fp_w)
+								if p.distance_to(q_p) < 1.35:
 									acceso = true
+									var l_p := maxf(0.25, ap_w.distance_to(fp_w))
+									t_rampa = clampf(ap_w.distance_to(q_p) / l_p, 0.0, 1.0)
+									h_rampa_fin = ciudad.mapa._muestra(original, fp_w.x, fp_w.y)
 									break
 						else:
-							acceso = p.distance_to(Geometry2D.get_closest_point_to_segment(p,o.acceso,o.frente))<1.65
+							var q_p0 := Geometry2D.get_closest_point_to_segment(p, o.acceso, o.frente)
+							if p.distance_to(q_p0) < 1.65:
+								acceso = true
+								var l_p0 := maxf(0.25, (o.acceso as Vector2).distance_to(o.frente as Vector2))
+								t_rampa = clampf((o.acceso as Vector2).distance_to(q_p0) / l_p0, 0.0, 1.0)
+								h_rampa_fin = ciudad.mapa._muestra(original, o.frente.x, o.frente.y)
 					var tiene_g: bool = CatEdif.tiene_garaje(str(o.tipo))
 					if o.via>=0 and tiene_g and p.distance_to(Geometry2D.get_closest_point_to_segment(p,o.entrada,o.salida))<2.45:
+						var q_e := Geometry2D.get_closest_point_to_segment(p, o.entrada, o.salida)
 						acceso = true
-					if o.via>=0 and tiene_g and o.clase=="obra":
+						var l_e := maxf(0.25, (o.entrada as Vector2).distance_to(o.salida as Vector2))
+						t_rampa = clampf((o.entrada as Vector2).distance_to(q_e) / l_e, 0.0, 1.0)
+						h_rampa_fin = ciudad.mapa._muestra(original, o.salida.x, o.salida.y)
+					if o.via>=0 and tiene_g and o.clase=="obra" and ciudad.vias.has(int(o.via)):
 						for pl: Dictionary in Ciudad.plazas_edificio(o,ciudad.vias):
-							if p.distance_to(Geometry2D.get_closest_point_to_segment(p,pl.punto,pl.entrada_calzada))<2.6:
+							var q_pl := Geometry2D.get_closest_point_to_segment(p, pl.punto, pl.entrada_calzada)
+							if p.distance_to(q_pl) < 2.6:
 								acceso = true
+								var l_pl := maxf(0.25, (pl.punto as Vector2).distance_to(pl.entrada_calzada as Vector2))
+								t_rampa = clampf((pl.punto as Vector2).distance_to(q_pl) / l_pl, 0.0, 1.0)
+								h_rampa_fin = ciudad.mapa._muestra(original, pl.entrada_calzada.x, pl.entrada_calzada.y)
 								break
 					if d>5.5 and not acceso:
 						continue
@@ -80,7 +100,22 @@ func aplicar(o: Dictionary,alta: bool) -> void:
 					if d>3 and not acceso:
 						continue
 					var peso := (1.-smoothstep(1.42,3.,d))*smoothstep(3.5,5.,ciudad.mapa.distancias[k])
-					capa = Vector4(o.cota,peso,8,-1 if d<2.8 or acceso else -2)
+					var h_obj: float = o.cota
+					var taper_vias := 1.0
+					for v_loc: Dictionary in ciudad.vias.values():
+						if int(v_loc.id) <= 0:
+							continue
+						if not (v_loc.caja as Rect2).grow(6.0).has_point(p):
+							continue
+						var d_via_loc: float = p.distance_to(v_loc.curva.get_closest_point(p))
+						var r_prot: float = float(v_loc.calzada) * 0.5 + 0.45
+						taper_vias = minf(taper_vias, smoothstep(r_prot, r_prot + 2.2, d_via_loc))
+					peso *= taper_vias
+					if acceso and d > 0.2:
+						h_obj = lerpf(float(o.cota), h_rampa_fin, smoothstep(0.0, 1.0, t_rampa))
+						var w_acc := 0.85 * smoothstep(3.5, 5.0, ciudad.mapa.distancias[k]) * taper_vias
+						peso = maxf(peso, w_acc)
+					capa = Vector4(h_obj,peso,8,-1 if d<2.8 or acceso else -2)
 				if not capas.has(k):
 					capas[k] = {}
 				capas[k][o.id] = capa

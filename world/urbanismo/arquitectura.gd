@@ -356,7 +356,7 @@ func modelo(tipo: String, nivel: int, variante := 0) -> ArrayMesh:
 			for j: int in [-1, 1]:
 				caja(i * w * .5, .36, j * z, .1, .72, .1, MARCO)
 	elif nivel >= 2 and not abierto:
-		caja(0, -.09, 0, w + .24, .48, d + .24, BASE.darkened(.32))
+		caja(0, -.475, 0, w + .24, 1.15, d + .24, BASE.darkened(.32))
 		caja(0, .23, 0, w + .16, .26, d + .16, PIEDRA if tipo in ["R01", "R02", "R03", "R04", "R09", "R11", "P09"] else BASE)
 	if nivel == 3 and not abierto:
 		for i in int(w) + 1:
@@ -504,7 +504,6 @@ func _gen_r03(w: float, d: float, z: float, muro: Color, cubierta: Color, lado: 
 	_caja_vidrio(x, 1.96, -z - .14, 3.0, 1.38, .08, _win_seq, 0)
 	if nivel == 5:
 		var z_c03 := CatEdif.cerco_z_local("R03")
-		caja(gx, .035, z + 2.55, 3.5, .07, 4.9, CONCRETO_PAD)
 		jardin(x - sl * 2.6, z + 2.4, v * 31 + 2)
 		_cerco_frente(x - ancho * .48, x + ancho * .48, z_c03, v + 2, v, _aberturas_de_puertas(puertas_r03))
 		caja(x, .06, -z - 1.5, 5.8, .12, 2.8, MADERA)
@@ -535,7 +534,6 @@ func _gen_r04(w: float, d: float, z: float, muro: Color, cubierta: Color, lado: 
 		ventana_lat(x + sx * ancho * .5, 1.90, 0.0, 2.0, 1.45, sx)
 	if nivel == 5:
 		var z_c04 := CatEdif.cerco_z_local("R04")
-		caja(gx, .035, z + 2.65, 3.6, .07, 5.1, CONCRETO_PAD)
 		for i in 14:
 			caja(x - 4.2 + i * .6, 3.78, z + .05, .07, .88, .07, HIERRO)
 		caja(x, 4.24, z + .05, 8.6, .08, .08, HIERRO)
@@ -648,7 +646,6 @@ func _gen_r08(w: float, d: float, z: float, muro: Color, cubierta: Color, lado: 
 	ventana(x, 4.76, z - .8, ancho * .62, 1.55)
 	if nivel == 5:
 		var z_c08 := CatEdif.cerco_z_local("R08")
-		caja(gx, .035, z + 2.5, 3.2, .07, 4.8, CONCRETO_PAD)
 		jardin(x - sl * 2.0, z + 1.8, v * 41)
 		_cerco_frente(x - ancho * .48, x + ancho * .48, z_c08, 0, v, _aberturas_de_puertas(puertas_r08))
 
@@ -676,7 +673,6 @@ func _gen_r09(w: float, d: float, z: float, muro: Color, cubierta: Color, lado: 
 		ventana(x + (i - 1) * 2.7, 4.78, z - 1.1, 1.9, 1.45)
 	if nivel == 5:
 		var z_c09 := CatEdif.cerco_z_local("R09")
-		caja(gx, .035, z + 2.6, 3.6, .07, 5.0, CONCRETO_PAD)
 		jardin(x - sl * 2.4, z + 2.2, v * 53)
 		_cerco_frente(x - ancho * .48, x + ancho * .48, z_c09, 2, v, _aberturas_de_puertas(puertas_r09))
 
@@ -735,7 +731,6 @@ func _gen_r11(w: float, d: float, z: float, muro: Color, cubierta: Color, lado: 
 		ventana(x + sx * 2.0, 4.66, z - .9, 1.65, 1.28)
 	if nivel == 5:
 		var z_c11 := CatEdif.cerco_z_local("R11")
-		caja(gx, .035, z + 2.55, 3.3, .07, 4.9, CONCRETO_PAD)
 		jardin(x - sl * 2.6, z + 2.5, v * 31)
 		_cerco_frente(x - ancho * .48, x + ancho * .48, z_c11, 1, v, _aberturas_de_puertas(puertas_r11))
 
@@ -762,7 +757,6 @@ func _gen_r12(w: float, d: float, z: float, muro: Color, cubierta: Color, lado: 
 		ventana_lat(x + sx * ancho * .5, 1.76, 0.0, 2.0, 1.22, sx)
 	if nivel == 5:
 		var z_c12 := CatEdif.cerco_z_local("R12")
-		caja(gx, .035, z + 2.6, 4.2, .07, 5.0, CONCRETO_PAD)
 		jardin(x + sl * 1.4, z + 1.5, v * 43)
 		_cerco_frente(x - ancho * .48, x + ancho * .48, z_c12, 3, v, _aberturas_de_puertas(puertas_r12))
 
@@ -816,12 +810,7 @@ func _gen_p02(w: float, d: float, z: float, muro: Color, nivel: int) -> void:
 	puerta(0, 1.43, z)
 	if nivel == 5:
 		caja(0, .085, z + .57, 1.85, .27, .51, BASE)
-		for bx: float in [-5.2, 5.2]:
-			caja(bx, .03, z + 2.35, 3.2, .06, 4.6, ASFALTO_PAD)
-			caja(bx, .065, z + 0.35, 2.2, .11, .18, Color(.82, .78, .28, .9))
-			for s_l: int in [-1, 1]:
-				caja(bx + s_l * 1.42, .068, z + 2.35, .11, .02, 4.35, Color(.90, .92, .95, .9))
-			caja(bx, .068, z + 4.55, 2.95, .02, .12, Color(.24, .46, .76, .92))
+		# Las bahías exteriores hasta la calle se dibujan adaptadas al desnivel en ui/urbanismo.gd.
 
 ## --- COMERCIOS ADICIONALES (C02..C08) ---
 
@@ -869,13 +858,9 @@ func _gen_c03(w: float, d: float, z: float, muro: Color, nivel: int) -> void:
 	caja(0, 1.72, z - .48, .12, 2.6, .20, MARCO)
 	azotea(w - .6, d - 1.2, 4.58)
 	if nivel == 5:
-		for bx: float in [-5.5, 0.0, 5.5]:
-			caja(bx, .03, z + 2.4, 3.1, .06, 4.7, ASFALTO_PAD)
-			caja(bx, .065, z + .45, 2.1, .10, .16, Color(.78, .65, .26, .9))
-			for sl: int in [-1, 1]:
-				caja(bx + sl * 1.44, .068, z + 2.4, .10, .02, 4.45, Color(.77, .75, .68, .9))
+		# Las 3 bahías exteriores se adaptan al desnivel real en ui/urbanismo.gd.
 		for lx: float in [-7.6, 7.6]:
-			g.vara(Vector3(lx, 0, z + 1.5), Vector3(lx, .85, z + 1.5), .09, .08, Color("9c6634"), 6)
+			g.vara(Vector3(lx, 0, z - 0.15), Vector3(lx, .85, z - 0.15), .09, .08, Color("9c6634"), 6)
 
 ## C04: Estación de Servicio (Bencinera) — marquesina alta, surtidores, tienda y tótem.
 func _gen_c04(w: float, d: float, z: float, muro: Color, nivel: int) -> void:
@@ -908,9 +893,8 @@ func _gen_c04(w: float, d: float, z: float, muro: Color, nivel: int) -> void:
 	for iy in 3:
 		caja(-w * .44, 4.5 - iy * .75, z - .97, .96, .42, .05, Color("23272a"))
 	if nivel == 5:
-		caja(0, .03, 2.4, w - .6, .06, 9.6, ASFALTO_PAD)
-		for bx: float in [-4.0, 4.0]:
-			caja(bx, .065, z + 2.2, 3.2, .02, 4.2, Color(.77, .75, .68, .85))
+		# Solo losa interior dentro de la huella; los accesos exteriores se adaptan en ui/urbanismo.gd.
+		caja(0, .03, 0.8, w - .6, .06, d - 2.0, ASFALTO_PAD)
 
 ## C05: Farmacia y Galería — 2 pisos urbanos, toldo salvia y cruz sobria.
 func _gen_c05(w: float, d: float, z: float, muro: Color, nivel: int) -> void:
@@ -948,12 +932,9 @@ func _gen_c06(w: float, d: float, z: float, muro: Color, cubierta: Color, nivel:
 	ventana_lat(-w * .5, 2.2, -1.0, 2.4, 1.2, -1)
 	ventana_lat(w * .5, 2.2, -1.0, 2.4, 1.2, 1)
 	if nivel == 5:
-		caja(0, .03, z + 2.2, w - .4, .06, 5.2, ASFALTO_PAD)
-		# Pilas de neumáticos en el costado.
+		# Pilas de neumáticos en el costado dentro de la huella; bahías exteriores adaptadas en ui/urbanismo.gd.
 		for ti in 3:
-			g.vara(Vector3(w * .42, .06 + ti * .24, z + .1), Vector3(w * .42, .30 + ti * .24, z + .1), .36, .36, Color("222426"), 8)
-		for bx: float in [-3.4, 3.4]:
-			caja(bx, .068, z + 2.4, 3.0, .02, 4.4, Color(.77, .75, .68, .85))
+			g.vara(Vector3(w * .42, .06 + ti * .24, z - .3), Vector3(w * .42, .30 + ti * .24, z - .3), .36, .36, Color("222426"), 8)
 
 ## C07: Ferretería y Barraca — bodega + cobertizo lateral con madera apilada.
 func _gen_c07(w: float, d: float, z: float, muro: Color, cubierta: Color, nivel: int) -> void:
@@ -971,10 +952,7 @@ func _gen_c07(w: float, d: float, z: float, muro: Color, cubierta: Color, nivel:
 	for pz: float in [-2.6, 0.2, 2.0]:
 		caja(5.4, .58, pz, 3.4, .88, 1.15, MADERA_CLARA)
 		caja(5.4, 1.18, pz, 3.2, .34, 1.05, MADERA)
-	if nivel == 5:
-		for bx: float in [-4.2, 4.2]:
-			caja(bx, .03, z + 2.4, 3.6, .06, 4.8, CONCRETO_PAD)
-			caja(bx, .065, z + 4.4, 3.2, .02, .16, Color("a8893a"))
+	# Las bahías exteriores de C07 se adaptan al desnivel real en ui/urbanismo.gd.
 
 ## C08: Mercado y Feria Techada — pabellón abierto con cerchas y 6 puestos en lona natural.
 func _gen_c08(w: float, d: float, z: float, _muro: Color, cubierta: Color, nivel: int) -> void:
@@ -1025,10 +1003,7 @@ func _gen_p03(w: float, d: float, z: float, muro: Color, _cubierta: Color, nivel
 	g.vara(Vector3(tx, 10.5, -z + 1.8), Vector3(tx, 11.4, -z + 1.8), .14, .08, Color("a63a30"), 8)
 	for i in 3:
 		ventana(-2.8 + i * 2.8, 5.05, z - 4.0, 1.65, 1.2)
-	if nivel == 5:
-		for bx: float in [-3.6, 3.6]:
-			caja(bx, .03, z + 2.4, 4.0, .06, 5.0, CONCRETO_PAD)
-			caja(bx, .068, z + 4.6, 3.6, .02, .24, Color("a8893a"))
+	# Accesos de carros bomba exteriores adaptados al desnivel en ui/urbanismo.gd.
 
 ## P04: CESFAM / Posta de Salud — blanco cálido + azul institucional, marquesina y cruz roja.
 func _gen_p04(w: float, d: float, z: float, muro: Color, nivel: int) -> void:
@@ -1049,10 +1024,7 @@ func _gen_p04(w: float, d: float, z: float, muro: Color, nivel: int) -> void:
 		ventana(sx * 5.2, 1.95, z - .8, 3.6, 1.65)
 	for i in 4:
 		ventana(lerpf(-5.4, 5.4, float(i) / 3.0), 4.82, z - 2.0, 2.1, 1.45)
-	if nivel == 5:
-		for bx: float in [-4.5, 4.5]:
-			caja(bx, .03, z + 2.45, 3.4, .06, 4.9, ASFALTO_PAD)
-			caja(bx, .068, z + 4.5, 3.1, .02, .16, Color("8e3632"))
+	# Bahías de ambulancia exteriores adaptadas al desnivel en ui/urbanismo.gd.
 
 ## Helper de caja rotada en Y (bancas, arcos, mobiliario radial en plazas).
 func _caja_rot(centro: Vector3, tam: Vector3, ang_y: float, color: Color) -> void:
@@ -1562,9 +1534,10 @@ func instancia(o: Dictionary) -> MeshInstance3D:
 			"P01": 3.42, "P02": 3.42, "P03": 4.02, "P04": 3.46, "P05": 3.35, "P08": 5.32, "P10": 2.40, "P11": 2.76
 		}
 		var pos_lbl_custom := {
+			"C07": Vector3(-2.4, 3.90, 5.58),
 			"P05": Vector3(-7.0, 3.36, 6.04),
 			"P10": Vector3(-1.6, 2.40, 6.13),
-			"P11": Vector3(4.2, 2.76, 2.26),
+			"P11": Vector3(0.0, 6.48, 2.06),
 		}
 		var z_off := {
 			"C01": 1.56, "C02": -0.78, "C03": -0.20, "C04": -1.05, "C05": 0.28, "C06": -0.52, "C07": -0.35, "C08": 0.52,
@@ -1573,8 +1546,11 @@ func instancia(o: Dictionary) -> MeshInstance3D:
 		var cartel := Label3D.new()
 		cartel.text = str(textos[o.tipo])
 		cartel.double_sided = false
-		cartel.font_size = 44 if o.tipo in ["P05", "P10", "P11"] else 54
-		cartel.pixel_size = 0.0078 if o.tipo == "P11" else (0.0085 if o.tipo == "P10" else (0.011 if o.tipo == "P05" else 0.012))
+		cartel.font_size = 52 if o.tipo == "P11" else (44 if o.tipo in ["P05", "P10"] else 54)
+		cartel.pixel_size = 0.011 if o.tipo == "P11" else (0.0085 if o.tipo == "P10" else (0.011 if o.tipo == "P05" else 0.012))
+		if o.tipo == "P11":
+			cartel.outline_size = 10
+			cartel.outline_modulate = Color("1e2428")
 		if pos_lbl_custom.has(o.tipo):
 			cartel.position = pos_lbl_custom[o.tipo]
 		else:

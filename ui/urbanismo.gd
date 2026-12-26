@@ -59,11 +59,19 @@ var _nodo_cable_a := -1
 var paso_postes := 18.0
 var _arrastre_postes := false
 var _arrastre_ini := Vector2.INF
+var _arrastre_giro_ini := 0.0
 var _arrastre_via := -1
 var _arrastre_s_ini := 0.0
 var _arrastre_lado := 1.0
 var _arrastre_cands: Array[Dictionary] = []
+var _arrastre_sig_prev := ""
 var _fantasmas_arrastre: Array[Node3D] = []
+var _fantasma_clave := ""
+var _sig_vias_capas := ""
+var _sig_pav_capas := ""
+var _omitir_refresco_capas := false
+var _ultimo_pintado_p := Vector2.INF
+var _trazos_pendientes_legacy: Array[Dictionary] = []
 const GRUPOS_CASAS := [
 	["Sur / Rural", ["R01","R02","R03","R05","R10"]],
 	["Urbano Chile", ["R04","R06","R07","R08","R09"]],
@@ -76,7 +84,7 @@ const GRUPOS_COMERCIO := [
 const GRUPOS_SERVICIOS := [
 	["Cívico / Emerg.", ["P01","P02","P03","P04"]],
 	["Educ. / Cultura", ["P05","P08","P09"]],
-	["Plazas / Transp.", ["P06","P07","P10"]]
+	["Plazas / Transp.", ["P06","P07","P10","P11"]]
 ]
 const GRUPOS_TRAFICO := [
 	["Cruces", ["ctrl_semaforo","ctrl_pare","ctrl_ceda","ctrl_ninguno"]],
@@ -260,6 +268,11 @@ func reiniciar(preparada: Ciudad = null,anteriores: Obras = null) -> void:
 	_hist_extra_undo.clear()
 	_hist_extra_redo.clear()
 	_limpiar_arrastre_postes()
+	_trazos_pendientes_legacy.clear()
+	_ultimo_pintado_p = Vector2.INF
+	_fantasma_clave = ""
+	_sig_vias_capas = ""
+	_sig_pav_capas = ""
 	for n_sub: Node in _nodos_sub_locales.values():
 		if is_instance_valid(n_sub):
 			n_sub.free()
@@ -301,18 +314,38 @@ func reconstruir() -> void:
 			cambio(o,true)
 	refrescar_capas_urbanas()
 
-func refrescar_capas_urbanas() -> void:
-	if not ciudad:
+func _firma_vias_capas() -> String:
+	var n_v := ciudad.vias.size()
+	var n_o := ciudad.objetos.size()
+	var n_c := ciudad.controles_cruce.size()
+	var n_s := ciudad.senales.size()
+	var h := n_v * 31 + n_o * 17 + n_c * 13 + n_s * 7
+	for v: Dictionary in ciudad.vias.values():
+		var ac: Dictionary = v.get("acera_cfg", {})
+		h = (h * 37 + int(v.get("id", 0)) * 11 + str(ac.get("lado", "")).hash()) & 0x7fffffff
+	return "%d:%d:%d:%d:%d" % [n_v, n_o, n_c, n_s, h]
+
+func _firma_pav_capas() -> String:
+	return "%d:%d" % [ciudad.pavimentos.size(), trazos_suelo.size()]
+
+func refrescar_capas_urbanas(forzar := false) -> void:
+	if not ciudad or _omitir_refresco_capas:
 		return
-	veredas.reconstruir(ciudad)
-	demarcaciones.reconstruir(ciudad)
-	senaletica.reconstruir(ciudad)
+	var sig_v := _firma_vias_capas()
+	if forzar or sig_v != _sig_vias_capas:
+		_sig_vias_capas = sig_v
+		veredas.reconstruir(ciudad)
+		demarcaciones.reconstruir(ciudad)
+		senaletica.reconstruir(ciudad)
+		red_peatonal.reconstruir(ciudad)
 	mobiliario.reconstruir(ciudad)
 	pavimentos.reconstruir(ciudad)
-	if juego.terreno.has_method("actualizar_pavimentos"):
-		juego.terreno.actualizar_pavimentos(ciudad.pavimentos)
-	juego.bosque.actualizar_pavimentos(ciudad.pavimentos)
-	red_peatonal.reconstruir(ciudad)
+	var sig_p := _firma_pav_capas()
+	if forzar or sig_p != _sig_pav_capas:
+		_sig_pav_capas = sig_p
+		if juego.terreno.has_method("actualizar_pavimentos"):
+			juego.terreno.actualizar_pavimentos(ciudad.pavimentos, forzar)
+		juego.bosque.actualizar_pavimentos(ciudad.pavimentos)
 	_sincronizar_red_electrica()
 	_rev_resumen = -1
 
@@ -321,11 +354,12 @@ func _obstaculos_electricos() -> Array:
 	if not ciudad:
 		return obs
 	for o: Dictionary in ciudad.objetos.values():
-		if str(o.get("clase", "")) != "obra" or int(o.get("etapa", 0)) < 3:
+		if str(o.get("clase", "")) != "obra" or int(o.get("etapa", 0)) < 2:
 			continue
 		var tipo_o := str(o.get("tipo", ""))
 		var var_o := int(o.get("variante", int(o.get("id", 0)) % 6))
 		var desc := CatEdif.descriptor(tipo_o, var_o)
+		var es_abierto_o := bool(desc.get("es_abierto", false))
 		for hs: Dictionary in desc.get("huella_solida", []):
 			var centro_m := CatEdif.local_a_mundo_2d(o, hs.get("centro", Vector2.ZERO) as Vector2)
 			obs.append({
@@ -334,8 +368,19 @@ func _obstaculos_electricos() -> Array:
 				"tam": hs.get("tam", o.tam) as Vector2,
 				"giro": float(o.get("giro", 0.0)),
 				"alto": float(hs.get("alto", 6.0)),
+				"es_edificio": not es_abierto_o or tipo_o == "P11",
 				"nombre": tipo_o,
 			})
+	for se: Dictionary in _subestaciones_locales:
+		obs.append({
+			"id": int(se.id),
+			"p": se.p,
+			"tam": se.get("tam", Vector2(12, 10)) as Vector2,
+			"giro": float(se.get("giro", 0.0)),
+			"alto": 6.2,
+			"es_edificio": true,
+			"nombre": "P11",
+		})
 	return obs
 
 func _sincronizar_red_electrica() -> void:
@@ -344,23 +389,114 @@ func _sincronizar_red_electrica() -> void:
 	red_electrica.sincronizar_desde_ciudad(ciudad.objetos, ciudad.mobiliario, _subestaciones_locales, _obstaculos_electricos(), ciudad.altura)
 	red_electrica_vis.actualizar()
 
-func colocar_subestacion_local(p: Vector2, giro_s := 0.0, via_id := -1) -> Dictionary:
+func _proponer_p11_local(p: Vector2) -> Dictionary:
+	var tam_p := Vector2(12, 10)
+	var giro_p := giro
+	var ref_v := ciudad.cerca(p)
+	var via_p := -1
+	var pos_p := p.round() if reticula else p
+	if ajuste and ref_v.id >= 0 and ref_v.d <= 18.0:
+		via_p = int(ref_v.id)
+		var v_r: Dictionary = ciudad.vias[via_p]
+		var s_r: float = float(ref_v.s)
+		var dir_r: Vector2 = (v_r.curva.sample_baked(minf(v_r.largo, s_r + 0.6)) - v_r.curva.sample_baked(maxf(0.0, s_r - 0.6))).normalized()
+		if dir_r.length_squared() < 0.01:
+			dir_r = Vector2.RIGHT
+		var der_r := Ciudad.derecha_2d(dir_r)
+		var lado_r := 1.0 if (p - ref_v.p).dot(der_r) >= 0.0 else -1.0
+		pos_p = ref_v.p + der_r * lado_r * (float(v_r.ancho) * 0.5 + tam_p.y * 0.5 + 1.8)
+		giro_p = Ciudad.giro_hacia(-der_r * lado_r) + giro
+	var hw := tam_p.x * 0.5
+	var hd := tam_p.y * 0.5
+	var pol := [
+		pos_p + Vector2(-hw, -hd).rotated(giro_p),
+		pos_p + Vector2(hw, -hd).rotated(giro_p),
+		pos_p + Vector2(hw, hd).rotated(giro_p),
+		pos_p + Vector2(-hw, hd).rotated(giro_p),
+	]
+	var h_min := INF
+	var h_max := -INF
+	var h_sum := 0.0
+	for pt_c: Vector2 in pol:
+		var hc := ciudad.altura(pt_c)
+		h_min = minf(h_min, hc)
+		h_max = maxf(h_max, hc)
+		h_sum += hc
+	var cota_p := h_sum * 0.25
+	var acc := pos_p + Vector2(0.0, hd).rotated(giro_p)
+	var fr: Vector2 = ciudad.vias[via_p].curva.get_closest_point(acc) if via_p >= 0 and ciudad.vias.has(via_p) else acc
+	var err := ""
+	if not ciudad.punto_libre_de_calzadas(pos_p, 5.2):
+		err = "Invade una calzada"
+	else:
+		for o: Dictionary in ciudad.objetos.values():
+			if o.clase == "obra" and ciudad.distancia(o, pos_p) < 5.0:
+				err = "Superpuesto con otra construcción"
+				break
+	return {
+		"id": _sig_sub_local, "clase": "obra", "tipo": "P11", "p": pos_p, "giro": giro_p,
+		"tam": tam_p, "pol": pol, "cota": cota_p, "minimo": h_min, "maximo": h_max,
+		"via": via_p, "acceso": acc, "frente": fr, "entrada": acc, "salida": fr,
+		"garaje": false, "etapa": 5, "variante": 0, "error": err, "local_p11": true,
+	}
+
+func colocar_subestacion_local(p: Vector2, giro_s := 0.0, via_id := -1, prop_previa: Dictionary = {}) -> Dictionary:
 	var sid := _sig_sub_local
 	_sig_sub_local += 1
-	var cota_s := ciudad.altura(p)
-	var d_sub := {"id": sid, "tipo": "P11", "p": p, "giro": giro_s, "via": via_id, "etapa": 5, "cota": cota_s, "tam": Vector2(12, 10), "variante": 0}
+	var d_sub: Dictionary = prop_previa.duplicate(true) if not prop_previa.is_empty() else _proponer_p11_local(p)
+	d_sub["id"] = sid
+	if prop_previa.is_empty():
+		d_sub["p"] = p
+		d_sub["giro"] = giro_s
+		d_sub["via"] = via_id
+		d_sub["cota"] = ciudad.altura(p)
+		var hw := 6.0
+		var hd := 5.0
+		d_sub["pol"] = [
+			p + Vector2(-hw, -hd).rotated(giro_s),
+			p + Vector2(hw, -hd).rotated(giro_s),
+			p + Vector2(hw, hd).rotated(giro_s),
+			p + Vector2(-hw, hd).rotated(giro_s),
+		]
+	d_sub["etapa"] = 5
+	d_sub["local_p11"] = true
 	_subestaciones_locales.append(d_sub)
+	# Nivelar terreno y despejar vegetación bajo la subestación igual que un edificio real.
+	obras.aplicar(d_sub, true)
+	obras.refrescar()
 	var nodo_s := fabrica.instancia(d_sub)
 	grupo.add_child(nodo_s)
 	_nodos_sub_locales[sid] = nodo_s
 	_sincronizar_red_electrica()
 	return d_sub
 
+func _quitar_subestacion_local(sid: int) -> bool:
+	var idx := -1
+	var d_sub: Dictionary = {}
+	for i in _subestaciones_locales.size():
+		if int(_subestaciones_locales[i].id) == sid:
+			idx = i
+			d_sub = _subestaciones_locales[i]
+			break
+	if idx < 0:
+		return false
+	_subestaciones_locales.remove_at(idx)
+	if _nodos_sub_locales.has(sid):
+		var n_s: Node = _nodos_sub_locales[sid]
+		if is_instance_valid(n_s):
+			n_s.free()
+		_nodos_sub_locales.erase(sid)
+	obras.aplicar(d_sub, false)
+	obras.refrescar()
+	_sincronizar_red_electrica()
+	return true
+
 func _limpiar_arrastre_postes() -> void:
 	_arrastre_postes = false
 	_arrastre_ini = Vector2.INF
 	_arrastre_via = -1
 	_arrastre_cands.clear()
+	_arrastre_sig_prev = ""
 	for fn: Node3D in _fantasmas_arrastre:
 		if is_instance_valid(fn):
 			fn.free()
@@ -434,6 +570,7 @@ func limpiar() -> void:
 	if is_instance_valid(fantasma_extra):
 		fantasma_extra.free()
 		fantasma_extra = null
+	_fantasma_clave = ""
 	extra_pos = Vector2.INF
 	extra_valido = false
 	_limpiar_arrastre_postes()
@@ -604,10 +741,21 @@ func elegir(i: int) -> void:
 			gb.toggle_mode = true
 			gb.set_pressed_no_signal(gi==idx_g)
 		for codigo: String in tipos:
-			var info: Array = ciudad.MODELOS[codigo]
-			var rotulo: String = str(NOMBRES_CORTOS_CASAS.get(codigo,info[0]))
-			var b := ficha(rotulo,codigo+"_"+str(ciudad.siguiente%3),modelo.bind(codigo))
-			b.descripcion = "%s · %s · %d m² · %d planta(s) · %d puestos · %d × %d m"%[info[0],info[5],ciudad.AREAS[codigo],info[2],info[4],info[1].x,info[1].y]
+			var info: Array
+			var area_m := 0
+			if ciudad.MODELOS.has(codigo):
+				info = ciudad.MODELOS[codigo]
+				area_m = int(ciudad.AREAS[codigo])
+			else:
+				var def_c: Dictionary = CatEdif.TIPOS[codigo]
+				info = [def_c.nombre, def_c.tam, def_c.pisos, def_c.capacidad, def_c.puestos, def_c.region]
+				area_m = int(def_c.area)
+			var rotulo: String = str(NOMBRES_CORTOS_CASAS.get(codigo, info[0]))
+			var clave_img := (codigo + "_0") if codigo == "P11" else (codigo + "_" + str(ciudad.siguiente % 3))
+			var b := ficha(rotulo, clave_img, modelo.bind(codigo))
+			b.descripcion = "%s · %s · %d m² · %d planta(s) · %d puestos · %d × %d m" % [info[0], info[5], area_m, info[2], info[4], info[1].x, info[1].y]
+			if not ciudad.MODELOS.has(codigo):
+				b.descripcion += " (adaptador local · integración pendiente en ciudad.gd)"
 	elif i==SUELO:
 		extra_clave = "pav_" + tipo_suelo
 		for forma_b: Array in [["redondo","Redondo"],["cuadrado","Cuadrado"],["poligono","Polígono"],["relleno","Relleno"]]:
@@ -659,9 +807,8 @@ func elegir(i: int) -> void:
 		_elegir_extra(extra_clave)
 	elif i==URBANO:
 		var m_items: Array = (GRUPOS_URBANO[sub_urbano][1] as Array).duplicate()
-		if sub_urbano == 0 and not Ciudad.MODELOS.has("P11") and "mob_subestacion_local" not in m_items:
-			m_items.append("mob_subestacion_local")
-		extra_clave = str(m_items[0])
+		if extra_clave not in m_items:
+			extra_clave = str(m_items[0])
 		for gi in GRUPOS_URBANO.size():
 			var gb := boton(subbarra,str(GRUPOS_URBANO[gi][0]),func() -> void:
 				sub_urbano = gi
@@ -674,12 +821,12 @@ func elegir(i: int) -> void:
 			gb.set_pressed_no_signal(gi==sub_urbano)
 		for mk: String in m_items:
 			var b := ficha(str(NOMBRES_EXTRA.get(mk,mk)),mk,_elegir_extra.bind(mk))
-			b.descripcion = "Adaptador local · integración P11 pendiente en ciudad.gd" if mk == "mob_subestacion_local" else "Colocar en vereda o plaza · R para girar"
+			b.descripcion = "Colocar en vereda o plaza · R para girar"
 		if extra_clave == "mob_arbol_urbano":
 			_poblar_controles_arbol()
 		elif sub_urbano == 0:
 			_poblar_controles_electrico()
-		_elegir_extra(extra_clave)
+		_elegir_extra(extra_clave, false)
 	elif i==TALA:
 		for radio: int in [0,6,14,24]:
 			boton(panel,"Individual" if not radio else "Radio %d m"%radio,_radio_tala.bind(radio))
@@ -830,16 +977,12 @@ func _nodo_electrico_cerca(p: Vector2, radio := 4.5) -> int:
 	return best_id
 
 func _actualizar_arrastre_postes(pm: Vector2) -> void:
-	for fn: Node3D in _fantasmas_arrastre:
-		if is_instance_valid(fn):
-			fn.free()
-	_fantasmas_arrastre.clear()
 	_arrastre_cands.clear()
 	var tm := extra_clave.trim_prefix("mob_")
 	var ref_pm := ciudad.cerca(pm)
 	var g := Geo.new()
 	var dist_drag := _arrastre_ini.distance_to(pm)
-	if dist_drag < 4.0:
+	if dist_drag < 3.0:
 		return
 	var muestras: Array[Dictionary] = []
 	if _arrastre_via > 0 and ciudad.vias.has(_arrastre_via) and ref_pm.id == _arrastre_via:
@@ -848,9 +991,10 @@ func _actualizar_arrastre_postes(pm: Vector2) -> void:
 		var s_fin := float(ref_pm.s)
 		var s_dir := 1.0 if s_fin >= _arrastre_s_ini else -1.0
 		var dist_s := absf(s_fin - _arrastre_s_ini)
-		var pasos := int(floor(dist_s / maxf(8.0, paso_postes)))
+		var paso_eff := maxf(8.0, paso_postes)
+		var pasos := int(floor(dist_s / paso_eff))
 		for k in range(pasos + 1):
-			var sk := clampf(_arrastre_s_ini + s_dir * float(k) * paso_postes, 0.5, maxf(0.5, largo_d - 0.5))
+			var sk := clampf(_arrastre_s_ini + s_dir * float(k) * paso_eff, 0.5, maxf(0.5, largo_d - 0.5))
 			var pt_k: Vector2 = v_d.curva.sample_baked(sk)
 			var dir_k: Vector2 = (v_d.curva.sample_baked(minf(largo_d, sk + 0.6)) - v_d.curva.sample_baked(maxf(0.0, sk - 0.6))).normalized()
 			if dir_k.length_squared() < 0.01:
@@ -858,15 +1002,29 @@ func _actualizar_arrastre_postes(pm: Vector2) -> void:
 			var der_k := Ciudad.derecha_2d(dir_k)
 			var off_k := float(v_d.calzada) * 0.5 + 0.72
 			muestras.append({"p": pt_k + der_k * _arrastre_lado * off_k, "giro": Ciudad.giro_hacia(-der_k * _arrastre_lado) + giro, "via": _arrastre_via})
+		if pasos == 0 and dist_s >= 3.0:
+			var sk_e := clampf(s_fin, 0.5, maxf(0.5, largo_d - 0.5))
+			var pt_e: Vector2 = v_d.curva.sample_baked(sk_e)
+			var dir_e: Vector2 = (v_d.curva.sample_baked(minf(largo_d, sk_e + 0.6)) - v_d.curva.sample_baked(maxf(0.0, sk_e - 0.6))).normalized()
+			if dir_e.length_squared() < 0.01:
+				dir_e = Vector2.RIGHT
+			var der_e := Ciudad.derecha_2d(dir_e)
+			var off_e := float(v_d.calzada) * 0.5 + 0.72
+			muestras.append({"p": pt_e + der_e * _arrastre_lado * off_e, "giro": Ciudad.giro_hacia(-der_e * _arrastre_lado) + giro, "via": _arrastre_via})
 	else:
 		var dir_l := (pm - _arrastre_ini).normalized()
-		var pasos_l := int(floor(dist_drag / maxf(8.0, paso_postes)))
+		var paso_l := maxf(8.0, paso_postes)
+		var pasos_l := int(floor(dist_drag / paso_l))
 		var g_l := Ciudad.giro_hacia(Ciudad.derecha_2d(dir_l)) + giro
 		for k in range(pasos_l + 1):
-			muestras.append({"p": _arrastre_ini + dir_l * (float(k) * paso_postes), "giro": g_l, "via": -1})
+			muestras.append({"p": _arrastre_ini + dir_l * (float(k) * paso_l), "giro": g_l, "via": -1})
+		if pasos_l == 0 and dist_drag >= 3.0:
+			muestras.append({"p": pm, "giro": g_l, "via": -1})
 	var n_ok := 0
 	var n_bad := 0
 	var prev_p := Vector2.INF
+	var validos_pos: Array[Dictionary] = []
+	var sig_arr := "%s:%d" % [tm, muestras.size()]
 	for ms: Dictionary in muestras:
 		var pos_m: Vector2 = ms.p
 		var err_c := ciudad.validar_mobiliario(pos_m, tm)
@@ -874,6 +1032,7 @@ func _actualizar_arrastre_postes(pm: Vector2) -> void:
 		ms["valido"] = ok_c
 		ms["error"] = err_c
 		_arrastre_cands.append(ms)
+		sig_arr += "|%d,%d,%d" % [roundi(pos_m.x * 2.0), roundi(pos_m.y * 2.0), 1 if ok_c else 0]
 		if prev_p.is_finite():
 			linea(g, prev_p, pos_m, 0.12)
 		prev_p = pos_m
@@ -881,40 +1040,60 @@ func _actualizar_arrastre_postes(pm: Vector2) -> void:
 			linea(g, pos_m + Vector2.from_angle(TAU * si / 12.0) * 0.85, pos_m + Vector2.from_angle(TAU * (si + 1) / 12.0) * 0.85, 0.09)
 		if ok_c:
 			n_ok += 1
-			var pv_n := mobiliario.crear_preview(tm)
-			if pv_n:
-				pv_n.position = Vector3(pos_m.x, ciudad.altura(pos_m), pos_m.y)
-				pv_n.rotation.y = -float(ms.giro)
-				grupo.add_child(pv_n)
-				_fantasmas_arrastre.append(pv_n)
+			validos_pos.append(ms)
 		else:
 			n_bad += 1
 			linea(g, pos_m + Vector2(-0.7, -0.7), pos_m + Vector2(0.7, 0.7), 0.12)
 			linea(g, pos_m + Vector2(-0.7, 0.7), pos_m + Vector2(0.7, -0.7), 0.12)
+	if sig_arr != _arrastre_sig_prev:
+		_arrastre_sig_prev = sig_arr
+		for fn: Node3D in _fantasmas_arrastre:
+			if is_instance_valid(fn):
+				fn.free()
+		_fantasmas_arrastre.clear()
+		for vp: Dictionary in validos_pos:
+			var pos_v: Vector2 = vp.p
+			var pv_n := mobiliario.crear_preview(tm)
+			if pv_n:
+				pv_n.position = Vector3(pos_v.x, ciudad.altura(pos_v), pos_v.y)
+				pv_n.rotation.y = -float(vp.giro)
+				grupo.add_child(pv_n)
+				_fantasmas_arrastre.append(pv_n)
 	tinta.albedo_color = Color("6bb695") if n_ok > 0 else Color("da7666")
 	marcas.mesh = g.malla()
 	marcas.show()
-	detalle.text = "Arrastre postes: %d válidos · %d omitidos · paso %d m" % [n_ok, n_bad, int(paso_postes)]
+	detalle.text = "Arrastre postes: %d válidos · %d omitidos · paso %d m (suelta para colocar)" % [n_ok, n_bad, int(paso_postes)]
 
 func _confirmar_arrastre_postes() -> int:
 	var tm := extra_clave.trim_prefix("mob_")
 	var colocados: Array[Dictionary] = []
+	_omitir_refresco_capas = true
 	for ms: Dictionary in _arrastre_cands:
 		if not bool(ms.get("valido", false)):
 			continue
 		var res_p := ciudad.colocar_mobiliario(tm, ms.p as Vector2, float(ms.giro), int(ms.via), true)
 		if not res_p.is_empty():
 			colocados.append({"clase": "mobiliario", "id": int(res_p.id), "id_actual": int(res_p.id), "datos": res_p.duplicate(true)})
+	_omitir_refresco_capas = false
 	_limpiar_arrastre_postes()
 	if not colocados.is_empty():
 		_registrar_hist_extra("alta", colocados)
-		mobiliario.forzar_reconstruccion()
 		refrescar_capas_urbanas()
 		juego.menu.cambios = true
 		resultado = "Fila colocada: %d %s (Ctrl+Z deshacer)" % [colocados.size(), str(NOMBRES_EXTRA.get(extra_clave, tm))]
 		mostrar_hasta = Time.get_ticks_msec() + 2800
 		detalle.text = resultado
 	return colocados.size()
+
+func _colocar_poste_unico(p_pos: Vector2, g_pos: float, v_pos: int) -> void:
+	var tm := extra_clave.trim_prefix("mob_")
+	var res_p := ciudad.colocar_mobiliario(tm, p_pos, g_pos, v_pos, true)
+	if not res_p.is_empty():
+		_registrar_hist_extra("alta", [{"clase": "mobiliario", "id": int(res_p.id), "id_actual": int(res_p.id), "datos": res_p.duplicate(true)}])
+		juego.menu.cambios = true
+		resultado = "Colocado: %s" % _etiqueta_mobiliario(res_p)
+		mostrar_hasta = Time.get_ticks_msec() + 2200
+		detalle.text = resultado
 
 func _poblar_controles_arbol() -> void:
 	var b_esp := boton(subbarra, "Especie: " + Vivero.nombre_especie(arbol_especie), func() -> void:
@@ -956,11 +1135,11 @@ func _poblar_controles_arbol() -> void:
 	b_sem.custom_minimum_size.y = 32
 	b_sem.add_theme_font_size_override("font_size", 13)
 
-func _elegir_extra(clave: String) -> void:
+func _elegir_extra(clave: String, refrescar_ui := true) -> void:
 	var cambio_arbol := (clave == "mob_arbol_urbano") != (extra_clave == "mob_arbol_urbano")
 	limpiar()
 	extra_clave = clave
-	if modo == URBANO and cambio_arbol:
+	if refrescar_ui and modo == URBANO and cambio_arbol:
 		elegir(URBANO)
 		return
 	if clave.begins_with("ctrl_"):
@@ -1041,8 +1220,12 @@ func _etiqueta_mobiliario(m: Dictionary) -> String:
 func _buscar_entidad_en(p: Vector2) -> Dictionary:
 	if ciudad.has_method("seleccionar_entidad"):
 		return ciudad.seleccionar_entidad(p)
+	# Prioridad 0: subestaciones locales P11 (adaptador).
+	for se: Dictionary in _subestaciones_locales:
+		if (se.p as Vector2).distance_to(p) <= 6.5:
+			return {"clase": "subestacion_local", "id": int(se.id), "p": se.p, "giro": float(se.get("giro", 0.0)), "tam": Vector2(12, 10), "etiqueta": "Subestación P11 #%d" % int(se.id)}
 	# Prioridad 1: mobiliario urbano (incluyendo elementos dentro de plazas abiertas P06/P07/P10).
-	var mejor_d := 1.9
+	var mejor_d := 1.45
 	var mejor_m: Dictionary = {}
 	for m: Dictionary in ciudad.mobiliario.values():
 		var dm := p.distance_to(m.p as Vector2)
@@ -1052,7 +1235,7 @@ func _buscar_entidad_en(p: Vector2) -> Dictionary:
 	if not mejor_m.is_empty():
 		return {"clase": "mobiliario", "id": int(mejor_m.id), "p": mejor_m.p, "giro": float(mejor_m.get("giro", 0.0)), "tam": Vector2(1.4, 1.4), "etiqueta": _etiqueta_mobiliario(mejor_m), "datos": mejor_m.duplicate(true)}
 	# Prioridad 2: señales CONASET.
-	mejor_d = 1.6
+	mejor_d = 1.35
 	var mejor_s: Dictionary = {}
 	for s: Dictionary in ciudad.senales.values():
 		var ds := p.distance_to(s.p as Vector2)
@@ -1062,7 +1245,7 @@ func _buscar_entidad_en(p: Vector2) -> Dictionary:
 	if not mejor_s.is_empty():
 		return {"clase": "senal", "id": int(mejor_s.id), "p": mejor_s.p, "giro": float(mejor_s.get("giro", 0.0)), "tam": Vector2(1.0, 1.0), "etiqueta": "Señal %s #%d" % [str(mejor_s.tipo), int(mejor_s.id)], "datos": mejor_s.duplicate(true)}
 	# Prioridad 3: controles de cruce.
-	var bd_k := 3.2
+	var bd_k := 3.0
 	var mejor_k := Vector2i.ZERO
 	var hallado_k := false
 	for k: Vector2i in ciudad.controles_cruce:
@@ -1074,15 +1257,16 @@ func _buscar_entidad_en(p: Vector2) -> Dictionary:
 	if hallado_k:
 		var cfg_k: Dictionary = ciudad.controles_cruce[mejor_k]
 		return {"clase": "control", "id": mejor_k, "p": Vector2(mejor_k.x, mejor_k.y), "giro": 0.0, "tam": Vector2(2.6, 2.6), "etiqueta": "Control %s %s" % [str(cfg_k.get("tipo", "")).to_upper(), str(mejor_k)], "datos": cfg_k.duplicate(true)}
-	# Prioridad 4: obras, solares y vías.
+	# Prioridad 4: obras, solares y vías (nota: las vías NO tienen clave "p").
 	var id_obj := ciudad.seleccionar(p)
 	if id_obj == 0:
 		return {"clase": "via", "id": 0, "p": p, "giro": 0.0, "tam": Vector2.ZERO, "etiqueta": "Circuito rural principal"}
 	if id_obj > 0 and ciudad.objetos.has(id_obj):
 		var o: Dictionary = ciudad.objetos[id_obj]
 		var cl := str(o.get("clase", "obra"))
+		var pos_o: Vector2 = p if cl == "via" else (o.get("p", p) as Vector2)
 		var etq := ("Vía #%d" % id_obj) if cl == "via" else ("%s #%d" % [str(NOMBRES_CORTOS_CASAS.get(str(o.get("tipo", "")), o.get("tipo", "Obra"))), id_obj])
-		return {"clase": cl, "id": id_obj, "p": o.p, "giro": float(o.get("giro", 0.0)), "tam": o.get("tam", Vector2(4, 4)), "etiqueta": etq}
+		return {"clase": cl, "id": id_obj, "p": pos_o, "giro": float(o.get("giro", 0.0)), "tam": o.get("tam", Vector2(4, 4)), "etiqueta": etq}
 	return {}
 
 func _validar_eliminacion_entidad(ent: Dictionary) -> String:
@@ -1158,6 +1342,11 @@ func _dibujar_resaltado_entidad(g: Geo, ent: Dictionary) -> void:
 		if ciudad.vias.has(id_v):
 			dibujar_via(g, ciudad.vias[id_v])
 			return
+	if cl == "subestacion_local":
+		for se: Dictionary in _subestaciones_locales:
+			if int(se.id) == int(ent.get("id", -1)):
+				contorno(g, se)
+				return
 	if cl in ["obra", "solar"]:
 		var id_o := int(ent.get("id", -1))
 		if ciudad.objetos.has(id_o):
@@ -1198,6 +1387,17 @@ func _ejecutar_borrado_entidad(ent: Dictionary, confirmado := false) -> bool:
 		mostrar_hasta = Time.get_ticks_msec() + 2500
 		detalle.text = resultado
 		return true
+	if cl == "subestacion_local":
+		if _quitar_subestacion_local(int(ent.get("id", -1))):
+			sel_entidad.clear()
+			seleccion = -1
+			resultado = "Eliminado: " + etq
+			mostrar_hasta = Time.get_ticks_msec() + 2500
+			detalle.text = resultado
+			if modo == 0:
+				elegir(0)
+			return true
+		return false
 	if cl in ["obra", "solar", "via"]:
 		var id_b := int(ent.get("id", -1))
 		if via_ocupada(id_b):
@@ -1226,8 +1426,6 @@ func _ejecutar_borrado_entidad(ent: Dictionary, confirmado := false) -> bool:
 		_registrar_hist_extra("baja", [snap])
 		sel_entidad.clear()
 		seleccion = -1
-		mobiliario.forzar_reconstruccion()
-		refrescar_capas_urbanas()
 		juego.menu.cambios = true
 		resultado = "Eliminado: %s (Ctrl+Z deshacer)" % etq
 		mostrar_hasta = Time.get_ticks_msec() + 2800
@@ -1240,11 +1438,17 @@ func borrar() -> void:
 	if not sel_entidad.is_empty():
 		_ejecutar_borrado_entidad(sel_entidad, true)
 		return
+	if seleccion > 0 and ciudad.vias.has(seleccion):
+		var ent_v := {"clase": "via", "id": seleccion, "p": Vector2.ZERO, "etiqueta": "Vía #%d" % seleccion}
+		_ejecutar_borrado_entidad(ent_v, true)
+		return
 	if seleccion > 0 and ciudad.objetos.has(seleccion):
-		var ent := _buscar_entidad_en(ciudad.objetos[seleccion].p)
-		if not ent.is_empty():
-			_ejecutar_borrado_entidad(ent, true)
-			return
+		var obj_s: Dictionary = ciudad.objetos[seleccion]
+		if obj_s.has("p"):
+			var ent := _buscar_entidad_en(obj_s.p as Vector2)
+			if not ent.is_empty():
+				_ejecutar_borrado_entidad(ent, true)
+				return
 	if via_ocupada(seleccion):
 		return
 	aviso_vial_hasta = 0
@@ -1328,19 +1532,24 @@ func entrada(e: InputEvent) -> bool:
 		return true
 	if e is InputEventMouseButton:
 		if not e.pressed and e.button_index==MOUSE_BUTTON_LEFT:
-			pintando_suelo = false
+			if pintando_suelo:
+				pintando_suelo = false
+				_volcar_trazos_legacy()
 			if _arrastre_postes:
-				if _arrastre_cands.size() >= 2:
+				if not _arrastre_cands.is_empty():
 					_confirmar_arrastre_postes()
 				else:
 					var p_up := _arrastre_ini
+					var g_up := _arrastre_giro_ini
+					var v_up := _arrastre_via
 					_limpiar_arrastre_postes()
 					if p_up.is_finite():
-						confirmar(p_up)
+						_colocar_poste_unico(p_up, g_up, v_up)
 				return true
 			return false
 		if e.pressed and e.button_index==MOUSE_BUTTON_RIGHT:
 			pintando_suelo = false
+			_volcar_trazos_legacy()
 			_limpiar_arrastre_postes()
 			cancelar()
 			return true
@@ -1351,6 +1560,7 @@ func entrada(e: InputEvent) -> bool:
 			if p.is_finite():
 				if modo==SUELO:
 					pintando_suelo = true
+					_ultimo_pintado_p = Vector2.INF
 				elif modo==URBANO and conectar_cable_activo:
 					var nid_hit := _nodo_electrico_cerca(p)
 					if nid_hit < 0:
@@ -1373,8 +1583,10 @@ func entrada(e: InputEvent) -> bool:
 					prever(p)
 					_arrastre_postes = true
 					_arrastre_ini = extra_pos if extra_pos.is_finite() else p
+					_arrastre_giro_ini = extra_giro
 					_arrastre_via = extra_via
 					_arrastre_cands.clear()
+					_arrastre_sig_prev = ""
 					if _arrastre_via > 0 and ciudad.vias.has(_arrastre_via):
 						var rf_i := ciudad.cerca(_arrastre_ini)
 						_arrastre_s_ini = float(rf_i.s)
@@ -1393,8 +1605,8 @@ func entrada(e: InputEvent) -> bool:
 	if e is InputEventMouseMotion and pintando_suelo and modo==SUELO and forma_suelo in ["redondo","cuadrado"]:
 		if not get_global_rect().has_point(e.position):
 			var pm := punto(e.position)
-			if pm.is_finite():
-				if _pintar_suelo_trazo(pm) > 0:
+			if pm.is_finite() and (not _ultimo_pintado_p.is_finite() or _ultimo_pintado_p.distance_to(pm) >= maxf(0.65, radio_suelo * 0.28)):
+				if _pintar_suelo_trazo(pm, true) > 0:
 					juego.menu.cambios = true
 		return true
 	return false
@@ -1530,13 +1742,6 @@ func confirmar(p: Vector2) -> void:
 				detalle.text = resultado
 		else:
 			var tm := extra_clave.trim_prefix("mob_")
-			if tm == "subestacion_local":
-				colocar_subestacion_local(extra_pos, extra_giro, extra_via)
-				juego.menu.cambios = true
-				resultado = "Subestación local colocada (integración P11 pendiente en ciudad.gd)"
-				mostrar_hasta = Time.get_ticks_msec() + 3500
-				detalle.text = resultado
-				return
 			var res_m := ciudad.colocar_mobiliario(tm,extra_pos,extra_giro,extra_via,not extra_en_plaza)
 			if not res_m.is_empty():
 				if tm == "arbol_urbano":
@@ -1546,7 +1751,7 @@ func confirmar(p: Vector2) -> void:
 					res_m["edad"] = arbol_edad
 					res_m["semilla"] = arbol_semilla
 					mobiliario.forzar_reconstruccion()
-					refrescar_capas_urbanas()
+					mobiliario.reconstruir(ciudad)
 				_registrar_hist_extra("alta", [{"clase": "mobiliario", "id": int(res_m.id), "id_actual": int(res_m.id), "datos": res_m.duplicate(true)}])
 				juego.menu.cambios = true
 				resultado = "Colocado%s: %s"%[" en plaza" if extra_en_plaza else "", _etiqueta_mobiliario(res_m)]
@@ -1555,6 +1760,18 @@ func confirmar(p: Vector2) -> void:
 		return
 	cursor = Vector2.INF
 	prever(p)
+	if modo == 5 and tipo == "P11" and not Ciudad.MODELOS.has("P11"):
+		if propuesta.get("error", "") == "":
+			colocar_subestacion_local(propuesta.p, float(propuesta.giro), int(propuesta.via), propuesta)
+			juego.menu.cambios = true
+			resultado = "Subestación P11 colocada y nivelada (integración nativa pendiente en ciudad.gd)"
+			mostrar_hasta = Time.get_ticks_msec() + 3500
+			detalle.text = resultado
+			limpiar()
+		else:
+			resultado = str(propuesta.error)
+			mostrar_hasta = Time.get_ticks_msec() + 2500
+		return
 	if modo==1:
 		if not inicio.is_finite():
 			inicio = cursor
@@ -1586,6 +1803,7 @@ func confirmar(p: Vector2) -> void:
 func _process(_dt: float) -> void:
 	if not obras.regiones.is_empty():
 		obras.refrescar()
+		_refrescar_caminos_obras()
 	var ahora_ms := Time.get_ticks_msec()
 	if ciudad and juego and ahora_ms >= _luz_tick_ms:
 		_luz_tick_ms = ahora_ms + 250
@@ -1618,6 +1836,8 @@ func _process(_dt: float) -> void:
 		return
 	if modo==TALA and inicio.is_finite():
 		marcas.show()
+		return
+	if _arrastre_postes:
 		return
 	if automatico:
 		return
@@ -1675,7 +1895,21 @@ func _angulo_suelo_efectivo(p: Vector2) -> float:
 		return (ref.t as Vector2).angle() + giro_suelo
 	return giro_suelo
 
-func _pintar_suelo_trazo(centro_p: Vector2) -> int:
+func _volcar_trazos_legacy() -> void:
+	if _trazos_pendientes_legacy.is_empty():
+		return
+	var pendientes := _trazos_pendientes_legacy.duplicate(true)
+	_trazos_pendientes_legacy.clear()
+	_omitir_refresco_capas = true
+	for tr: Dictionary in pendientes:
+		var forma_l := "redondo" if str(tr.get("forma", "circulo")) == "circulo" else "cuadrado"
+		ciudad.pintar_pavimento(tr.centro as Vector2, float(tr.radio), str(tr.tipo), forma_l)
+	_omitir_refresco_capas = false
+	_sig_pav_capas = _firma_pav_capas()
+	juego.bosque.actualizar_pavimentos(ciudad.pavimentos)
+
+func _pintar_suelo_trazo(centro_p: Vector2, diferir_legacy := false) -> int:
+	_ultimo_pintado_p = centro_p
 	var quitar := tipo_suelo == "quitar"
 	var op := "borrar" if quitar else "pintar"
 	var ang := _angulo_suelo_efectivo(centro_p)
@@ -1695,6 +1929,9 @@ func _pintar_suelo_trazo(centro_p: Vector2) -> int:
 			trazos_suelo.append(tr_sol)
 			if juego.terreno.has_method("aplicar_trazo_pavimento"):
 				juego.terreno.aplicar_trazo_pavimento(tr_sol)
+			if diferir_legacy:
+				_trazos_pendientes_legacy.append(tr_sol)
+				return 1
 			var n_sol := ciudad.pintar_pavimento(solar_hit.p, minf(20.0, maxf(solar_hit.tam.x, solar_hit.tam.y) * 0.5), tipo_suelo, "cuadrado")
 			return maxi(1, n_sol)
 	var forma_tr := "circulo" if forma_suelo in ["redondo", "relleno"] else "cuadrado"
@@ -1705,9 +1942,12 @@ func _pintar_suelo_trazo(centro_p: Vector2) -> int:
 		"giro": ang, "dureza": dureza_suelo, "recortes": recortes,
 	}
 	trazos_suelo.append(trazo)
-	var n_legacy := ciudad.pintar_pavimento(centro_p, rad_tr, tipo_suelo, "redondo" if forma_tr == "circulo" else "cuadrado")
 	if juego.terreno.has_method("aplicar_trazo_pavimento"):
 		juego.terreno.aplicar_trazo_pavimento(trazo)
+	if diferir_legacy:
+		_trazos_pendientes_legacy.append(trazo)
+		return 1
+	var n_legacy := ciudad.pintar_pavimento(centro_p, rad_tr, tipo_suelo, "redondo" if forma_tr == "circulo" else "cuadrado")
 	return maxi(1, n_legacy) if trazos_suelo.size() > 0 else n_legacy
 
 func _cerrar_poligono_suelo() -> void:
@@ -1898,7 +2138,10 @@ func prever(p: Vector2) -> void:
 				return
 			detalle.text = "%s · %s · %.1f m · máx. %.1f %% · media %.1f %% · ajuste vertical ≈ %.2f m · %d enlaces"%[tipo,"Control" if curva and not control.is_finite() else ("tierra" if tipo=="Tierra" else "asfalto"),propuesta.largo,100*propuesta.pendiente,100*propuesta.media,propuesta.nivelacion,propuesta.conexiones]
 	else:
-		propuesta = ciudad.proponer(tipo,p,giro,ajuste,Vector2(ancho,20))
+		if modo == 5 and tipo == "P11" and not Ciudad.MODELOS.has("P11"):
+			propuesta = _proponer_p11_local(p)
+		else:
+			propuesta = ciudad.proponer(tipo,p,giro,ajuste,Vector2(ancho,20))
 		error = propuesta.error
 		contorno(g,propuesta)
 		if modo != 2:
@@ -2022,9 +2265,11 @@ func _validar_reja_segmento(pos: Vector2, dir_seg: Vector2, err_previo: String) 
 func _prever_extra(p: Vector2, g: Geo) -> void:
 	extra_valido = false
 	extra_via = -1
-	if is_instance_valid(fantasma_extra):
-		fantasma_extra.free()
-		fantasma_extra = null
+	if extra_clave.begins_with("pav_") or extra_clave.begins_with("ctrl_"):
+		if is_instance_valid(fantasma_extra):
+			fantasma_extra.free()
+			fantasma_extra = null
+		_fantasma_clave = ""
 	if extra_clave.begins_with("pav_"):
 		var centro_p := p.round() if ajuste else p
 		extra_pos = centro_p
@@ -2192,16 +2437,17 @@ func _prever_extra(p: Vector2, g: Geo) -> void:
 			extra_valido = err_m.is_empty()
 			detalle.text = str(NOMBRES_EXTRA.get(extra_clave,tm))+(" · Clic colocar · R girar (15°) · G %s"%("imán" if ajuste else "libre") if extra_valido else " · "+err_m)
 		var cfg_arb := {"especie": arbol_especie, "copa": arbol_copa, "edad": arbol_edad, "tamano": arbol_tamano, "semilla": arbol_semilla} if tm == "arbol_urbano" else {}
-		if tm == "subestacion_local":
-			extra_valido = ciudad.punto_libre_de_calzadas(extra_pos, 5.5)
-			fantasma_extra = fabrica.instancia({"id": 999999, "tipo": "P11", "p": extra_pos, "giro": extra_giro, "etapa": 5, "cota": ciudad.altura(extra_pos), "tam": Vector2(12, 10), "variante": 0})
-			detalle.text = "Subestación eléctrica (adaptador local) · Clic colocar · R girar"
-		else:
+		var fk := extra_clave + ("|%s|%s|%s|%.2f|%d" % [arbol_especie, arbol_copa, arbol_edad, arbol_tamano, arbol_semilla] if tm == "arbol_urbano" else "")
+		if fk != _fantasma_clave or not is_instance_valid(fantasma_extra):
+			if is_instance_valid(fantasma_extra):
+				fantasma_extra.free()
 			fantasma_extra = mobiliario.crear_preview(tm, cfg_arb)
+			_fantasma_clave = fk
+			if fantasma_extra:
+				grupo.add_child(fantasma_extra)
 		if fantasma_extra:
 			fantasma_extra.position = Vector3(extra_pos.x,ciudad.altura(extra_pos),extra_pos.y)
 			fantasma_extra.rotation.y = -extra_giro
-			grupo.add_child(fantasma_extra)
 	for i in 24:
 		linea(g,extra_pos+Vector2.from_angle(TAU*i/24.)*1.0,extra_pos+Vector2.from_angle(TAU*(i+1)/24.)*1.0,.09)
 	tinta.albedo_color = Color("6bb695") if extra_valido else Color("da7666")
@@ -2296,6 +2542,115 @@ func _actualizar_acceso(o: Dictionary) -> void:
 	if o.clase=="obra":
 		mostrar(o)
 
+func _franja_terreno(g: Geo, a: Vector2, b: Vector2, semiancho: float, col_base: Color, con_bordillo := true) -> void:
+	var largo := a.distance_to(b)
+	if largo < 0.08:
+		return
+	var dir := (b - a) / largo
+	var perp := Vector2(-dir.y, dir.x)
+	var n_lon := maxi(2, ceili(largo / 0.45))
+	const FRAC := [-1.0, -0.5, 0.0, 0.5, 1.0]
+	var grilla: Array = []
+	for i in range(n_lon + 1):
+		var t_lon := float(i) / float(n_lon)
+		var cen := a.lerp(b, t_lon)
+		var fila_v: Array[Vector3] = []
+		for f_lat: float in FRAC:
+			var pt2 := cen + perp * (semiancho * f_lat)
+			fila_v.append(Vector3(pt2.x, ciudad.altura(pt2) + 0.11, pt2.y))
+		grilla.append(fila_v)
+	for i in n_lon:
+		var c_seg := col_base.darkened(0.08 if (i % 6 == 0) else 0.015)
+		var f0: Array = grilla[i]
+		var f1: Array = grilla[i + 1]
+		for j in range(FRAC.size() - 1):
+			g.cara(f0[j], f0[j + 1], f1[j + 1], f1[j], c_seg, Vector3.UP)
+		if con_bordillo:
+			var c_borde := col_base.darkened(0.24)
+			var l0: Vector3 = f0[0]
+			var l1: Vector3 = f1[0]
+			var r0: Vector3 = f0[4]
+			var r1: Vector3 = f1[4]
+			var drop := Vector3.DOWN * 0.38
+			g.cara(l0, l1, l1 + drop, l0 + drop, c_borde, Vector3(-perp.x, 0.0, -perp.y))
+			g.cara(r1, r0, r0 + drop, r1 + drop, c_borde, Vector3(perp.x, 0.0, perp.y))
+
+func _refrescar_caminos_obras() -> void:
+	for id_o: Variant in modelos:
+		if ciudad.objetos.has(id_o):
+			_actualizar_camino_obra(ciudad.objetos[id_o])
+
+func _actualizar_camino_obra(o: Dictionary) -> void:
+	if not modelos.has(o.id):
+		return
+	var edificio: Node3D = modelos[o.id]
+	var viejo := edificio.get_node_or_null("CaminoObra")
+	if viejo:
+		viejo.free()
+	if o.etapa<5 or o.via<0 or not ciudad.vias.has(int(o.via)):
+		return
+	var g := Geo.new()
+	var var_o: int = int(o.get("variante", int(o.id) % 6))
+	var v_obj: Dictionary = ciudad.vias[int(o.via)]
+	var puertas_o: Array[Dictionary] = CatEdif.puertas_locales(str(o.tipo), var_o)
+	var b_acera: float = float(v_obj.calzada) * 0.5
+	var ac_cfg_o: Dictionary = v_obj.get("acera_cfg", Ciudad.acera_defecto(v_obj.tipo, v_obj.perfil))
+	var ac_lado_o := str(ac_cfg_o.get("lado", "ninguno"))
+	var ac_w_o := float(ac_cfg_o.get("ancho", Ciudad.ACERA)) if ac_lado_o != "ninguno" else 0.0
+	var margen_fin := (b_acera + ac_w_o - 0.08) if ac_w_o > 0.05 else (b_acera - 0.12)
+	var col_peat := Color("b6aa92")
+	var col_veh := Color("3e4244") if str(o.tipo) in ["C01", "C03", "C04", "C06", "P04"] else Color("9e9786")
+	var tiene_gar := CatEdif.tiene_garaje(str(o.tipo))
+	var plazas_o: Array[Dictionary] = Ciudad.plazas_edificio(o, ciudad.vias) if tiene_gar else []
+	if not puertas_o.is_empty():
+		for pt_o: Dictionary in puertas_o:
+			var pos_loc_pt: Vector2 = pt_o.pos
+			var cubierta_por_bahia := false
+			for pl_chk: Dictionary in plazas_o:
+				var loc_pl_chk: Vector2 = ((pl_chk.punto as Vector2) - (o.p as Vector2)).rotated(-float(o.giro))
+				if absf(loc_pl_chk.x - pos_loc_pt.x) < 1.35:
+					cubierta_por_bahia = true
+					break
+			if cubierta_por_bahia:
+				continue
+			var a_p: Vector2 = CatEdif.local_a_mundo_2d(o, pos_loc_pt)
+			var b_p: Vector2 = v_obj.curva.get_closest_point(a_p)
+			var largo_p := a_p.distance_to(b_p) - margen_fin
+			var dir_p := a_p.direction_to(b_p)
+			if largo_p > 0.15:
+				_franja_terreno(g, a_p, a_p + dir_p * largo_p, 0.58, col_peat, true)
+	else:
+		var a_p0: Vector2 = o.acceso
+		var b_p0: Vector2 = o.frente
+		var largo_p0 := a_p0.distance_to(b_p0) - margen_fin
+		var dir_p0 := a_p0.direction_to(b_p0)
+		if largo_p0 > 0.15:
+			_franja_terreno(g, a_p0, a_p0 + dir_p0 * largo_p0, 0.65, col_peat, true)
+	if tiene_gar:
+		for pl: Dictionary in plazas_o:
+			var ap: Vector2 = pl.punto
+			var bp: Vector2 = pl.entrada_calzada
+			var ap_ini := ap
+			var loc_ap: Vector2 = (ap - (o.p as Vector2)).rotated(-float(o.giro))
+			if loc_ap.y > float(o.tam.y) * 0.5:
+				var cand_ini: Vector2 = CatEdif.local_a_mundo_2d(o, Vector2(loc_ap.x, float(o.tam.y) * 0.5 - 0.12))
+				if (bp - cand_ini).dot(bp - ap) > 0.0:
+					ap_ini = cand_ini
+			var l_d := ap_ini.distance_to(bp) - margen_fin
+			var d_d := ap_ini.direction_to(bp)
+			if l_d > 0.15:
+				_franja_terreno(g, ap_ini, ap_ini + d_d * l_d, 1.48, col_veh, true)
+	if not g.puntos.is_empty():
+		var camino := MeshInstance3D.new()
+		camino.name = "CaminoObra"
+		camino.mesh = g.malla()
+		camino.material_override = camino_mat
+		camino_mat.albedo_color = Color.WHITE
+		camino_mat.vertex_color_use_as_albedo = true
+		camino.material_override.cull_mode = BaseMaterial3D.CULL_DISABLED
+		edificio.add_child(camino)
+		camino.global_transform = Transform3D.IDENTITY
+
 func mostrar(o: Dictionary) -> void:
 	if modelos.has(o.id):
 		modelos[o.id].free()
@@ -2311,46 +2666,4 @@ func mostrar(o: Dictionary) -> void:
 		forma.position.y = alto*.5
 		cuerpo.add_child(forma)
 		edificio.add_child(cuerpo)
-	if o.etapa<5 or o.via<0:
-		return
-	var g := Geo.new()
-	var var_o: int = int(o.get("variante", int(o.id) % 6))
-	var v_obj: Dictionary = ciudad.vias[o.via]
-	var puertas_o: Array[Dictionary] = CatEdif.puertas_locales(str(o.tipo), var_o)
-	var b_acera: float = float(v_obj.calzada) * 0.5
-	var ac_cfg_o: Dictionary = v_obj.get("acera_cfg", Ciudad.acera_defecto(v_obj.tipo, v_obj.perfil))
-	var ac_lado_o := str(ac_cfg_o.get("lado", "ninguno"))
-	var ac_w_o := float(ac_cfg_o.get("ancho", Ciudad.ACERA)) if ac_lado_o != "ninguno" else 0.0
-	if not puertas_o.is_empty():
-		for pt_o: Dictionary in puertas_o:
-			var a_p: Vector2 = CatEdif.local_a_mundo_2d(o, pt_o.pos)
-			var b_p: Vector2 = v_obj.curva.get_closest_point(a_p)
-			var largo_p := a_p.distance_to(b_p) - (b_acera + ac_w_o) + 0.08
-			var dir_p := a_p.direction_to(b_p)
-			if largo_p > 0.20:
-				for i in ceili(maxf(0., largo_p) * 2.0):
-					linea(g, a_p + dir_p * i * 0.5, a_p + dir_p * minf(largo_p, (i + 1) * 0.5), 0.56, Color.WHITE.darkened(.15 if i % 4 == 0 else .045))
-	else:
-		var a_p0: Vector2 = o.acceso
-		var b_p0: Vector2 = o.frente
-		var largo_p0 := a_p0.distance_to(b_p0) - float(v_obj.ancho) * .5 + .05
-		var dir_p0 := a_p0.direction_to(b_p0)
-		for i in ceili(maxf(0., largo_p0) * 2):
-			linea(g, a_p0 + dir_p0 * i * .5, a_p0 + dir_p0 * minf(largo_p0, (i + 1) * .5), .62, Color.WHITE.darkened(.15 if i % 4 == 0 else .045))
-	if CatEdif.tiene_garaje(str(o.tipo)):
-		for pl: Dictionary in Ciudad.plazas_edificio(o, ciudad.vias):
-			var ap: Vector2 = pl.punto
-			var bp: Vector2 = pl.entrada_calzada
-			var l_d := ap.distance_to(bp) - float(v_obj.calzada) * .5 + .05
-			var d_d := ap.direction_to(bp)
-			for i in ceili(maxf(0., l_d) * 2):
-				linea(g, ap + d_d * i * .5, ap + d_d * minf(l_d, (i + 1) * .5), 1.45, Color.WHITE.darkened(.18 if i % 4 == 0 else .06))
-	if not g.puntos.is_empty():
-		var camino := MeshInstance3D.new()
-		camino.mesh = g.malla()
-		camino.material_override = camino_mat
-		camino_mat.albedo_color = Color("aa9e86")
-		camino_mat.vertex_color_use_as_albedo = true
-		camino.material_override.cull_mode = BaseMaterial3D.CULL_DISABLED
-		edificio.add_child(camino)
-		camino.global_transform = Transform3D.IDENTITY
+	_actualizar_camino_obra(o)

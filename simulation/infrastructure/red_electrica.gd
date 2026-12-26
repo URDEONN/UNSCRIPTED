@@ -146,21 +146,30 @@ func validar_cable(a_id: int, b_id: int, obstaculos: Array = [], altura_fn: Call
 	var y_mid := (ha + h_suelo_a + hb + h_suelo_b) * 0.5 - sag
 	if y_mid - h_suelo_mid < ALTURA_LIBRE_MIN:
 		return "Altura libre insuficiente sobre el terreno (%.1f m)" % (y_mid - h_suelo_mid)
-	# Comprobar colisión horizontal contra edificios sólidos o vegetación incompatible.
+	# Comprobar colisión horizontal contra edificios sólidos (nunca omitir casas de 1 piso)
+	# y contra los 3 conductores paralelos del tendido trifásico (±0.72 m).
 	var id_ed_a := int(na.get("edificio_id", -1))
 	var id_ed_b := int(nb.get("edificio_id", -1))
+	var dir_ab := (pb - pa).normalized()
+	var perp_ab := Vector2(-dir_ab.y, dir_ab.x)
+	var es_trif := (str(na.tipo) != "farol" and str(nb.tipo) != "farol")
+	var offsets_c: Array = [-0.72, 0.0, 0.72] if es_trif else [0.0]
 	for obs: Dictionary in obstaculos:
 		var obs_id := int(obs.get("id", -999))
 		if obs_id >= 0 and (obs_id == id_ed_a or obs_id == id_ed_b):
 			continue
+		var es_edificio := bool(obs.get("es_edificio", true))
 		var obs_alt := float(obs.get("alto", 6.0))
-		if obs_alt < minf(ha, hb) - 0.8:
+		if not es_edificio and obs_alt < minf(ha, hb) - 0.8:
 			continue
 		var tam_o: Vector2 = obs.get("tam", Vector2(2.0, 2.0))
 		var p_o: Vector2 = obs.get("p", Vector2.ZERO)
 		var g_o := float(obs.get("giro", 0.0))
-		if _seg_intersecta_obb(pa, pb, p_o, tam_o, g_o, 0.20):
-			return "Cable obstruido por %s" % str(obs.get("nombre", "edificio/árbol"))
+		var margen_o := 0.85 if es_edificio else 0.30
+		for off_c: float in offsets_c:
+			var shift := perp_ab * off_c
+			if _seg_intersecta_obb(pa + shift, pb + shift, p_o, tam_o, g_o, margen_o):
+				return "Cable obstruido por %s" % str(obs.get("nombre", "edificio/árbol"))
 	return ""
 
 func conectar(a_id: int, b_id: int, es_auto := false, obstaculos: Array = [], altura_fn: Callable = Callable()) -> Dictionary:
@@ -182,6 +191,25 @@ func desconectar(cable_id: int) -> bool:
 	revision += 1
 	return true
 
+func _contar_enlaces_postes(nodo_id: int) -> int:
+	var n := 0
+	for cb: Dictionary in cables.values():
+		var ca := int(cb.a_id)
+		var cb_id := int(cb.b_id)
+		var otro := -1
+		if ca == nodo_id: otro = cb_id
+		elif cb_id == nodo_id: otro = ca
+		if otro >= 0 and nodos.has(otro) and str(nodos[otro].tipo) in ["poste_electrico", "subestacion"]:
+			n += 1
+	return n
+
+func _contar_enlaces_totales(nodo_id: int) -> int:
+	var n := 0
+	for cb: Dictionary in cables.values():
+		if int(cb.a_id) == nodo_id or int(cb.b_id) == nodo_id:
+			n += 1
+	return n
+
 func autoconectar_nodo(nodo_id: int, obstaculos: Array = [], max_enlaces := 2, altura_fn: Callable = Callable()) -> Array[int]:
 	var creados: Array[int] = []
 	if not nodos.has(nodo_id):
@@ -189,38 +217,54 @@ func autoconectar_nodo(nodo_id: int, obstaculos: Array = [], max_enlaces := 2, a
 	var n_orig: Dictionary = nodos[nodo_id]
 	var p_orig: Vector2 = n_orig.p
 	var es_farol := str(n_orig.tipo) == "farol"
-	var limite_enlaces := 1 if es_farol else max_enlaces
-	var existentes := 0
-	for cb: Dictionary in cables.values():
-		if int(cb.a_id) == nodo_id or int(cb.b_id) == nodo_id:
-			existentes += 1
-	if existentes >= limite_enlaces:
-		return creados
+	var limite_troncal := 1 if es_farol else mini(2, max_enlaces)
+	if es_farol:
+		if _contar_enlaces_totales(nodo_id) >= 1:
+			return creados
+	else:
+		if _contar_enlaces_postes(nodo_id) >= limite_troncal:
+			return creados
 	var cands: Array[Dictionary] = []
 	for oid_v: Variant in nodos:
 		var oid := int(oid_v)
 		if oid == nodo_id:
 			continue
 		var n_dst: Dictionary = nodos[oid]
-		if es_farol and str(n_dst.tipo) == "farol":
+		var dst_farol := str(n_dst.tipo) == "farol"
+		if es_farol and dst_farol:
 			continue
+		if not es_farol and not dst_farol:
+			var lim_dst := 1 if str(n_dst.tipo) == "subestacion" else 2
+			if _contar_enlaces_postes(oid) >= lim_dst:
+				continue
 		var d := p_orig.distance_to(n_dst.p as Vector2)
 		if d > DIST_AUTO_CABLE or d < DIST_MIN_CABLE:
 			continue
 		if not validar_cable(nodo_id, oid, obstaculos, altura_fn).is_empty():
 			continue
-		cands.append({"id": oid, "d": d, "pref": 0 if str(n_dst.tipo) in ["subestacion", "poste_electrico"] else 1})
+		cands.append({"id": oid, "d": d, "pref": 0 if (not dst_farol) else 1})
 	cands.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		if int(a.pref) != int(b.pref):
 			return int(a.pref) < int(b.pref)
 		return float(a.d) < float(b.d))
 	for c_it: Dictionary in cands:
-		if existentes >= limite_enlaces:
-			break
-		var res := conectar(nodo_id, int(c_it.id), true, obstaculos, altura_fn)
+		var dst_id := int(c_it.id)
+		var dst_t := str(nodos[dst_id].tipo)
+		if es_farol:
+			if _contar_enlaces_totales(nodo_id) >= 1:
+				break
+		elif dst_t in ["poste_electrico", "subestacion"]:
+			if _contar_enlaces_postes(nodo_id) >= limite_troncal:
+				continue
+			var lim_dst := 1 if dst_t == "subestacion" else 2
+			if _contar_enlaces_postes(dst_id) >= lim_dst:
+				continue
+		else:
+			if _contar_enlaces_totales(dst_id) >= 1:
+				continue
+		var res := conectar(nodo_id, dst_id, true, obstaculos, altura_fn)
 		if not res.has("error"):
 			creados.append(int(res.id))
-			existentes += 1
 	return creados
 
 func recalcular_energia() -> void:

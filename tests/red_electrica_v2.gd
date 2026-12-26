@@ -43,12 +43,43 @@ func _initialize() -> void:
 		_fail("BFS incorrecto tras conectar sub->p1")
 		return
 
-	# 4. Rechazo por edificio bloqueando la trayectoria.
-	var obs := [{"id": 99, "p": Vector2(9, 0), "tam": Vector2(6, 6), "giro": 0.0, "alto": 7.5, "nombre": "Casa"}]
+	# 4. Rechazo por edificio bloqueando la trayectoria (incluye casa de 1 piso alto=4.7 m!).
+	var obs := [{"id": 99, "p": Vector2(9, 0), "tam": Vector2(6, 6), "giro": 0.0, "alto": 4.7, "es_edificio": true, "nombre": "Casa1P"}]
 	var err_obs := r.validar_cable(p1.id, p2.id, obs)
 	if err_obs.is_empty():
-		_fail("No rechazo cable atravesando edificio")
+		_fail("No rechazo cable atravesando casa de 1 piso (4.7 m)")
 		return
+
+	# 4b. Límite máximo de 2 conexiones troncales automáticas entre postes cercanos.
+	var rg := RedElectrica.new()
+	var n_cluster: Array[int] = []
+	for pt: Vector2 in [Vector2(0, 0), Vector2(12, 0), Vector2(6, 10), Vector2(18, 10)]:
+		n_cluster.append(int(rg.registrar_nodo("poste_electrico", pt).id))
+	for nid_c: int in n_cluster:
+		rg.autoconectar_nodo(nid_c, [], 2)
+	for nid_c: int in n_cluster:
+		if rg._contar_enlaces_postes(nid_c) > 2:
+			_fail("Poste %d supero 2 conexiones automaticas (%d)" % [nid_c, rg._contar_enlaces_postes(nid_c)])
+			return
+	# Conexión manual sí puede agregar un 3er enlace sobre un poste que ya tiene 2.
+	var poste_full := -1
+	var poste_libre := -1
+	for i_c in n_cluster.size():
+		if rg._contar_enlaces_postes(n_cluster[i_c]) == 2 and poste_full < 0:
+			poste_full = n_cluster[i_c]
+	for i_c in n_cluster.size():
+		var cand := n_cluster[i_c]
+		if cand != poste_full and not rg._existe_cable(poste_full, cand):
+			poste_libre = cand
+			break
+	if poste_full >= 0 and poste_libre >= 0:
+		var c_man := rg.conectar(poste_full, poste_libre, false)
+		if c_man.has("error"):
+			_fail("Conexion manual adicional fallo: " + str(c_man.error))
+			return
+		if rg._contar_enlaces_postes(poste_full) < 3:
+			_fail("Conexion manual no incremento grado del poste")
+			return
 
 	# 5. Autoconexión sin obstáculos energiza p2 y farol.
 	var f1 := r.registrar_nodo("farol", Vector2(30, 4))
