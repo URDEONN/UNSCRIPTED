@@ -67,6 +67,8 @@ class Vehiculo:
 	var lider: int
 	var s: float
 	var avance: float
+	var centro := Vector2.ZERO
+	var centro_s := INF
 	var velocidad: float
 	var deseada: float
 	var aceleracion: float
@@ -172,6 +174,7 @@ var desvio: Desvio:
 			desvio.largos = LARGOS
 			desvio.batallas = BATALLAS
 			desvio.flota = flota
+			desvio.curvas_rurales = curvas
 
 
 func _init(
@@ -186,6 +189,7 @@ func _init(
 	mapa = m
 	limite = kmh/3.6
 	lineal = mapa.lineal
+	_localizar_curvas()
 	catalogo = CANTIDAD_TIPOS if total_tipos>=CANTIDAD_TIPOS else (CANTIDAD_LEGACY_14 if total_tipos==CANTIDAD_LEGACY_14 else CANTIDAD_LEGACY)
 	frecuencias = Dist.crear_configuracion(frecuencias_cfg)
 	if sin_generar_flota:
@@ -323,7 +327,7 @@ func direccion(v: Vehiculo, s: float) -> Vector3:
 func pose(v: Vehiculo,anticipar := true) -> Transform3D:
 	if desvio and desvio.urbanos.has(v.id):
 		return desvio.urbanos[v.id].pose(mapa)
-	var s := v.s+v.sentido*v.avance*resto/PASO if anticipar else v.s
+	var s := v.s+v.sentido*v.avance*resto/PASO if anticipar and (not desvio or desvio.urbanos.is_empty()) else v.s
 	return Transform3D(Basis.looking_at(direccion(v,s),Vector3.UP),mapa.carril(s,v.sentido))
 
 
@@ -334,6 +338,73 @@ func avanzar(dt: float,hora_sim := -1.) -> void:
 		resto -= PASO
 
 
+# En curvas cerradas el voladizo del vehículo largo en el carril interior
+# barre la pista contraria. Retener antes de la tangente, nunca en el vértice.
+var curvas := {}
+var huellas_rurales := Desvio.Huellas.new()
+
+func _indexar_rural() -> void:
+	huellas_rurales.celdas.clear()
+	huellas_rurales.moviles.clear()
+	for v in flota:
+		if v.en_reserva or not curvas.has(floori(v.s)):
+			continue
+		var p := mapa.carril(v.s,v.sentido)
+		huellas_rurales.insertar(Desvio.Huellas.auto(v.id,v.tipo,Vector2(p.x,p.z),Vector2(v.orientacion.x,v.orientacion.z)))
+
+func _localizar_curvas() -> void:
+	curvas.clear()
+	var ultima := -100
+	var zona := {}
+	for s in range(0,int(mapa.longitud),2):
+		var p := mapa.eje(s)
+		var a := p-mapa.eje(s-6)
+		var b := mapa.eje(s+6)-p
+		var giro := Vector2(a.x,a.z).angle_to(Vector2(b.x,b.z))
+		if absf(giro)<.28:
+			continue
+		if s-ultima>18:
+			zona = {desde=s-10,hasta=s+10,interior=int(signf(giro))}
+		zona.hasta = s+10
+		for i in range(s-12,s+13):
+			curvas[i] = zona
+		ultima = s
+
+func _ceder_curvas() -> Dictionary:
+	var dentro := {}
+	var cercanos := []
+	for v in flota:
+		if v.en_reserva or (desvio and desvio.urbanos.has(v.id)):
+			continue
+		var z: Dictionary = curvas.get(floori(v.s),{})
+		if z.is_empty():
+			continue
+		if z.desde<=v.s and v.s<=z.hasta:
+			if v.sentido!=z.interior or LARGOS[v.tipo]>=7.:
+				dentro[[z.desde,v.sentido]] = v.id
+		elif (v.s<z.desde)==(v.sentido>0):
+			cercanos.append(v)
+	var esperar := {}
+	for v: Vehiculo in cercanos:
+		var z: Dictionary = curvas[floori(v.s)]
+		if v.sentido==z.interior and LARGOS[v.tipo]<7.:
+			continue
+		# No llenar un estrechamiento si la cola siguiente ya impide salir.
+		var lider := v.lider
+		var limite: float = z.hasta if v.sentido>0 else z.desde
+		if lider>=0 and flota[lider].velocidad<1.:
+			var cola := flota[lider]
+			var hueco := (cola.s-limite)*v.sentido
+			if hueco> -float(z.hasta-z.desde) and hueco<(LARGOS[cola.tipo]+LARGOS[v.tipo])*.5+3.:
+				esperar[v.id] = lider
+				continue
+		var otro: int = dentro.get([z.desde,-v.sentido],-1)
+		if otro>=0:
+			esperar[v.id] = otro
+		else:
+			dentro[[z.desde,v.sentido]] = v.id
+	return esperar
+
 func _paso(hora_sim := -1.) -> void:
 	reloj += PASO
 	ticks += 1
@@ -342,6 +413,10 @@ func _paso(hora_sim := -1.) -> void:
 	if cambio or (lineal and (suciedad_orden or ticks%30==0)):
 		ordenar()
 		suciedad_orden = false
+	if not desvio and not curvas.is_empty():
+		_indexar_rural()
+	var indice := desvio.huellas if desvio else huellas_rurales
+	var ceder := _ceder_curvas() if not curvas.is_empty() else {}
 	# Leer todos los líderes antes de modificar sus velocidades.
 	for v in flota:
 		if v.en_reserva or (desvio and desvio.urbanos.has(v.id)):
@@ -382,15 +457,35 @@ func _paso(hora_sim := -1.) -> void:
 			continue
 		v.velocidad = clampf(v.velocidad+v.aceleracion*PASO,0,maxf(0,v.separacion-1.6)/PASO)
 		v.velocidad = minf(v.velocidad,v.cruce/PASO)
+		if ceder.has(v.id):
+			v.velocidad = 0.
+			v.bloqueador = ceder[v.id]
+			v.motivo = "curva estrecha"
+			v.frenando = true
 		if lineal and v.lider<0:
 			var hasta_fin: float = (mapa.longitud-v.s if v.sentido>0 else v.s)-LARGOS[v.tipo]*.5-RETIRO
 			v.velocidad = minf(v.velocidad,maxf(0.,hasta_fin)/PASO)
 		v.avance = PASO*v.velocidad
+		if v.avance>0. and indice.moviles.has(v.id):
+			var destino := v.s+v.sentido*v.avance
+			var p := mapa.carril(destino,v.sentido)
+			var dir := direccion(v,destino)
+			if not indice.avanzar(v.id,Vector2(p.x,p.z),Vector2(dir.x,dir.z).normalized()):
+				v.avance = 0.
+				v.velocidad = 0.
+				v.frenando = true
+				v.bloqueador = indice.bloqueador
+				v.motivo = "huella"
+			else:
+				v.centro = Vector2(p.x,p.z)
+				v.centro_s = destino
+				v.orientacion = dir
 		v.recorrido += v.avance
 		v.s += v.sentido*v.avance
 		if not lineal:
 			v.s = fposmod(v.s,mapa.longitud)
-		v.orientacion = direccion(v,v.s)
+		if not desvio or v.centro_s!=v.s:
+			v.orientacion = direccion(v,v.s)
 		_progreso(v)
 	if lineal:
 		# Comprobar salida del mapa -> cola FIFO externa, y reinsertar solo el primero de cada cola.

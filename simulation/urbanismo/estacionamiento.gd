@@ -16,6 +16,24 @@ const ESTANCIA_POLICIA_MAX := 40.0
 
 ## Mapa "edificio_id:plaza_idx" -> vehiculo_id (int)
 var ocupadas: Dictionary = {}
+var por_vehiculo := {}
+var fases := {}
+
+func estado_plaza(plaza: Dictionary) -> Dictionary:
+	var k := str(plaza.id_plaza)
+	var r := plaza.duplicate()
+	r.vehiculo = ocupadas.get(k,-1)
+	r.estado = fases.get(r.vehiculo,"reservada" if r.vehiculo>=0 else "libre")
+	return r
+
+func tomar(k: String, id: int, fase := "reservada") -> bool:
+	if ocupadas.get(k,id)!=id or por_vehiculo.get(id,k)!=k:
+		return false
+	ocupadas[k] = id
+	por_vehiculo[id] = k
+	fases[id] = fase
+	return true
+
 ## Cache de plazas por revision de ciudad
 var _cache_revision := -1
 var _plazas_por_edificio: Dictionary = {}
@@ -49,7 +67,7 @@ func es_compatible_con_plaza(tipo_vehiculo: int, plaza: Dictionary) -> bool:
 		return false
 	var def: Dictionary = Cat.obtener(tipo_vehiculo)
 	var largo: float = float(def.get("largo", 4.5))
-	if largo > float(plaza.get("largo_max", 5.9)):
+	if 2.*float(def.w)>float(plaza.get("ancho_max",2.5)) or largo > float(plaza.get("largo_max", 5.9)):
 		return false
 	var cat: String = Dist.categoria_de(def)
 	if bool(plaza.get("solo_policia", false)):
@@ -64,7 +82,7 @@ func reservar_plaza(ciudad: Ciudad, edificio_id: int, vehiculo_id: int, tipo_veh
 		return {}
 	var habia_libre := false
 	for i in plazas.size():
-		var k := clave_plaza(edificio_id, i)
+		var k := str(plazas[i].get("id_plaza",clave_plaza(edificio_id,i)))
 		if ocupadas.has(k) and int(ocupadas[k]) != vehiculo_id:
 			continue
 		habia_libre = true
@@ -72,9 +90,11 @@ func reservar_plaza(ciudad: Ciudad, edificio_id: int, vehiculo_id: int, tipo_veh
 		if not es_compatible_con_plaza(tipo_vehiculo, plaza):
 			rechazos_categoria += 1
 			continue
-		ocupadas[k] = vehiculo_id
+		if not tomar(k,vehiculo_id):
+			continue
 		var res: Dictionary = plaza.duplicate()
 		res["plaza_idx"] = i
+		res.id_plaza = k
 		return res
 	if not habia_libre:
 		rechazos_capacidad += 1
@@ -83,25 +103,23 @@ func reservar_plaza(ciudad: Ciudad, edificio_id: int, vehiculo_id: int, tipo_veh
 func liberar_plaza(edificio_id: int, plaza_idx: int, vehiculo_id := -1) -> void:
 	if plaza_idx < 0:
 		return
-	var k := clave_plaza(edificio_id, plaza_idx)
-	if ocupadas.has(k) and (vehiculo_id < 0 or int(ocupadas[k]) == vehiculo_id):
-		ocupadas.erase(k)
+	var k := clave_plaza(edificio_id,plaza_idx)
+	var plazas: Array = _plazas_por_edificio.get(edificio_id,[])
+	if plaza_idx<plazas.size():
+		k = str(plazas[plaza_idx].get("id_plaza",k))
+	if ocupadas.has(k) and (vehiculo_id<0 or ocupadas[k]==vehiculo_id):
+		liberar_vehiculo(ocupadas[k])
 
 func liberar_vehiculo(vehiculo_id: int) -> void:
-	for k: String in ocupadas.keys():
-		if int(ocupadas[k]) == vehiculo_id:
-			ocupadas.erase(k)
+	if por_vehiculo.has(vehiculo_id):
+		ocupadas.erase(por_vehiculo[vehiculo_id])
+		por_vehiculo.erase(vehiculo_id)
+	fases.erase(vehiculo_id)
 
 func limpiar_inexistentes(ciudad: Ciudad, urbanos: Dictionary) -> void:
-	for k: String in ocupadas.keys():
-		var partes := k.split(":")
-		if partes.size() != 2:
-			ocupadas.erase(k)
-			continue
-		var eid := int(partes[0])
-		var vid := int(ocupadas[k])
-		if not ciudad.objetos.has(eid) or not urbanos.has(vid):
-			ocupadas.erase(k)
+	for id: int in por_vehiculo.keys():
+		if not urbanos.has(id) or not ciudad.objetos.has(urbanos[id].plaza_edificio) or urbanos[id].fase_est=="":
+			liberar_vehiculo(id)
 
 func duracion_estancia(plaza: Dictionary, vehiculo_id: int, pasos: int) -> float:
 	var h: float = float((vehiculo_id * 37 + pasos * 13 + int(plaza.get("edificio", 0)) * 7) % 100) / 100.0
@@ -172,10 +190,12 @@ func guardar() -> Dictionary:
 
 func cargar(data: Dictionary) -> bool:
 	ocupadas.clear()
+	por_vehiculo.clear()
+	fases.clear()
 	if data.has("ocupadas") and data.ocupadas is Dictionary:
 		for k: Variant in data.ocupadas.keys():
 			if k is String:
-				ocupadas[k] = int(data.ocupadas[k])
+				tomar(k,int(data.ocupadas[k]))
 	total_ingresos = int(data.get("total_ingresos", 0))
 	total_salidas = int(data.get("total_salidas", 0))
 	total_estacionamientos_casa = int(data.get("total_estacionamientos_casa", 0))

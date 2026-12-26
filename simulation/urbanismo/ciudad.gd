@@ -612,6 +612,40 @@ func punto_libre_de_calzadas(p: Vector2, margen := 0.45, ignorar_via := -1) -> b
 			return false
 	return true
 
+static func tam_extra(o: Dictionary) -> Vector2:
+	if o.get("tam") is Vector2:
+		return o.tam
+	match str(o.tipo):
+		"reja", "barrera_vial": return Vector2(3.,.25)
+		"paradero": return Vector2(4.,1.5)
+		"banca", "bicicletero": return Vector2(1.8,.65)
+		"jardinera", "arbol_urbano": return Vector2(1.2,1.2)
+		"kiosco", "fuente_agua", "juegos_plaza": return Vector2(3.,3.)
+	return Vector2(.45,.45)
+
+static func geometria(o: Dictionary) -> Dictionary:
+	var catalogo: Script = CatEdif
+	if catalogo.has_method("geometria_local"):
+		return catalogo.call("geometria_local",o.tipo,int(o.get("variante",0)))
+	return {}
+
+func volumenes() -> Array[Dictionary]:
+	var r: Array[Dictionary] = []
+	for o: Dictionary in objetos.values():
+		if o.clase!="obra":
+			continue
+		var geo := geometria(o)
+		if not geo.has("solidos") and o.tipo!="P10":
+			r.append(o)
+		for campo in ["solidos","cercos"]:
+			for caja: Dictionary in geo.get(campo,[]):
+				r.append({p=o.p+caja.p.rotated(o.giro),tam=caja.tam,giro=o.giro+caja.get("giro",0.),padre=o.id})
+	for coleccion: Dictionary in [mobiliario,senales]:
+		for o: Dictionary in coleccion.values():
+			if o.tipo!="resalto":
+				r.append({id=o.id,p=o.p,tam=tam_extra(o),giro=o.get("giro",0.)})
+	return r
+
 func validar_mobiliario(p: Vector2, tipo_m: String) -> String:
 	if tipo_m not in TIPOS_MOBILIARIO or not p.is_finite():
 		return "Tipo o posición inválida"

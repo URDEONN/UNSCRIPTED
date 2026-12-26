@@ -88,6 +88,10 @@ func capturar(j: Node,id: String,nombre: String,creado: int) -> Dictionary:
 						v.urbano.dir_est = viaje.dir_est
 						v.urbano.dist_reincorporacion = viaje.dist_reincorporacion
 						v.urbano.dist_est = viaje.dist_est
+						v.urbano.id_plaza = viaje.id_plaza
+						v.urbano.curva_est = []
+						for k in viaje.curva_est.point_count:
+							v.urbano.curva_est.append([viaje.curva_est.get_point_position(k),viaje.curva_est.get_point_in(k),viaje.curva_est.get_point_out(k)])
 		s.vehiculos.append(v)
 	return s.duplicate(true)
 
@@ -328,6 +332,7 @@ func _trafico(s: Dictionary,t: Transito,c: Ciudad) -> bool:
 			return false
 		v.distancia = r.distancia
 		v.espera = r.espera
+		v.actualizar()
 		if r.has("solicitud_id"):
 			v.solicitud_id = int(r.get("solicitud_id",-1))
 			v.ambito = str(r.get("ambito","paso"))
@@ -344,7 +349,21 @@ func _trafico(s: Dictionary,t: Transito,c: Ciudad) -> bool:
 			v.dist_reincorporacion = float(r.get("dist_reincorporacion",v.distancia))
 			v.dist_est = float(r.get("dist_est",0.))
 			var plaza_r := {punto=v.punto_est,dir=v.dir_est}
-			if v.fase_est=="entrando":
+			if v.fase_est not in ["entrando","estacionado","saliendo"] or not c.objetos.has(v.plaza_edificio) or v.plaza_idx<0:
+				return false
+			v.id_plaza = str(r.get("id_plaza","%d:%d"%[v.plaza_edificio,v.plaza_idx]))
+			if r.has("curva_est"):
+				if not r.curva_est is Array or r.curva_est.size()<2 or r.curva_est.size()>128:
+					return false
+				v.curva_est = Curve2D.new()
+				v.curva_est.bake_interval = .2
+				for fila: Variant in r.curva_est:
+					if not fila is Array or fila.size()!=3 or not punto(fila[0]) or not punto(fila[1]) or not punto(fila[2]):
+						return false
+					v.curva_est.add_point(fila[0],fila[1],fila[2])
+				if not numero(v.dist_est,0.,v.curva_est.get_baked_length()+.001):
+					return false
+			elif v.fase_est=="entrando":
 				v.curva_est = d.estacionamiento.construir_maniobra_entrada(v.ruta.sample_baked(v.distancia),v.direccion if v.direccion.length_squared()>1e-4 else -v.dir_est,plaza_r)
 			elif v.fase_est=="saliendo":
 				var p_sal := v.ruta.sample_baked(v.dist_reincorporacion)
@@ -383,6 +402,19 @@ func _trafico(s: Dictionary,t: Transito,c: Ciudad) -> bool:
 		d.demanda.restaurar(s.demanda)
 	if s.has("estacionamiento") and s.estacionamiento is Dictionary:
 		d.estacionamiento.cargar(s.estacionamiento)
+	# Un viaje físico es la fuente de ocupación, también en partidas antiguas
+	# que ya habían liberado la plaza al iniciar la reversa.
+	d.estacionamiento.ocupadas.clear()
+	d.estacionamiento.por_vehiculo.clear()
+	d.estacionamiento.fases.clear()
+	d._indexar()
+	for v: Transito.Desvio.Viaje in d.urbanos.values():
+		if v.fase_est=="":
+			continue
+		if not d.estacionamiento.tomar(v.id_plaza,v.coche,v.fase_est):
+			return false
+		if v.fase_est!="estacionado":
+			d.huellas.reservar(v.coche,v.curva_est,v.fase_est=="saliendo",true,v.dist_est)
 	if s.has("uso_carriles") and s.uso_carriles is Dictionary:
 		d.uso_carriles = s.uso_carriles.duplicate()
 	t.ordenar()

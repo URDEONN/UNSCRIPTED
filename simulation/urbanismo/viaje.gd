@@ -33,6 +33,7 @@ var hitos_cumplidos := 0
 var fase_est := ""
 var plaza_edificio := 0
 var plaza_idx := -1
+var id_plaza := ""
 var estancia_restante := 0.
 var curva_est: Curve2D = null
 var dist_est := 0.
@@ -104,13 +105,15 @@ func actualizar() -> void:
 		else:
 			var s := clampf(dist_est,0.,largo_e)
 			punto = curva_est.sample_baked(s)
-			var hw := maxf(0.15,minf(batalla*.35,minf(s,largo_e-s)))
+			var hw := maxf(0.15,minf(batalla*.5,minf(s,largo_e-s)))
 			var a := curva_est.sample_baked(maxf(0.,s-hw))
 			var b := curva_est.sample_baked(minf(largo_e,s+hw))
 			if a.distance_squared_to(b)>1e-5:
 				var tang := (b-a).normalized()
 				direccion = -tang if fase_est=="saliendo" else tang
 		return
+	while indice>0 and distancia<tramos[indice].desde:
+		indice -= 1
 	while indice+1<tramos.size() and distancia>=tramos[indice].hasta:
 		indice += 1
 	punto = ruta.sample_baked(distancia)

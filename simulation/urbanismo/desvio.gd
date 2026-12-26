@@ -11,6 +11,35 @@ const ControlTrafico = preload("res://simulation/urbanismo/control_trafico.gd")
 var ciudad: Ciudad
 var recuperacion := Recuperacion.new()
 var demanda: Demanda
+const Huellas = preload("res://simulation/vehicles/huellas.gd")
+var huellas := Huellas.new()
+var sectores_rurales := {}
+var curvas_rurales := {}
+var sectores_revision := -1
+
+# Fuera de las interacciones urbanas y curvas cerradas la separación
+# longitudinal ya la impone el líder. Cachear los tramos que requieren SAT.
+func _sectores() -> void:
+	if sectores_revision==ciudad.revision:
+		return
+	sectores_revision = ciudad.revision
+	sectores_rurales.clear()
+	var zonas_urbanas := {}
+	for v: Dictionary in ciudad.vias.values():
+		if v.id==0:
+			continue
+		for i in range(0,ceili(v.largo)+5,5):
+			zonas_urbanas[Vector2i((v.curva.sample_baked(i)/24.).floor())] = true
+	for celda: Vector2i in huellas.fijas:
+		zonas_urbanas[Vector2i(((Vector2(celda)+Vector2.ONE*.5)*Huellas.CELDA/24.).floor())] = true
+	for s in range(0,ceili(ciudad.mapa.longitud)+5,5):
+		var p := ciudad.mapa.eje(s)
+		var k := Vector2i((Vector2(p.x,p.z)/24.).floor())
+		for x in range(k.x-1,k.x+2):
+			for y in range(k.y-1,k.y+2):
+				if zonas_urbanas.has(Vector2i(x,y)):
+					sectores_rurales[s/5] = true
+
 var estacionamiento := Estacionamiento.new()
 var control_trafico := ControlTrafico.new()
 var uso_carriles := {}
@@ -246,7 +275,7 @@ func _migrar(v: Viaje) -> Viaje:
 	return resultado
 
 func _recalcular(v: Viaje) -> void:
-	if v.tramos.is_empty():
+	if v.fase_est!="" or v.tramos.is_empty():
 		return
 	var unidad = flota[v.coche]
 	_liberar_zonas_vehiculo(v,true)
@@ -313,6 +342,9 @@ func _recalcular(v: Viaje) -> void:
 		sin_ruta += 1
 
 func ocupada(id: int) -> bool:
+	for v: Viaje in urbanos.values():
+		if v.fase_est!="" and (v.plaza_edificio==id or v.tramos[v.indice].via==id):
+			return true
 	if id<=0 or not ciudad.vias.has(id):
 		return false
 	var via: Dictionary = ciudad.vias[id]
@@ -686,7 +718,10 @@ func _limite(v: Viaje,dt: float) -> float:
 	var margen_lider := INF
 	var libre_lider: float = ciudad.mapa.longitud
 	var meta_lider: float = float(u.objetivo_libre)
-	for otro: Viaje in urbanos.values():
+	for id: int in huellas.vecinos(v.punto,25.):
+		if not urbanos.has(id):
+			continue
+		var otro: Viaje = urbanos[id]
 		if v==otro or otro.fase_est=="estacionado" or otro.punto.distance_squared_to(v.punto)>625:
 			continue
 		var delta := otro.punto-v.punto
@@ -753,6 +788,51 @@ func _limite(v: Viaje,dt: float) -> float:
 		v.espera = 0
 	return margen
 
+func _indexar() -> void:
+	huellas.iniciar(ciudad)
+	_sectores()
+	for u in flota:
+		if u.en_reserva:
+			continue
+		if urbanos.has(u.id):
+			var v: Viaje = urbanos[u.id]
+			huellas.insertar(Huellas.auto(u.id,u.tipo,v.punto,v.direccion))
+		else:
+			if not sectores_rurales.has(floori(u.s/5.)) and not curvas_rurales.has(floori(u.s)):
+				continue
+			if u.centro_s!=u.s:
+				var centro := ciudad.mapa.carril(u.s,u.sentido)
+				u.centro = Vector2(centro.x,centro.z)
+				u.centro_s = u.s
+			huellas.insertar(Huellas.auto(u.id,u.tipo,u.centro,Vector2(u.orientacion.x,u.orientacion.z)))
+	for id: int in huellas.corredores.keys():
+		if not urbanos.has(id) or urbanos[id].fase_est not in ["entrando","saliendo"]:
+			huellas.corredores.erase(id)
+			continue
+		for caja: Huellas.Caja in huellas.corredores[id]:
+			Huellas.agregar(huellas.celdas,caja)
+
+func _avanzar_seguro(v: Viaje, u: RefCounted, delta: float) -> bool:
+	var normal := v.fase_est==""
+	if normal:
+		v.distancia += delta
+	else:
+		v.dist_est += delta
+	v.actualizar()
+	if huellas.avanzar(v.coche,v.punto,v.direccion):
+		u.recorrido += delta
+		return true
+	if normal:
+		v.distancia -= delta
+	else:
+		v.dist_est -= delta
+	v.actualizar()
+	u.velocidad = 0.
+	u.frenando = true
+	u.bloqueador = huellas.bloqueador
+	u.motivo = "obstáculo" if u.bloqueador<0 else "huella"
+	return false
+
 func _verificar_hitos(v: Viaje,u: RefCounted) -> void:
 	if v.hitos.is_empty() or v.hitos_cumplidos>=v.hitos.size():
 		return
@@ -775,7 +855,8 @@ func _verificar_hitos(v: Viaje,u: RefCounted) -> void:
 			var plaza := estacionamiento.reservar_plaza(ciudad,int(h.get("edificio",0)),v.coche,u.tipo)
 			if not plaza.is_empty():
 				var p_ent: Vector2 = plaza.get("entrada_calzada", p_h)
-				if v.punto.distance_to(p_ent)>9.5:
+				var curva := estacionamiento.construir_maniobra_entrada(v.punto,v.direccion,plaza)
+				if v.punto.distance_to(p_ent)>9.5 or not huellas.reservar(v.coche,curva,false):
 					estacionamiento.liberar_plaza(int(h.get("edificio",0)),int(plaza.get("plaza_idx",-1)),v.coche)
 					continue
 				_liberar_zonas_vehiculo(v,true)
@@ -787,9 +868,13 @@ func _verificar_hitos(v: Viaje,u: RefCounted) -> void:
 				v.dir_est = plaza.dir
 				var tramo_desde: float = float(v.tramos[v.indice].desde)
 				v.dist_reincorporacion = clampf(v.distancia-1.8,tramo_desde+0.5,maxf(tramo_desde+0.5,v.ruta.get_baked_length()-2.0))
-				v.curva_est = estacionamiento.construir_maniobra_entrada(v.punto,v.direccion,plaza)
+				v.curva_est = curva
+				v.id_plaza = plaza.id_plaza
+				estacionamiento.fases[v.coche] = "entrando"
 				v.dist_est = 0.
 				v.fase_est = "entrando"
+			else:
+				continue
 		h.cumplido = true
 		v.hitos_cumplidos += 1
 		if str(h.get("rol",""))=="destino" and v.solicitud_id>=0 and demanda!=null:
@@ -803,14 +888,16 @@ func _paso_estacionamiento(v: Viaje,u: RefCounted,dt: float) -> void:
 	if v.fase_est=="entrando":
 		var largo_e: float = v.curva_est.get_baked_length() if v.curva_est!=null else 0.
 		var paso_e := Estacionamiento.VEL_MANIOBRA*dt
-		v.dist_est = minf(largo_e,v.dist_est+paso_e)
+		if not _avanzar_seguro(v,u,minf(paso_e,largo_e-v.dist_est)):
+			return
 		u.velocidad = Estacionamiento.VEL_MANIOBRA
 		u.aceleracion = 0.
-		u.recorrido += paso_e
 		u.estado = "estacionando"
 		v.actualizar()
 		u.orientacion = -v.pose(ciudad.mapa).basis.z
-		if v.dist_est>=largo_e-.01:
+		if v.dist_est>=largo_e-1e-6:
+			huellas.corredores.erase(v.coche)
+			estacionamiento.fases[v.coche] = "estacionado"
 			v.fase_est = "estacionado"
 			u.velocidad = 0.
 			u.estado = "estacionado"
@@ -830,31 +917,30 @@ func _paso_estacionamiento(v: Viaje,u: RefCounted,dt: float) -> void:
 			var dir_sal := (v.ruta.sample_baked(minf(v.ruta.get_baked_length(),v.dist_reincorporacion+1.))-p_sal).normalized()
 			if dir_sal.length_squared()<1e-5:
 				dir_sal = -v.dir_est
-			var despejado := true
-			for otro: Viaje in urbanos.values():
-				if otro==v or otro.fase_est!="":
-					continue
-				if otro.punto.distance_to(p_sal)<(v.largo+otro.largo)*.5+3.0:
-					despejado = false
-					break
-			if despejado:
-				var plaza_s := {punto=v.punto_est,dir=v.dir_est}
-				v.curva_est = estacionamiento.construir_maniobra_salida(plaza_s,p_sal,dir_sal)
+			var plaza_s := {punto=v.punto_est,dir=v.dir_est}
+			var salida := estacionamiento.construir_maniobra_salida(plaza_s,p_sal,dir_sal)
+			if huellas.reservar(v.coche,salida,true):
+				v.curva_est = salida
 				v.dist_est = 0.
 				v.fase_est = "saliendo"
-				estacionamiento.registrar_salida()
-				estacionamiento.liberar_plaza(v.plaza_edificio,v.plaza_idx,v.coche)
+				estacionamiento.fases[v.coche] = v.fase_est
+			else:
+				v.estancia_restante = .5
 	elif v.fase_est=="saliendo":
 		var largo_s: float = v.curva_est.get_baked_length() if v.curva_est!=null else 0.
 		var paso_s := Estacionamiento.VEL_REVERSA*dt
-		v.dist_est = minf(largo_s,v.dist_est+paso_s)
+		if not _avanzar_seguro(v,u,minf(paso_s,largo_s-v.dist_est)):
+			return
 		u.velocidad = Estacionamiento.VEL_REVERSA
 		u.aceleracion = 0.
-		u.recorrido += paso_s
 		u.estado = "saliendo"
 		v.actualizar()
 		u.orientacion = -v.pose(ciudad.mapa).basis.z
-		if v.dist_est>=largo_s-.01:
+		if v.dist_est>=largo_s-1e-6:
+			huellas.corredores.erase(v.coche)
+			estacionamiento.registrar_salida()
+			estacionamiento.liberar_vehiculo(v.coche)
+			v.id_plaza = ""
 			v.fase_est = ""
 			v.curva_est = null
 			v.plaza_edificio = 0
@@ -866,6 +952,7 @@ func _paso_estacionamiento(v: Viaje,u: RefCounted,dt: float) -> void:
 func paso(unidades: Array,dt: float,hora_sim := -1.) -> bool:
 	flota = unidades
 	revisar()
+	_indexar()
 	if demanda!=null:
 		demanda.paso(dt,hora_sim)
 	var cambio := false
@@ -917,12 +1004,12 @@ func paso(unidades: Array,dt: float,hora_sim := -1.) -> bool:
 		u.frenando = u.aceleracion<-.55 or v.espera>0
 		u.estado = "sin ruta" if v.detenido else ("ceda el paso" if v.espera>0 else "desvío")
 		var avance := minf(v.ruta.get_baked_length()-v.distancia,u.velocidad*dt)
-		v.distancia += maxf(0.,avance-v.aproximacion)
-		v.aproximacion = 0.
-		u.recorrido += avance
-		longitud_recorrida += avance
 		var anterior := v.indice
-		v.actualizar()
+		if avance>0. and not _avanzar_seguro(v,u,maxf(0.,avance-v.aproximacion)):
+			continue
+		u.recorrido += minf(avance,v.aproximacion)
+		v.aproximacion = 0.
+		longitud_recorrida += avance
 		if anterior!=v.indice:
 			_contar_via(int(v.tramos[v.indice].get("via",0)))
 		_liberar_zonas_vehiculo(v,false)
