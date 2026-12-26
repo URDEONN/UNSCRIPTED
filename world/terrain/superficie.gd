@@ -15,7 +15,9 @@ var _trazos_activos: Array[Dictionary] = []
 var _pav_usar := false
 var _pav_sig_cache := ""
 var _pav_rev_cache := -1
+var _pav_tex_sucia := false
 var _pav_grid := PackedByteArray()
+const MAX_TRAZOS_ACTIVOS := 256
 
 func _init() -> void:
 	_pav_id_bytes.resize(PAV_RES * PAV_RES)
@@ -30,6 +32,7 @@ func _init() -> void:
 	_pav_peso_tex = ImageTexture.create_from_image(_pav_peso_img)
 
 func _subir_pav_texturas() -> void:
+	_pav_tex_sucia = false
 	_pav_id_img.set_data(PAV_RES, PAV_RES, false, Image.FORMAT_R8, _pav_id_bytes)
 	_pav_peso_img.set_data(PAV_RES, PAV_RES, false, Image.FORMAT_RG8, _pav_peso_bytes)
 	_pav_id_tex.update(_pav_id_img)
@@ -37,6 +40,10 @@ func _subir_pav_texturas() -> void:
 	material.set_shader_parameter("pavimento_mapa", _pav_id_tex)
 	material.set_shader_parameter("pavimento_peso", _pav_peso_tex)
 	material.set_shader_parameter("usar_pavimento", _pav_usar)
+
+func subir_pav_si_sucio() -> void:
+	if _pav_tex_sucia:
+		_subir_pav_texturas()
 
 func _es_organico(pid: int) -> bool:
 	return pid == 5 or pid == 6
@@ -140,12 +147,16 @@ func reconstruir_trazos(pavs_legacy: Dictionary, trazos: Array) -> void:
 	actualizar_pavimentos(pavs_legacy, true)
 
 ## Aplica un único trazo vectorial SDF sobre la máscara regional sin reconstruir mallas.
-func aplicar_trazo_pavimento(trazo: Dictionary) -> void:
+## Con subir_ahora=false, se difiere la subida GPU hasta subir_pav_si_sucio() (1 vez por fotograma).
+func aplicar_trazo_pavimento(trazo: Dictionary, subir_ahora := true) -> void:
 	_trazos_activos.append(trazo.duplicate(true))
+	if _trazos_activos.size() > MAX_TRAZOS_ACTIVOS:
+		_trazos_activos.pop_front()
 	if _rasterizar_trazo(trazo):
 		_pav_usar = true
-	_pav_sig_cache = ""
-	_subir_pav_texturas()
+	_pav_tex_sucia = true
+	if subir_ahora:
+		_subir_pav_texturas()
 
 func _dist_punto_poligono(pt: Vector2, poli: PackedVector2Array) -> float:
 	var n := poli.size()
@@ -244,11 +255,16 @@ func _rasterizar_trazo(trazo: Dictionary) -> bool:
 				var w_byte := int(round(w * 255.0))
 				var prev_byte := int(_pav_peso_bytes[p_idx])
 				var prev_id := int(_pav_id_bytes[idx])
-				# Solo sobreescribir ID si tiene mayor cobertura o el texel estaba vacío/borrado.
-				if prev_id == 0 or w_byte >= prev_byte or prev_id == pid * 32:
-					_pav_id_bytes[idx] = pid * 32
+				var nuevo_id := pid * 32
+				# Sobrescribir limpiamente al pintar otro material con cobertura suficiente.
+				if prev_id == 0 or prev_id == nuevo_id:
+					_pav_id_bytes[idx] = nuevo_id
 					_pav_peso_bytes[p_idx + 1] = dur_byte
-				_pav_peso_bytes[p_idx] = maxi(prev_byte, w_byte)
+					_pav_peso_bytes[p_idx] = maxi(prev_byte, w_byte)
+				elif w_byte >= 96 or w_byte >= prev_byte:
+					_pav_id_bytes[idx] = nuevo_id
+					_pav_peso_bytes[p_idx + 1] = dur_byte
+					_pav_peso_bytes[p_idx] = w_byte
 				escrito = true
 	return escrito
 

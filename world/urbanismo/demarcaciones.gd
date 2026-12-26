@@ -158,6 +158,9 @@ func _evaluar_cebra(ciudad: Ciudad, n: Vector2i, brazo: Dictionary, brazos: Arra
 		return true
 	return false
 
+func sincronizar_revision(rev: int) -> void:
+	_revision_cache = rev
+
 func limpiar() -> void:
 	_revision_cache = -1
 	_ciudad_id_cache = -1

@@ -72,6 +72,12 @@ var _sig_pav_capas := ""
 var _omitir_refresco_capas := false
 var _ultimo_pintado_p := Vector2.INF
 var _trazos_pendientes_legacy: Array[Dictionary] = []
+var _sel_mesh_clave := ""
+var _sel_mesh_cache: ArrayMesh = null
+var _sel_color_cache := Color.TRANSPARENT
+var _dem_hover_clave := ""
+var _dem_hover_mesh: ArrayMesh = null
+var _dem_hover_color := Color.TRANSPARENT
 const GRUPOS_CASAS := [
 	["Sur / Rural", ["R01","R02","R03","R05","R10"]],
 	["Urbano Chile", ["R04","R06","R07","R08","R09"]],
@@ -293,6 +299,10 @@ func reiniciar(preparada: Ciudad = null,anteriores: Obras = null) -> void:
 	_limpiar_fantasma_extra()
 	_trazos_pendientes_legacy.clear()
 	_ultimo_pintado_p = Vector2.INF
+	_sel_mesh_clave = ""
+	_sel_mesh_cache = null
+	_dem_hover_clave = ""
+	_dem_hover_mesh = null
 	_sig_vias_capas = ""
 	_sig_pav_capas = ""
 	_luz_rev_cache = -1
@@ -605,6 +615,8 @@ func limpiar() -> void:
 	propuesta = {}
 	marcas.hide()
 	fantasma.hide()
+	_sel_mesh_clave = ""
+	_dem_hover_clave = ""
 	_limpiar_fantasma_extra()
 	extra_pos = Vector2.INF
 	extra_valido = false
@@ -874,6 +886,8 @@ func elegir(i: int) -> void:
 			var lbl_sel := boton(panel, "Sel: " + str(sel_entidad.get("etiqueta", "")), func() -> void: pass)
 			lbl_sel.disabled = true
 			boton(panel, "Eliminar seleccionado", func() -> void: _ejecutar_borrado_entidad(sel_entidad, true))
+		elif seleccion == 0 and ciudad.vias.has(0):
+			boton(panel,"Inspeccionar",inspeccionar)
 		elif seleccion>0 and ciudad.vias.has(seleccion):
 			acciones_solar()
 			boton(panel,"Prolongar vía",prolongar)
@@ -1871,6 +1885,8 @@ func _process(_dt: float) -> void:
 	if not obras.regiones.is_empty():
 		obras.refrescar()
 		_refrescar_caminos_obras()
+	if juego and juego.terreno and juego.terreno.has_method("subir_pav_si_sucio"):
+		juego.terreno.subir_pav_si_sucio()
 	var ahora_ms := Time.get_ticks_msec()
 	if ciudad and juego and ahora_ms >= _luz_tick_ms:
 		_luz_tick_ms = ahora_ms + 250
@@ -1916,10 +1932,18 @@ func _process(_dt: float) -> void:
 	elif modo!=0:
 		prever(p)
 	elif not sel_entidad.is_empty():
-		var g_sel := Geo.new()
-		_dibujar_resaltado_entidad(g_sel, sel_entidad)
-		tinta.albedo_color = Color("da7666") if not _pendiente_confirmar_borrado.is_empty() else Color("e2b564")
-		marcas.mesh = g_sel.malla()
+		var cl_sel := str(sel_entidad.get("clase", ""))
+		var id_sel := str(sel_entidad.get("id", ""))
+		var pend_b := 1 if not _pendiente_confirmar_borrado.is_empty() else 0
+		var sk := "%s|%s|%d|%d" % [cl_sel, id_sel, ciudad.revision, pend_b]
+		if sk != _sel_mesh_clave or not _sel_mesh_cache:
+			_sel_mesh_clave = sk
+			var g_sel := Geo.new()
+			_dibujar_resaltado_entidad(g_sel, sel_entidad)
+			_sel_mesh_cache = g_sel.malla()
+			_sel_color_cache = Color("da7666") if pend_b == 1 else Color("e2b564")
+		tinta.albedo_color = _sel_color_cache
+		marcas.mesh = _sel_mesh_cache
 		marcas.show()
 
 func _alternar_vereda_via() -> void:
@@ -1962,6 +1986,13 @@ func _angulo_suelo_efectivo(p: Vector2) -> float:
 		return (ref.t as Vector2).angle() + giro_suelo
 	return giro_suelo
 
+func _sincronizar_rev_capas_sin_reconstruir() -> void:
+	veredas.sincronizar_revision(ciudad.revision)
+	demarcaciones.sincronizar_revision(ciudad.revision)
+	senaletica.sincronizar_revision(ciudad.revision)
+	mobiliario.sincronizar_revision(ciudad.revision)
+	_luz_rev_cache = ciudad.revision
+
 func _volcar_trazos_legacy() -> void:
 	if _trazos_pendientes_legacy.is_empty():
 		return
@@ -1972,7 +2003,10 @@ func _volcar_trazos_legacy() -> void:
 		var forma_l := "redondo" if str(tr.get("forma", "circulo")) == "circulo" else "cuadrado"
 		ciudad.pintar_pavimento(tr.centro as Vector2, float(tr.radio), str(tr.tipo), forma_l)
 	_omitir_refresco_capas = false
+	_sincronizar_rev_capas_sin_reconstruir()
 	_sig_pav_capas = _firma_pav_capas()
+	if juego.terreno.has_method("subir_pav_si_sucio"):
+		juego.terreno.subir_pav_si_sucio()
 	juego.bosque.actualizar_pavimentos(ciudad.pavimentos)
 
 func _pintar_suelo_trazo(centro_p: Vector2, diferir_legacy := false) -> int:
@@ -1994,12 +2028,19 @@ func _pintar_suelo_trazo(centro_p: Vector2, diferir_legacy := false) -> int:
 				"giro": float(solar_hit.giro), "dureza": 0.94, "recortes": recortes,
 			}
 			trazos_suelo.append(tr_sol)
+			if trazos_suelo.size() > 256:
+				trazos_suelo.pop_front()
 			if juego.terreno.has_method("aplicar_trazo_pavimento"):
-				juego.terreno.aplicar_trazo_pavimento(tr_sol)
+				juego.terreno.aplicar_trazo_pavimento(tr_sol, not diferir_legacy)
 			if diferir_legacy:
 				_trazos_pendientes_legacy.append(tr_sol)
 				return 1
+			_omitir_refresco_capas = true
 			var n_sol := ciudad.pintar_pavimento(solar_hit.p, minf(20.0, maxf(solar_hit.tam.x, solar_hit.tam.y) * 0.5), tipo_suelo, "cuadrado")
+			_omitir_refresco_capas = false
+			_sincronizar_rev_capas_sin_reconstruir()
+			_sig_pav_capas = _firma_pav_capas()
+			juego.bosque.actualizar_pavimentos(ciudad.pavimentos)
 			return maxi(1, n_sol)
 	var forma_tr := "circulo" if forma_suelo in ["redondo", "relleno"] else "cuadrado"
 	var rad_tr := minf(12.0, radio_suelo) if forma_suelo == "relleno" else radio_suelo
@@ -2009,12 +2050,19 @@ func _pintar_suelo_trazo(centro_p: Vector2, diferir_legacy := false) -> int:
 		"giro": ang, "dureza": dureza_suelo, "recortes": recortes,
 	}
 	trazos_suelo.append(trazo)
+	if trazos_suelo.size() > 256:
+		trazos_suelo.pop_front()
 	if juego.terreno.has_method("aplicar_trazo_pavimento"):
-		juego.terreno.aplicar_trazo_pavimento(trazo)
+		juego.terreno.aplicar_trazo_pavimento(trazo, not diferir_legacy)
 	if diferir_legacy:
 		_trazos_pendientes_legacy.append(trazo)
 		return 1
+	_omitir_refresco_capas = true
 	var n_legacy := ciudad.pintar_pavimento(centro_p, rad_tr, tipo_suelo, "redondo" if forma_tr == "circulo" else "cuadrado")
+	_omitir_refresco_capas = false
+	_sincronizar_rev_capas_sin_reconstruir()
+	_sig_pav_capas = _firma_pav_capas()
+	juego.bosque.actualizar_pavimentos(ciudad.pavimentos)
 	return maxi(1, n_legacy) if trazos_suelo.size() > 0 else n_legacy
 
 func _cerrar_poligono_suelo() -> void:
@@ -2154,14 +2202,20 @@ func prever(p: Vector2) -> void:
 		return
 	if modo==6:
 		var ent_b := _buscar_entidad_en(p)
-		marcas.hide()
 		if ent_b.is_empty():
+			marcas.hide()
+			_dem_hover_clave = ""
 			detalle.text = "Demoler · selecciona una construcción, vía, señal o mobiliario"
 		else:
 			var err_b := _validar_eliminacion_entidad(ent_b)
-			_dibujar_resaltado_entidad(g, ent_b)
-			tinta.albedo_color = Color("e2b564") if not err_b.is_empty() else Color("da7666")
-			marcas.mesh = g.malla()
+			var hk := "%s|%s|%d|%s" % [str(ent_b.get("clase", "")), str(ent_b.get("id", "")), ciudad.revision, err_b]
+			if hk != _dem_hover_clave or not _dem_hover_mesh:
+				_dem_hover_clave = hk
+				_dibujar_resaltado_entidad(g, ent_b)
+				_dem_hover_mesh = g.malla()
+				_dem_hover_color = Color("e2b564") if not err_b.is_empty() else Color("da7666")
+			tinta.albedo_color = _dem_hover_color
+			marcas.mesh = _dem_hover_mesh
 			marcas.show()
 			if not err_b.is_empty():
 				detalle.text = "%s · Bloqueado: %s"%[str(ent_b.get("etiqueta", "")), err_b]
@@ -2516,24 +2570,71 @@ func dibujar_via(g: Geo,v: Dictionary) -> void:
 	var c: Curve2D = v.get("curva")
 	if not c or c.point_count<2 or not is_finite(c.get_baked_length()) or c.get_baked_length()<.05:
 		return
-	for i in ceili(v.largo):
-		var a := c.sample_baked(i)
-		var b := c.sample_baked(i+1)
-		for lado: int in [-1,1]:
-			var n := (b-a).normalized().orthogonal()*lado*float(v.ancho)*.5
-			linea(g,a+n,b+n,.11,Color("7fd2c4"))
-	# Cada flecha sigue la tangente y el mismo desplazamiento que su carril.
-	var cantidad := maxi(1,ceili(v.largo/17.))
+	var largo_v: float = float(v.largo)
+	var semi_ancho: float = float(v.ancho) * 0.5
+	# Muestreo adaptativo según curvatura y desnivel: ahorra vértices en rectas largas como vía 0.
+	var estaciones: Array[float] = [0.0]
+	var s_cur := 0.0
+	var dir_prev := c.sample_baked(0.0).direction_to(c.sample_baked(minf(largo_v, 1.0)))
+	var h_prev: float = juego.mapa.altura(c.sample_baked(0.0).x, c.sample_baked(0.0).y)
+	while s_cur < largo_v - 0.1:
+		var s_test := minf(largo_v, s_cur + 4.5)
+		var p_test := c.sample_baked(s_test)
+		var d_test := c.sample_baked(maxf(0.0, s_test - 0.8)).direction_to(c.sample_baked(minf(largo_v, s_test + 0.8)))
+		var h_test: float = juego.mapa.altura(p_test.x, p_test.y)
+		var curva_alta := absf(dir_prev.angle_to(d_test)) > 0.055 or absf(h_test - h_prev) > 0.22
+		var paso_s := 1.8 if curva_alta else 4.5
+		var s_sig := minf(largo_v, s_cur + paso_s)
+		if s_sig - s_cur < 0.1:
+			break
+		estaciones.append(s_sig)
+		var p_sig := c.sample_baked(s_sig)
+		dir_prev = c.sample_baked(maxf(0.0, s_sig - 0.8)).direction_to(c.sample_baked(minf(largo_v, s_sig + 0.8)))
+		h_prev = juego.mapa.altura(p_sig.x, p_sig.y)
+		s_cur = s_sig
+	if estaciones.back() < largo_v - 0.05:
+		estaciones.append(largo_v)
+	var col_borde := Color("7fd2c4")
+	var prev_izq_in := Vector3.ZERO
+	var prev_izq_out := Vector3.ZERO
+	var prev_der_in := Vector3.ZERO
+	var prev_der_out := Vector3.ZERO
+	for idx in estaciones.size():
+		var s_i := estaciones[idx]
+		var pt := c.sample_baked(s_i)
+		var p0 := c.sample_baked(maxf(0.0, s_i - 0.6))
+		var p1 := c.sample_baked(minf(largo_v, s_i + 0.6))
+		var tang := (p1 - p0).normalized()
+		if tang.length_squared() < 0.01:
+			tang = Vector2.RIGHT
+		var ort := tang.orthogonal()
+		var p_i := pt - ort * semi_ancho
+		var p_d := pt + ort * semi_ancho
+		var n_b := ort * 0.11
+		var a_i: Vector3 = juego.mapa.lugar(p_i.x - n_b.x, p_i.y - n_b.y) + Vector3.UP * 0.07
+		var b_i: Vector3 = juego.mapa.lugar(p_i.x + n_b.x, p_i.y + n_b.y) + Vector3.UP * 0.07
+		var a_d: Vector3 = juego.mapa.lugar(p_d.x - n_b.x, p_d.y - n_b.y) + Vector3.UP * 0.07
+		var b_d: Vector3 = juego.mapa.lugar(p_d.x + n_b.x, p_d.y + n_b.y) + Vector3.UP * 0.07
+		if idx > 0:
+			g.cara(prev_izq_in, prev_izq_out, b_i, a_i, col_borde, Vector3.UP)
+			g.cara(prev_der_in, prev_der_out, b_d, a_d, col_borde, Vector3.UP)
+		prev_izq_in = a_i
+		prev_izq_out = b_i
+		prev_der_in = a_d
+		prev_der_out = b_d
+	# Cada flecha sigue la tangente y el mismo desplazamiento que su carril (espaciado adaptativo).
+	var paso_flecha := maxf(17.0, largo_v / 42.0)
+	var cantidad := maxi(1, ceili(largo_v / paso_flecha))
 	for i in cantidad:
-		var s: float = v.largo*(i+.5)/cantidad
-		var t := c.sample_baked(s-.5).direction_to(c.sample_baked(s+.5))
+		var s: float = largo_v * (i + 0.5) / cantidad
+		var t := c.sample_baked(maxf(0.0, s - 0.5)).direction_to(c.sample_baked(minf(largo_v, s + 0.5)))
 		for j in v.carriles:
-			var dir: Vector2 = t*v.sentidos[j]
-			var p: Vector2 = c.sample_baked(s)-dir.orthogonal()*v.laterales[j]
-			var r := minf(1.65,v.largo*.21)
-			linea(g,p-dir*r,p+dir*r,.14)
-			for lado: int in [-1,1]:
-				linea(g,p+dir*r,p+dir*r-dir.rotated(.57*lado)*r,.15)
+			var dir: Vector2 = t * v.sentidos[j]
+			var p: Vector2 = c.sample_baked(s) - dir.orthogonal() * v.laterales[j]
+			var r := minf(1.65, largo_v * 0.21)
+			linea(g, p - dir * r, p + dir * r, 0.14)
+			for lado: int in [-1, 1]:
+				linea(g, p + dir * r, p + dir * r - dir.rotated(0.57 * lado) * r, 0.15)
 
 func red() -> void:
 	if not guias.visible:

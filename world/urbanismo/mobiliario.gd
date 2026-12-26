@@ -104,6 +104,9 @@ func obtener_malla_arbol(especie: String, copa := "estandar", edad := "maduro", 
 		_cache_especies[clave] = _vivero.arbol_especie(esp_k, var_s, cop_k, ed_k)
 	return _cache_especies[clave]
 
+func sincronizar_revision(rev: int) -> void:
+	_revision_cache = rev
+
 func forzar_reconstruccion() -> void:
 	_revision_cache = -1
 	_ciudad_id_cache = -1

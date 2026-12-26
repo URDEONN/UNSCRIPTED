@@ -40,6 +40,9 @@ func _init() -> void:
 func posiciones_postes() -> Array[Vector2]:
 	return _posiciones_postes.duplicate()
 
+func sincronizar_revision(rev: int) -> void:
+	_revision_cache = rev
+
 func limpiar() -> void:
 	_revision_cache = -1
 	_ciudad_id_cache = -1

@@ -23,6 +23,9 @@ var _ciudad_id_cache := -1
 func _init() -> void:
 	material.shader = preload("res://rendering/shaders/arquitectura.gdshader")
 
+func sincronizar_revision(rev: int) -> void:
+	_revision_cache = rev
+
 func limpiar() -> void:
 	_revision_cache = -1
 	_ciudad_id_cache = -1
