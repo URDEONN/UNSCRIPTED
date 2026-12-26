@@ -72,6 +72,7 @@ var _sig_pav_capas := ""
 var _omitir_refresco_capas := false
 var _ultimo_pintado_p := Vector2.INF
 var _trazos_pendientes_legacy: Array[Dictionary] = []
+var _pincelada_act: Dictionary = {}
 var _sel_mesh_clave := ""
 var _sel_mesh_cache: ArrayMesh = null
 var _sel_color_cache := Color.TRANSPARENT
@@ -329,6 +330,8 @@ func reiniciar(preparada: Ciudad = null,anteriores: Obras = null) -> void:
 			juego.terreno.actualizar_pavimentos({}, true)
 	if juego and juego.bosque:
 		juego.bosque.exclusion_pav.clear()
+		if juego.bosque.has_method("limpiar_despeje"):
+			juego.bosque.limpiar_despeje()
 	guias.hide()
 	ciudad = preparada if preparada else Ciudad.new(juego.mapa)
 	red_electrica_vis.configurar(red_electrica, ciudad.altura)
@@ -1397,6 +1400,55 @@ func _aplicar_op_extra(op: Dictionary, invertir: bool) -> bool:
 			else:
 				ciudad.configurar_cruce(nodo_c, estado_obj)
 			cambio = true
+		elif cl == "pintura":
+			var trs_p: Array = it.get("trazos", [])
+			var arb_p: Array = it.get("arboles", [])
+			var cel_p: Array = it.get("celdas", [])
+			var pav_antes: Dictionary = it.get("pav_antes", {})
+			var pav_desp: Dictionary = it.get("pav_desp", {})
+			if invertir:
+				# Restaurar celdas legacy previas, quitar despeje y restaurar árboles eliminados por esta pincelada.
+				for kv_a: Variant in pav_antes:
+					var val_a := str(pav_antes[kv_a])
+					if val_a.is_empty():
+						ciudad.pavimentos.erase(kv_a)
+					else:
+						ciudad.pavimentos[kv_a] = val_a
+				for pt_a: Vector2 in arb_p:
+					ciudad.talados.erase(pt_a)
+				if juego.bosque.has_method("aplicar_despeje"):
+					juego.bosque.aplicar_despeje(cel_p, true)
+				if not arb_p.is_empty():
+					juego.bosque.actualizar_tala(arb_p)
+				for ti in range(trs_p.size()):
+					if not trazos_suelo.is_empty():
+						trazos_suelo.pop_back()
+				if juego.terreno.has_method("reconstruir_trazos"):
+					juego.terreno.reconstruir_trazos(ciudad.pavimentos, trazos_suelo)
+			else:
+				for kv_d: Variant in pav_desp:
+					var val_d := str(pav_desp[kv_d])
+					if val_d.is_empty():
+						ciudad.pavimentos.erase(kv_d)
+					else:
+						ciudad.pavimentos[kv_d] = val_d
+				for pt_d: Vector2 in arb_p:
+					ciudad.talados[pt_d] = true
+				if juego.bosque.has_method("aplicar_despeje"):
+					juego.bosque.aplicar_despeje(cel_p, false)
+				if not arb_p.is_empty():
+					juego.bosque.actualizar_tala(arb_p)
+				for tr_d: Dictionary in trs_p:
+					trazos_suelo.append(tr_d.duplicate(true))
+					if juego.terreno.has_method("aplicar_trazo_pavimento"):
+						juego.terreno.aplicar_trazo_pavimento(tr_d, false)
+				if juego.terreno.has_method("subir_pav_si_sucio"):
+					juego.terreno.subir_pav_si_sucio()
+			ciudad.revision += 1
+			_sincronizar_rev_capas_sin_reconstruir()
+			_sig_pav_capas = _firma_pav_capas()
+			juego.bosque.actualizar_pavimentos(ciudad.pavimentos)
+			cambio = true
 	if cambio:
 		mobiliario.forzar_reconstruccion()
 		senaletica.limpiar()
@@ -1993,8 +2045,51 @@ func _sincronizar_rev_capas_sin_reconstruir() -> void:
 	mobiliario.sincronizar_revision(ciudad.revision)
 	_luz_rev_cache = ciudad.revision
 
+func _aplicar_despeje_trazo(trazo: Dictionary) -> Dictionary:
+	var out := {"arboles": [], "celdas": []}
+	if str(trazo.get("op", "pintar")) != "pintar" or not juego or not juego.bosque:
+		return out
+	if not juego.bosque.has_method("seleccionar_en_trazo"):
+		return out
+	var info: Dictionary = juego.bosque.seleccionar_en_trazo(trazo)
+	var arb: Array = info.get("arboles", [])
+	var cel: Array = info.get("celdas", [])
+	if not arb.is_empty():
+		for pt_a: Vector2 in arb:
+			ciudad.talados[pt_a] = true
+		juego.bosque.actualizar_tala(arb)
+	if not cel.is_empty():
+		juego.bosque.aplicar_despeje(cel, false)
+	out["arboles"] = arb
+	out["celdas"] = cel
+	return out
+
+func _capturar_celdas_trazo(trazo: Dictionary) -> Dictionary:
+	var snap := {}
+	var forma := str(trazo.get("forma", "circulo"))
+	var cen: Vector2 = trazo.get("centro", Vector2.ZERO)
+	var r := clampf(float(trazo.get("radio", 3.0)), 0.5, 24.0)
+	var x0 := floori(cen.x - r)
+	var x1 := floori(cen.x + r)
+	var z0 := floori(cen.y - r)
+	var z1 := floori(cen.y + r)
+	for cz in range(z0, z1 + 1):
+		for cx in range(x0, x1 + 1):
+			var k := Vector2i(cx, cz)
+			snap[k] = str(ciudad.pavimentos.get(k, ""))
+	return snap
+
+func _cerrar_pincelada() -> void:
+	if _pincelada_act.is_empty():
+		return
+	var trs: Array = _pincelada_act.get("trazos", [])
+	if not trs.is_empty():
+		_registrar_hist_extra("alta", [_pincelada_act])
+	_pincelada_act = {}
+
 func _volcar_trazos_legacy() -> void:
 	if _trazos_pendientes_legacy.is_empty():
+		_cerrar_pincelada()
 		return
 	var pendientes := _trazos_pendientes_legacy.duplicate(true)
 	_trazos_pendientes_legacy.clear()
@@ -2008,6 +2103,12 @@ func _volcar_trazos_legacy() -> void:
 	if juego.terreno.has_method("subir_pav_si_sucio"):
 		juego.terreno.subir_pav_si_sucio()
 	juego.bosque.actualizar_pavimentos(ciudad.pavimentos)
+	if not _pincelada_act.is_empty():
+		var pav_d: Dictionary = _pincelada_act.get("pav_desp", {})
+		for k_v: Variant in _pincelada_act.get("pav_antes", {}):
+			pav_d[k_v] = str(ciudad.pavimentos.get(k_v, ""))
+		_pincelada_act["pav_desp"] = pav_d
+	_cerrar_pincelada()
 
 func _pintar_suelo_trazo(centro_p: Vector2, diferir_legacy := false) -> int:
 	_ultimo_pintado_p = centro_p
@@ -2015,6 +2116,10 @@ func _pintar_suelo_trazo(centro_p: Vector2, diferir_legacy := false) -> int:
 	var op := "borrar" if quitar else "pintar"
 	var ang := _angulo_suelo_efectivo(centro_p)
 	var recortes := _recortes_edificios_cerca(centro_p, maxf(14.0, radio_suelo + 4.0)) if ajuste else []
+	var trazo_eff: Dictionary = {}
+	var legacy_rad := radio_suelo
+	var legacy_forma := "redondo"
+	var legacy_cen := centro_p
 	if forma_suelo == "relleno":
 		var solar_hit := {}
 		for o: Dictionary in ciudad.objetos.values():
@@ -2022,47 +2127,56 @@ func _pintar_suelo_trazo(centro_p: Vector2, diferir_legacy := false) -> int:
 				solar_hit = o
 				break
 		if not solar_hit.is_empty():
-			var tr_sol := {
+			trazo_eff = {
 				"op": op, "forma": "cuadrado", "tipo": tipo_suelo,
 				"centro": solar_hit.p, "radio": float(solar_hit.tam.x) * 0.5, "radio_z": float(solar_hit.tam.y) * 0.5,
 				"giro": float(solar_hit.giro), "dureza": 0.94, "recortes": recortes,
 			}
-			trazos_suelo.append(tr_sol)
-			if trazos_suelo.size() > 256:
-				trazos_suelo.pop_front()
-			if juego.terreno.has_method("aplicar_trazo_pavimento"):
-				juego.terreno.aplicar_trazo_pavimento(tr_sol, not diferir_legacy)
-			if diferir_legacy:
-				_trazos_pendientes_legacy.append(tr_sol)
-				return 1
-			_omitir_refresco_capas = true
-			var n_sol := ciudad.pintar_pavimento(solar_hit.p, minf(20.0, maxf(solar_hit.tam.x, solar_hit.tam.y) * 0.5), tipo_suelo, "cuadrado")
-			_omitir_refresco_capas = false
-			_sincronizar_rev_capas_sin_reconstruir()
-			_sig_pav_capas = _firma_pav_capas()
-			juego.bosque.actualizar_pavimentos(ciudad.pavimentos)
-			return maxi(1, n_sol)
-	var forma_tr := "circulo" if forma_suelo in ["redondo", "relleno"] else "cuadrado"
-	var rad_tr := minf(12.0, radio_suelo) if forma_suelo == "relleno" else radio_suelo
-	var trazo := {
-		"op": op, "forma": forma_tr, "tipo": tipo_suelo,
-		"centro": centro_p, "radio": rad_tr, "radio_z": rad_tr,
-		"giro": ang, "dureza": dureza_suelo, "recortes": recortes,
-	}
-	trazos_suelo.append(trazo)
+			legacy_cen = solar_hit.p
+			legacy_rad = minf(20.0, maxf(solar_hit.tam.x, solar_hit.tam.y) * 0.5)
+			legacy_forma = "cuadrado"
+	if trazo_eff.is_empty():
+		var forma_tr := "circulo" if forma_suelo in ["redondo", "relleno"] else "cuadrado"
+		var rad_tr := minf(12.0, radio_suelo) if forma_suelo == "relleno" else radio_suelo
+		trazo_eff = {
+			"op": op, "forma": forma_tr, "tipo": tipo_suelo,
+			"centro": centro_p, "radio": rad_tr, "radio_z": rad_tr,
+			"giro": ang, "dureza": dureza_suelo, "recortes": recortes,
+		}
+		legacy_rad = rad_tr
+		legacy_forma = "redondo" if forma_tr == "circulo" else "cuadrado"
+	if _pincelada_act.is_empty():
+		_pincelada_act = {"clase": "pintura", "trazos": [], "arboles": [], "celdas": [], "pav_antes": {}, "pav_desp": {}}
+	var snap_antes := _capturar_celdas_trazo(trazo_eff)
+	var pa_dict: Dictionary = _pincelada_act.pav_antes
+	for k_s: Variant in snap_antes:
+		if not pa_dict.has(k_s):
+			pa_dict[k_s] = snap_antes[k_s]
+	(_pincelada_act.trazos as Array).append(trazo_eff.duplicate(true))
+	trazos_suelo.append(trazo_eff)
 	if trazos_suelo.size() > 256:
 		trazos_suelo.pop_front()
 	if juego.terreno.has_method("aplicar_trazo_pavimento"):
-		juego.terreno.aplicar_trazo_pavimento(trazo, not diferir_legacy)
+		juego.terreno.aplicar_trazo_pavimento(trazo_eff, not diferir_legacy)
+	# P1-06: despeje permanente de vegetación natural solo al pintar material (no al borrar).
+	var desp := _aplicar_despeje_trazo(trazo_eff)
+	for pt_a: Vector2 in desp.arboles:
+		(_pincelada_act.arboles as Array).append(pt_a)
+	for cl_i: int in desp.celdas:
+		(_pincelada_act.celdas as Array).append(cl_i)
 	if diferir_legacy:
-		_trazos_pendientes_legacy.append(trazo)
+		_trazos_pendientes_legacy.append(trazo_eff)
 		return 1
 	_omitir_refresco_capas = true
-	var n_legacy := ciudad.pintar_pavimento(centro_p, rad_tr, tipo_suelo, "redondo" if forma_tr == "circulo" else "cuadrado")
+	var n_legacy := ciudad.pintar_pavimento(legacy_cen, legacy_rad, tipo_suelo, legacy_forma)
 	_omitir_refresco_capas = false
 	_sincronizar_rev_capas_sin_reconstruir()
 	_sig_pav_capas = _firma_pav_capas()
 	juego.bosque.actualizar_pavimentos(ciudad.pavimentos)
+	var pd_dict: Dictionary = _pincelada_act.pav_desp
+	for k_s2: Variant in snap_antes:
+		pd_dict[k_s2] = str(ciudad.pavimentos.get(k_s2, ""))
+	_cerrar_pincelada()
 	return maxi(1, n_legacy) if trazos_suelo.size() > 0 else n_legacy
 
 func _cerrar_poligono_suelo() -> void:
@@ -2084,8 +2198,12 @@ func _cerrar_poligono_suelo() -> void:
 		"recortes": recortes,
 	}
 	trazos_suelo.append(trazo)
+	if trazos_suelo.size() > 256:
+		trazos_suelo.pop_front()
 	if juego.terreno.has_method("aplicar_trazo_pavimento"):
-		juego.terreno.aplicar_trazo_pavimento(trazo)
+		juego.terreno.aplicar_trazo_pavimento(trazo, true)
+	var desp_p := _aplicar_despeje_trazo(trazo)
+	_registrar_hist_extra("alta", [{"clase": "pintura", "trazos": [trazo.duplicate(true)], "arboles": desp_p.arboles, "celdas": desp_p.celdas, "pav_antes": {}, "pav_desp": {}}])
 	juego.menu.cambios = true
 	resultado = "Polígono %s (%d vértices)"%[tipo_suelo, poli_suelo.size()]
 	mostrar_hasta = Time.get_ticks_msec()+2500
@@ -2760,6 +2878,34 @@ func _actualizar_camino_obra(o: Dictionary) -> void:
 	var col_peat := Color("b6aa92")
 	var col_veh := Color("3e4244") if str(o.tipo) in ["C01", "C03", "C04", "C06", "P04"] else Color("9e9786")
 	var tiene_gar := CatEdif.tiene_garaje(str(o.tipo))
+	if str(o.tipo) == "P10":
+		# P10: solo las dos rampas vehiculares exteriores (entrada/salida) y el sendero peatonal lateral.
+		# Nunca dibujar franjas sobre el interior del estacionamiento (evita lámina tapando demarcaciones).
+		var dir_frente_10 := Vector2.DOWN.rotated(float(o.giro))
+		for lx_p10: float in [-5.6, 5.6]:
+			var ap_10: Vector2 = CatEdif.local_a_mundo_2d(o, Vector2(lx_p10, 6.92))
+			var bp_10: Vector2 = v_obj.curva.get_closest_point(ap_10)
+			var dir_10 := ap_10.direction_to(bp_10)
+			var l_10 := ap_10.distance_to(bp_10) - margen_fin
+			if l_10 > 0.15 and dir_10.dot(dir_frente_10) > 0.15:
+				_franja_terreno(g, ap_10, ap_10 + dir_10 * l_10, 1.45, Color("3e4244"), true)
+		var ap_pt: Vector2 = CatEdif.local_a_mundo_2d(o, Vector2(8.1, 6.92))
+		var bp_pt: Vector2 = v_obj.curva.get_closest_point(ap_pt)
+		var dir_pt10 := ap_pt.direction_to(bp_pt)
+		var l_pt := ap_pt.distance_to(bp_pt) - margen_fin
+		if l_pt > 0.15 and dir_pt10.dot(dir_frente_10) > 0.15:
+			_franja_terreno(g, ap_pt, ap_pt + dir_pt10 * l_pt, 0.65, col_peat, true)
+		if not g.puntos.is_empty():
+			var cam10 := MeshInstance3D.new()
+			cam10.name = "CaminoObra"
+			cam10.mesh = g.malla()
+			cam10.material_override = camino_mat
+			camino_mat.albedo_color = Color.WHITE
+			camino_mat.vertex_color_use_as_albedo = true
+			cam10.material_override.cull_mode = BaseMaterial3D.CULL_DISABLED
+			edificio.add_child(cam10)
+			cam10.global_transform = Transform3D.IDENTITY
+		return
 	var plazas_o: Array[Dictionary] = Ciudad.plazas_edificio(o, ciudad.vias) if tiene_gar else []
 	if not puertas_o.is_empty():
 		for pt_o: Dictionary in puertas_o:

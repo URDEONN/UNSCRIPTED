@@ -1390,6 +1390,8 @@ func _gen_p10(w: float, d: float, z: float, _nivel: int) -> void:
 	var col_lin := Color("ddd8ca")
 	var col_tope := Color("b89538")
 	var col_azul := Color("2e5e8a")
+	# Faldón de cimentación bajo la losa para pendientes longitudinales, laterales y combinadas.
+	caja(0, -0.46, 0, w + 0.10, 0.96, d + 0.10, BASE.darkened(.32))
 	caja(0, .04, 0, w - 0.1, .08, d - 0.1, ASFALTO_PAD)
 	# Solera perimetral baja en los tres costados cerrados + borde lateral frontal.
 	caja(0, .12, -z + 0.16, w, .16, .28, BASE)

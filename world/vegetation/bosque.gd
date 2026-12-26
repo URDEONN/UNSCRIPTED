@@ -22,10 +22,111 @@ var regiones := {}
 var region: Vector2i
 var exclusion := {}
 var exclusion_pav := {}
+var exclusion_despeje := {} # Celdas despejadas permanentemente por pintura (no se restauran al borrar pavimento).
 # Las claves son las posiciones XZ originales, independientes de los
 # índices de MultiMesh que cambian cuando una obra recorta una región.
 var talados := {}
 var por_region := {}
+
+func limpiar_despeje() -> void:
+	if exclusion_despeje.is_empty():
+		return
+	var afectadas := {}
+	for idx: int in exclusion_despeje:
+		var px := (idx % 513) - 256
+		var pz := floori(float(idx) / 513.0) - 256
+		afectadas[_celda(Vector2(px, pz))] = true
+	exclusion_despeje.clear()
+	for rk: Vector2i in afectadas:
+		restaurar_region(rk)
+
+func aplicar_despeje(celdas: Array, quitar := false) -> void:
+	if celdas.is_empty():
+		return
+	var afectadas := {}
+	for idx_v: Variant in celdas:
+		var idx := int(idx_v)
+		var cambio := false
+		if quitar:
+			cambio = exclusion_despeje.erase(idx)
+		elif not exclusion_despeje.has(idx):
+			exclusion_despeje[idx] = true
+			cambio = true
+		if cambio:
+			var px := (idx % 513) - 256
+			var pz := floori(float(idx) / 513.0) - 256
+			afectadas[_celda(Vector2(px, pz))] = true
+	for rk: Vector2i in afectadas:
+		restaurar_region(rk)
+
+func _punto_en_trazo(pt: Vector2, trazo: Dictionary) -> bool:
+	var recortes: Array = trazo.get("recortes", [])
+	for rc: Variant in recortes:
+		if rc is Dictionary:
+			var rcd: Dictionary = rc
+			var loc_r: Vector2 = (pt - (rcd.p as Vector2)).rotated(-float(rcd.giro)).abs()
+			var half_r: Vector2 = (rcd.tam as Vector2) * 0.5 + Vector2.ONE * 0.15
+			if loc_r.x <= half_r.x and loc_r.y <= half_r.y:
+				return false
+	var forma := str(trazo.get("forma", "circulo"))
+	if forma in ["poligono", "relleno"] and trazo.has("puntos"):
+		var poli: PackedVector2Array = trazo.get("puntos", PackedVector2Array())
+		return poli.size() >= 3 and Geometry2D.is_point_in_polygon(pt, poli)
+	var centro: Vector2 = trazo.get("centro", Vector2.ZERO)
+	var radio := float(trazo.get("radio", 3.0))
+	var radio_z := float(trazo.get("radio_z", radio))
+	if forma == "cuadrado":
+		var q := (pt - centro).rotated(-float(trazo.get("giro", 0.0))).abs()
+		return q.x <= radio and q.y <= radio_z
+	return pt.distance_to(centro) <= radio
+
+## Consulta estrictamente local a las regiones 32x32 m intersectadas por el pincel.
+## Devuelve árboles naturales afectados y celdas de vegetación baja a despejar permanentemente.
+func seleccionar_en_trazo(trazo: Dictionary) -> Dictionary:
+	var res_arb: Array[Vector2] = []
+	var res_cel: Array[int] = []
+	var box_min := Vector2.ZERO
+	var box_max := Vector2.ZERO
+	var forma := str(trazo.get("forma", "circulo"))
+	if forma in ["poligono", "relleno"] and trazo.has("puntos"):
+		var poli: PackedVector2Array = trazo.get("puntos", PackedVector2Array())
+		if poli.size() < 3:
+			return {"arboles": res_arb, "celdas": res_cel}
+		box_min = poli[0]
+		box_max = poli[0]
+		for pv: Vector2 in poli:
+			box_min.x = minf(box_min.x, pv.x)
+			box_min.y = minf(box_min.y, pv.y)
+			box_max.x = maxf(box_max.x, pv.x)
+			box_max.y = maxf(box_max.y, pv.y)
+	else:
+		var cen: Vector2 = trazo.get("centro", Vector2.ZERO)
+		var r_ext := maxf(float(trazo.get("radio", 3.0)), float(trazo.get("radio_z", 3.0))) * (1.45 if forma == "cuadrado" else 1.0)
+		box_min = cen - Vector2.ONE * r_ext
+		box_max = cen + Vector2.ONE * r_ext
+	# Celdas enteras cubiertas por el trazo (para arbustos/pasto).
+	var x0 := clampi(floori(box_min.x), -256, 255)
+	var x1 := clampi(ceili(box_max.x), -256, 255)
+	var z0 := clampi(floori(box_min.y), -256, 255)
+	var z1 := clampi(ceili(box_max.y), -256, 255)
+	for cz in range(z0, z1 + 1):
+		for cx in range(x0, x1 + 1):
+			var pt_c := Vector2(float(cx), float(cz))
+			if _punto_en_trazo(pt_c, trazo):
+				var idx_c := cx + 256 + (cz + 256) * 513
+				if not exclusion_despeje.has(idx_c):
+					res_cel.append(idx_c)
+	# Árboles naturales solo en regiones 32x32 m intersectadas por el bbox.
+	var r0 := _celda(box_min)
+	var r1 := _celda(box_max)
+	for rz in range(r0.y, r1.y + 1, 32):
+		for rx in range(r0.x, r1.x + 1, 32):
+			for q: Vector2 in por_region.get(Vector2i(rx, rz), []):
+				if talados.has(q):
+					continue
+				if _punto_en_trazo(q, trazo):
+					res_arb.append(q)
+	return {"arboles": res_arb, "celdas": res_cel}
 
 func actualizar_pavimentos(pavs: Dictionary) -> void:
 	var nueva := {}
@@ -70,7 +171,7 @@ func seleccionar(p: Vector2,radio: float) -> Array:
 			for q: Vector2 in por_region.get(origen+Vector2i(x,z),[]):
 				var d := p.distance_to(q)
 				var idx_q := roundi(q.x)+256+(roundi(q.y)+256)*513
-				if d>distancia or talados.has(q) or exclusion.has(idx_q) or exclusion_pav.has(idx_q):
+				if d>distancia or talados.has(q) or exclusion.has(idx_q) or exclusion_pav.has(idx_q) or exclusion_despeje.has(idx_q):
 					continue
 				if radio==0.:
 					distancia = d
@@ -88,7 +189,7 @@ func restaurar_region(pos: Vector2i) -> void:
 		for item: Array in lista:
 			var p: Vector3 = item[0].origin
 			var idx_p := roundi(p.x)+256+(roundi(p.z)+256)*513
-			if exclusion.has(idx_p) or exclusion_pav.has(idx_p) or (lote.get_meta("arbol") and talados.has(Vector2(p.x,p.z))):
+			if exclusion.has(idx_p) or exclusion_pav.has(idx_p) or exclusion_despeje.has(idx_p) or (lote.get_meta("arbol") and talados.has(Vector2(p.x,p.z))):
 				continue
 			var t: Transform3D = item[0]
 			t.origin.y = superficie.altura(p.x,p.z)

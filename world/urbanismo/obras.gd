@@ -83,14 +83,27 @@ func aplicar(o: Dictionary,alta: bool) -> void:
 						t_rampa = clampf((o.entrada as Vector2).distance_to(q_e) / l_e, 0.0, 1.0)
 						h_rampa_fin = ciudad.mapa._muestra(original, o.salida.x, o.salida.y)
 					if o.via>=0 and tiene_g and o.clase=="obra" and ciudad.vias.has(int(o.via)):
-						for pl: Dictionary in Ciudad.plazas_edificio(o,ciudad.vias):
-							var q_pl := Geometry2D.get_closest_point_to_segment(p, pl.punto, pl.entrada_calzada)
-							if p.distance_to(q_pl) < 2.6:
-								acceso = true
-								var l_pl := maxf(0.25, (pl.punto as Vector2).distance_to(pl.entrada_calzada as Vector2))
-								t_rampa = clampf((pl.punto as Vector2).distance_to(q_pl) / l_pl, 0.0, 1.0)
-								h_rampa_fin = ciudad.mapa._muestra(original, pl.entrada_calzada.x, pl.entrada_calzada.y)
-								break
+						if str(o.tipo) == "P10":
+							var c_p10: Curve2D = ciudad.vias[int(o.via)].curva
+							for lx_p10: float in [-5.6, 5.6]:
+								var ap_p10: Vector2 = CatEdif.local_a_mundo_2d(o, Vector2(lx_p10, 6.9))
+								var fp_p10: Vector2 = c_p10.get_closest_point(ap_p10)
+								var q_p10 := Geometry2D.get_closest_point_to_segment(p, ap_p10, fp_p10)
+								if p.distance_to(q_p10) < 2.2:
+									acceso = true
+									var l_p10 := maxf(0.25, ap_p10.distance_to(fp_p10))
+									t_rampa = clampf(ap_p10.distance_to(q_p10) / l_p10, 0.0, 1.0)
+									h_rampa_fin = ciudad.mapa._muestra(original, fp_p10.x, fp_p10.y)
+									break
+						else:
+							for pl: Dictionary in Ciudad.plazas_edificio(o,ciudad.vias):
+								var q_pl := Geometry2D.get_closest_point_to_segment(p, pl.punto, pl.entrada_calzada)
+								if p.distance_to(q_pl) < 2.6:
+									acceso = true
+									var l_pl := maxf(0.25, (pl.punto as Vector2).distance_to(pl.entrada_calzada as Vector2))
+									t_rampa = clampf((pl.punto as Vector2).distance_to(q_pl) / l_pl, 0.0, 1.0)
+									h_rampa_fin = ciudad.mapa._muestra(original, pl.entrada_calzada.x, pl.entrada_calzada.y)
+									break
 					if d>5.5 and not acceso:
 						continue
 					var local: Vector2 = (p-o.p).rotated(-o.giro)
