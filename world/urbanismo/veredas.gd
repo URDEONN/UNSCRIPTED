@@ -18,15 +18,26 @@ const ALTO_REBAJE := 0.035
 var material := ShaderMaterial.new()
 var _por_via := {}
 var _revision_cache := -1
+var _ciudad_id_cache := -1
 
 func _init() -> void:
 	material.shader = preload("res://rendering/shaders/arquitectura.gdshader")
 
+func limpiar() -> void:
+	_revision_cache = -1
+	_ciudad_id_cache = -1
+	for child in get_children():
+		remove_child(child)
+		child.queue_free()
+	_por_via.clear()
+
 func reconstruir(ciudad: Ciudad) -> void:
 	if not ciudad:
 		return
-	if _revision_cache == ciudad.revision:
+	var cid := ciudad.get_instance_id()
+	if _ciudad_id_cache == cid and _revision_cache == ciudad.revision:
 		return
+	_ciudad_id_cache = cid
 	_revision_cache = ciudad.revision
 	for child in get_children():
 		remove_child(child)

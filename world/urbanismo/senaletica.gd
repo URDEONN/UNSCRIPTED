@@ -22,6 +22,7 @@ var _mat_rojo_on := StandardMaterial3D.new()
 var _mat_off := StandardMaterial3D.new()
 
 var _revision_cache := -1
+var _ciudad_id_cache := -1
 var _luces: Array[Dictionary] = []
 var _posiciones_postes: Array[Vector2] = []
 
@@ -39,9 +40,22 @@ func _init() -> void:
 func posiciones_postes() -> Array[Vector2]:
 	return _posiciones_postes.duplicate()
 
+func limpiar() -> void:
+	_revision_cache = -1
+	_ciudad_id_cache = -1
+	for c in get_children():
+		remove_child(c)
+		c.queue_free()
+	_luces.clear()
+	_posiciones_postes.clear()
+
 func reconstruir(ciudad: Ciudad) -> void:
-	if not ciudad or _revision_cache == ciudad.revision:
+	if not ciudad:
 		return
+	var ciudad_id := ciudad.get_instance_id()
+	if _ciudad_id_cache == ciudad_id and _revision_cache == ciudad.revision:
+		return
+	_ciudad_id_cache = ciudad_id
 	_revision_cache = ciudad.revision
 	for c in get_children():
 		remove_child(c)

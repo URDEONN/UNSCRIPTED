@@ -38,6 +38,7 @@ var _mat_foco_off := StandardMaterial3D.new()
 var _mallas: Dictionary = {}
 var _malla_foco: BoxMesh
 var _revision_cache := -1
+var _ciudad_id_cache := -1
 var _lum_mob: Array[Dictionary] = []
 var _lum_edif: Array[Dictionary] = []
 var _vent_pos: Array[Vector3] = []
@@ -105,6 +106,25 @@ func obtener_malla_arbol(especie: String, copa := "estandar", edad := "maduro", 
 
 func forzar_reconstruccion() -> void:
 	_revision_cache = -1
+	_ciudad_id_cache = -1
+
+func limpiar() -> void:
+	_revision_cache = -1
+	_ciudad_id_cache = -1
+	for c in get_children():
+		if c is MultiMeshInstance3D:
+			remove_child(c)
+			c.queue_free()
+	_lum_mob.clear()
+	_lum_edif.clear()
+	_vent_pos.clear()
+	_focos_calidos = null
+	_focos_frios = null
+	_ultimo_foco = Vector3.INF
+	for l: SpotLight3D in _pool_calle:
+		l.visible = false
+	for lv: OmniLight3D in _pool_ventanas:
+		lv.visible = false
 
 func _malla(tipo: String) -> ArrayMesh:
 	if _mallas.has(tipo):
@@ -386,8 +406,12 @@ func sincronizar_luminarias_edificios(ciudad: Ciudad) -> void:
 	_ultimo_foco = Vector3.INF
 
 func reconstruir(ciudad: Ciudad) -> void:
-	if not ciudad or _revision_cache == ciudad.revision:
+	if not ciudad:
 		return
+	var cid := ciudad.get_instance_id()
+	if _ciudad_id_cache == cid and _revision_cache == ciudad.revision:
+		return
+	_ciudad_id_cache = cid
 	_revision_cache = ciudad.revision
 	for c in get_children():
 		if c is MultiMeshInstance3D:

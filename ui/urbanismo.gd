@@ -256,6 +256,28 @@ func centrar() -> void:
 	barra.scale = Vector2.ONE*minf(juego.preferencias.barra*.01,maxf(.1,limite))
 	position = Vector2((ventana.x-size.x)*.5,ventana.y-size.y-10)
 
+func _limpiar_fantasma_extra() -> void:
+	if is_instance_valid(fantasma_extra):
+		fantasma_extra.free()
+	fantasma_extra = null
+	_fantasma_clave = ""
+	for h: Node in grupo.get_children():
+		if h.has_meta("_preview_extra"):
+			h.free()
+
+func _asegurar_fantasma_extra(clave: String, fabrica_fn: Callable) -> Node3D:
+	if clave == _fantasma_clave and is_instance_valid(fantasma_extra):
+		fantasma_extra.show()
+		return fantasma_extra
+	_limpiar_fantasma_extra()
+	var n_prev: Node3D = fabrica_fn.call()
+	if n_prev:
+		n_prev.set_meta("_preview_extra", true)
+		grupo.add_child(n_prev)
+		fantasma_extra = n_prev
+		_fantasma_clave = clave
+	return fantasma_extra
+
 func reiniciar(preparada: Ciudad = null,anteriores: Obras = null) -> void:
 	for nodo: Node in modelos.values():
 		nodo.free()
@@ -268,11 +290,13 @@ func reiniciar(preparada: Ciudad = null,anteriores: Obras = null) -> void:
 	_hist_extra_undo.clear()
 	_hist_extra_redo.clear()
 	_limpiar_arrastre_postes()
+	_limpiar_fantasma_extra()
 	_trazos_pendientes_legacy.clear()
 	_ultimo_pintado_p = Vector2.INF
-	_fantasma_clave = ""
 	_sig_vias_capas = ""
 	_sig_pav_capas = ""
+	_luz_rev_cache = -1
+	revision_previa = -1
 	for n_sub: Node in _nodos_sub_locales.values():
 		if is_instance_valid(n_sub):
 			n_sub.free()
@@ -281,6 +305,20 @@ func reiniciar(preparada: Ciudad = null,anteriores: Obras = null) -> void:
 	red_electrica.limpiar()
 	conectar_cable_activo = false
 	_nodo_cable_a = -1
+	senaletica.limpiar()
+	veredas.limpiar()
+	mobiliario.limpiar()
+	demarcaciones.limpiar()
+	for c_pav: Node in pavimentos.get_children():
+		pavimentos.remove_child(c_pav)
+		c_pav.queue_free()
+	if juego and juego.terreno:
+		if juego.terreno.has_method("limpiar_trazos_pavimento"):
+			juego.terreno.limpiar_trazos_pavimento()
+		if juego.terreno.has_method("actualizar_pavimentos"):
+			juego.terreno.actualizar_pavimentos({}, true)
+	if juego and juego.bosque:
+		juego.bosque.exclusion_pav.clear()
 	guias.hide()
 	ciudad = preparada if preparada else Ciudad.new(juego.mapa)
 	red_electrica_vis.configurar(red_electrica, ciudad.altura)
@@ -299,7 +337,7 @@ func reiniciar(preparada: Ciudad = null,anteriores: Obras = null) -> void:
 		ciudad.acceso_modificado.connect(_actualizar_acceso)
 		ciudad.detalle_modificado.connect(refrescar_capas_urbanas)
 	_rev_resumen = -1
-	refrescar_capas_urbanas()
+	refrescar_capas_urbanas(true)
 	seleccion = -1
 	limpiar()
 	if is_inside_tree() and visible:
@@ -567,10 +605,7 @@ func limpiar() -> void:
 	propuesta = {}
 	marcas.hide()
 	fantasma.hide()
-	if is_instance_valid(fantasma_extra):
-		fantasma_extra.free()
-		fantasma_extra = null
-	_fantasma_clave = ""
+	_limpiar_fantasma_extra()
 	extra_pos = Vector2.INF
 	extra_valido = false
 	_limpiar_arrastre_postes()
@@ -894,6 +929,7 @@ func _talar() -> void:
 		detalle.text = "La selección cambió. Vuelve a marcar los árboles."
 		return
 	if ciudad.talar(puntos):
+		_hist_extra_redo.clear()
 		juego.menu.cambios = true
 		limpiar()
 		detalle.text = "Tala realizada · Ctrl + Z para deshacer"
@@ -1234,16 +1270,27 @@ func _buscar_entidad_en(p: Vector2) -> Dictionary:
 			mejor_m = m
 	if not mejor_m.is_empty():
 		return {"clase": "mobiliario", "id": int(mejor_m.id), "p": mejor_m.p, "giro": float(mejor_m.get("giro", 0.0)), "tam": Vector2(1.4, 1.4), "etiqueta": _etiqueta_mobiliario(mejor_m), "datos": mejor_m.duplicate(true)}
-	# Prioridad 2: señales CONASET.
-	mejor_d = 1.35
+	# Prioridad 2: señales CONASET y resaltos (área orientada completa para resaltos).
+	mejor_d = 1.55
 	var mejor_s: Dictionary = {}
 	for s: Dictionary in ciudad.senales.values():
-		var ds := p.distance_to(s.p as Vector2)
-		if ds < mejor_d:
-			mejor_d = ds
-			mejor_s = s
+		var ts := str(s.get("tipo", ""))
+		if ts == "resalto":
+			var v_r: Dictionary = ciudad.vias.get(int(s.get("via", -1)), {})
+			var half_w := (float(v_r.calzada) * 0.5) if not v_r.is_empty() else 3.1
+			var loc_s := (p - (s.p as Vector2)).rotated(-float(s.get("giro", 0.0)))
+			if absf(loc_s.x) <= half_w + 0.35 and absf(loc_s.y) <= 1.25:
+				var dr := absf(loc_s.y) * 0.5
+				if dr < mejor_d:
+					mejor_d = dr
+					mejor_s = s
+		else:
+			var ds := p.distance_to(s.p as Vector2)
+			if ds < mejor_d:
+				mejor_d = ds
+				mejor_s = s
 	if not mejor_s.is_empty():
-		return {"clase": "senal", "id": int(mejor_s.id), "p": mejor_s.p, "giro": float(mejor_s.get("giro", 0.0)), "tam": Vector2(1.0, 1.0), "etiqueta": "Señal %s #%d" % [str(mejor_s.tipo), int(mejor_s.id)], "datos": mejor_s.duplicate(true)}
+		return {"clase": "senal", "id": int(mejor_s.id), "p": mejor_s.p, "giro": float(mejor_s.get("giro", 0.0)), "tam": Vector2(6.2, 1.8) if str(mejor_s.tipo) == "resalto" else Vector2(1.0, 1.0), "etiqueta": "Señal %s #%d" % [str(mejor_s.tipo), int(mejor_s.id)], "datos": mejor_s.duplicate(true)}
 	# Prioridad 3: controles de cruce.
 	var bd_k := 3.0
 	var mejor_k := Vector2i.ZERO
@@ -1283,9 +1330,15 @@ func _validar_eliminacion_entidad(ent: Dictionary) -> String:
 			return "Hay un vehículo circulando por esta vía"
 	return ""
 
-func _registrar_hist_extra(accion: String, items: Array[Dictionary]) -> void:
+func _registrar_hist_extra(accion: String, items: Array) -> void:
 	_hist_seq += 1
-	_hist_extra_undo.append({"accion": accion, "items": items.duplicate(true), "seq": _hist_seq})
+	_hist_extra_undo.append({
+		"accion": accion,
+		"items": items.duplicate(true),
+		"seq": _hist_seq,
+		"ciudad_len": ciudad.historial.size(),
+		"ciudad_rev": ciudad.revision,
+	})
 	_hist_extra_redo.clear()
 	if _hist_extra_undo.size() > 30:
 		_hist_extra_undo.pop_front()
@@ -1314,6 +1367,8 @@ func _aplicar_op_extra(op: Dictionary, invertir: bool) -> bool:
 			if es_alta:
 				var s_new := ciudad.colocar_senal(str(datos.tipo), datos.p, float(datos.get("giro", 0.0)), int(datos.get("via", -1)), int(datos.get("valor", 30)))
 				if not s_new.is_empty():
+					if datos.has("texto"):
+						s_new["texto"] = datos["texto"]
 					it["id_actual"] = int(s_new.id)
 					cambio = true
 			else:
@@ -1322,13 +1377,16 @@ func _aplicar_op_extra(op: Dictionary, invertir: bool) -> bool:
 					cambio = true
 		elif cl == "control":
 			var nodo_c: Vector2i = it.id
-			if es_alta:
-				ciudad.configurar_cruce(nodo_c, datos)
-			else:
+			var estado_obj: Dictionary = it.get("datos_despues", datos) if es_alta else it.get("datos_antes", {})
+			if estado_obj.is_empty() or str(estado_obj.get("tipo", "ninguno")) == "ninguno":
 				ciudad.quitar_control_cruce(nodo_c)
+			else:
+				ciudad.configurar_cruce(nodo_c, estado_obj)
 			cambio = true
 	if cambio:
 		mobiliario.forzar_reconstruccion()
+		senaletica.limpiar()
+		demarcaciones.limpiar()
 		refrescar_capas_urbanas()
 		juego.menu.cambios = true
 	return cambio
@@ -1404,6 +1462,7 @@ func _ejecutar_borrado_entidad(ent: Dictionary, confirmado := false) -> bool:
 			return false
 		aviso_vial_hasta = 0
 		ciudad.demoler(id_b)
+		_hist_extra_redo.clear()
 		sel_entidad.clear()
 		seleccion = -1
 		resultado = "Eliminado: " + etq
@@ -1458,15 +1517,17 @@ func borrar() -> void:
 
 func historia(rehacer: bool) -> void:
 	var pila_ext: Array[Dictionary] = _hist_extra_redo if rehacer else _hist_extra_undo
-	if not pila_ext.is_empty() and (rehacer or ciudad.historial.is_empty() or _hist_extra_undo.size() > 0):
-		# Adaptador local para deshacer/rehacer extras (mobiliario, señales, controles y tandas de postes).
-		var op_ext: Dictionary = pila_ext.pop_back()
-		if _aplicar_op_extra(op_ext, not rehacer):
-			var dest: Array[Dictionary] = _hist_extra_undo if rehacer else _hist_extra_redo
-			dest.append(op_ext)
-			resultado = ("Rehecho: " if rehacer else "Deshecho: ") + str(op_ext.accion)
-			mostrar_hasta = Time.get_ticks_msec() + 2200
-			detalle.text = resultado
+	if not pila_ext.is_empty():
+		var len_tope := int(pila_ext.back().get("ciudad_len", -1))
+		if len_tope == ciudad.historial.size():
+			var op_ext: Dictionary = pila_ext.pop_back()
+			if _aplicar_op_extra(op_ext, not rehacer):
+				var dest: Array[Dictionary] = _hist_extra_undo if rehacer else _hist_extra_redo
+				dest.append(op_ext)
+				resultado = ("Rehecho: " if rehacer else "Deshecho: ") + str(op_ext.accion)
+				mostrar_hasta = Time.get_ticks_msec() + 2200
+				detalle.text = resultado
+				return
 			return
 	var pila: Array = ciudad.futuros if rehacer else ciudad.historial
 	if not pila.is_empty():
@@ -1553,7 +1614,7 @@ func entrada(e: InputEvent) -> bool:
 			_limpiar_arrastre_postes()
 			cancelar()
 			return true
-		if e.pressed and e.button_index==MOUSE_BUTTON_LEFT and not e.double_click:
+		if e.pressed and e.button_index==MOUSE_BUTTON_LEFT and not e.double_click and not e.is_echo():
 			if get_global_rect().has_point(e.position):
 				return true
 			var p := punto(e.position)
@@ -1718,12 +1779,16 @@ func confirmar(p: Vector2) -> void:
 			return
 		if extra_clave.begins_with("ctrl_"):
 			var tc := extra_clave.trim_prefix("ctrl_")
+			var antes_c: Dictionary = (ciudad.controles_cruce.get(extra_nodo, {}) as Dictionary).duplicate(true)
+			var desp_c: Dictionary = {}
 			if tc=="ninguno":
 				ciudad.quitar_control_cruce(extra_nodo)
 				resultado = "Control retirado del cruce %s"%str(extra_nodo)
 			else:
-				ciudad.configurar_cruce(extra_nodo,{tipo=tc,ciclo=37.0})
+				desp_c = {tipo=tc,ciclo=37.0}
+				ciudad.configurar_cruce(extra_nodo, desp_c)
 				resultado = "Cruce %s → %s"%[str(extra_nodo),tc.to_upper()]
+			_registrar_hist_extra("alta", [{"clase": "control", "id": extra_nodo, "datos_antes": antes_c, "datos_despues": desp_c.duplicate(true), "datos": desp_c.duplicate(true)}])
 			juego.menu.cambios = true
 			mostrar_hasta = Time.get_ticks_msec()+2500
 			detalle.text = resultado
@@ -1736,6 +1801,7 @@ func confirmar(p: Vector2) -> void:
 				val = int(raw.get_slice("_",2))
 			var res := ciudad.colocar_senal(ts,extra_pos,extra_giro,extra_via,val)
 			if not res.is_empty():
+				_registrar_hist_extra("alta", [{"clase": "senal", "id": int(res.id), "id_actual": int(res.id), "datos": res.duplicate(true)}])
 				juego.menu.cambios = true
 				resultado = "Señal colocada: %s"%str(NOMBRES_EXTRA.get(extra_clave,ts))
 				mostrar_hasta = Time.get_ticks_msec()+2500
@@ -1782,6 +1848,7 @@ func confirmar(p: Vector2) -> void:
 			control = cursor
 			return
 	if ciudad.confirmar(propuesta):
+		_hist_extra_redo.clear()
 		seleccion = propuesta.id
 		limpiar()
 		if modo in [3,4,5]:
@@ -2266,10 +2333,7 @@ func _prever_extra(p: Vector2, g: Geo) -> void:
 	extra_valido = false
 	extra_via = -1
 	if extra_clave.begins_with("pav_") or extra_clave.begins_with("ctrl_"):
-		if is_instance_valid(fantasma_extra):
-			fantasma_extra.free()
-			fantasma_extra = null
-		_fantasma_clave = ""
+		_limpiar_fantasma_extra()
 	if extra_clave.begins_with("pav_"):
 		var centro_p := p.round() if ajuste else p
 		extra_pos = centro_p
@@ -2361,23 +2425,23 @@ func _prever_extra(p: Vector2, g: Geo) -> void:
 			detalle.text = "%s · vía #%d · G %s · R girar (15°)"%[str(NOMBRES_EXTRA.get(extra_clave,raw)),extra_via,"imán" if ajuste else "libre"]
 			if not extra_valido:
 				detalle.text += " · Ocupa una calzada"
-			fantasma_extra = senaletica.crear_preview(raw)
-			if fantasma_extra:
-				fantasma_extra.position = Vector3(extra_pos.x,ciudad.altura(extra_pos),extra_pos.y)
-				fantasma_extra.rotation.y = -extra_giro
-				grupo.add_child(fantasma_extra)
+			var pv_s := _asegurar_fantasma_extra(extra_clave, func() -> Node3D: return senaletica.crear_preview(raw))
+			if pv_s:
+				pv_s.position = Vector3(extra_pos.x,ciudad.altura(extra_pos),extra_pos.y)
+				pv_s.rotation.y = -extra_giro
 		elif not ajuste:
 			extra_pos = p
 			extra_giro = giro
 			extra_valido = true if es_resalto else ciudad.punto_libre_de_calzadas(extra_pos,0.40)
 			detalle.text = "%s · modo libre · R girar (15°)"%str(NOMBRES_EXTRA.get(extra_clave,raw))
-			fantasma_extra = senaletica.crear_preview(raw)
-			if fantasma_extra:
-				fantasma_extra.position = Vector3(extra_pos.x,ciudad.altura(extra_pos),extra_pos.y)
-				fantasma_extra.rotation.y = -extra_giro
-				grupo.add_child(fantasma_extra)
+			var pv_s2 := _asegurar_fantasma_extra(extra_clave, func() -> Node3D: return senaletica.crear_preview(raw))
+			if pv_s2:
+				pv_s2.position = Vector3(extra_pos.x,ciudad.altura(extra_pos),extra_pos.y)
+				pv_s2.rotation.y = -extra_giro
 		else:
 			extra_pos = p
+			if is_instance_valid(fantasma_extra):
+				fantasma_extra.hide()
 			detalle.text = "Acerca el cursor a una vía (o pulsa G para modo libre)"
 	else:
 		var tm := extra_clave.trim_prefix("mob_")
@@ -2438,16 +2502,10 @@ func _prever_extra(p: Vector2, g: Geo) -> void:
 			detalle.text = str(NOMBRES_EXTRA.get(extra_clave,tm))+(" · Clic colocar · R girar (15°) · G %s"%("imán" if ajuste else "libre") if extra_valido else " · "+err_m)
 		var cfg_arb := {"especie": arbol_especie, "copa": arbol_copa, "edad": arbol_edad, "tamano": arbol_tamano, "semilla": arbol_semilla} if tm == "arbol_urbano" else {}
 		var fk := extra_clave + ("|%s|%s|%s|%.2f|%d" % [arbol_especie, arbol_copa, arbol_edad, arbol_tamano, arbol_semilla] if tm == "arbol_urbano" else "")
-		if fk != _fantasma_clave or not is_instance_valid(fantasma_extra):
-			if is_instance_valid(fantasma_extra):
-				fantasma_extra.free()
-			fantasma_extra = mobiliario.crear_preview(tm, cfg_arb)
-			_fantasma_clave = fk
-			if fantasma_extra:
-				grupo.add_child(fantasma_extra)
-		if fantasma_extra:
-			fantasma_extra.position = Vector3(extra_pos.x,ciudad.altura(extra_pos),extra_pos.y)
-			fantasma_extra.rotation.y = -extra_giro
+		var pv_m := _asegurar_fantasma_extra(fk, func() -> Node3D: return mobiliario.crear_preview(tm, cfg_arb))
+		if pv_m:
+			pv_m.position = Vector3(extra_pos.x,ciudad.altura(extra_pos),extra_pos.y)
+			pv_m.rotation.y = -extra_giro
 	for i in 24:
 		linea(g,extra_pos+Vector2.from_angle(TAU*i/24.)*1.0,extra_pos+Vector2.from_angle(TAU*(i+1)/24.)*1.0,.09)
 	tinta.albedo_color = Color("6bb695") if extra_valido else Color("da7666")

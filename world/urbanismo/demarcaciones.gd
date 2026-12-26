@@ -15,6 +15,7 @@ const Y_OFF := 0.026
 
 var _mat := ShaderMaterial.new()
 var _revision_cache := -1
+var _ciudad_id_cache := -1
 var _cebras_info: Array[Dictionary] = []
 var overrides_cebras: Dictionary = {} # "<nodo>|<via_id>|<signo_hacia>" -> "auto"|"forzar"|"desactivar"
 
@@ -157,9 +158,22 @@ func _evaluar_cebra(ciudad: Ciudad, n: Vector2i, brazo: Dictionary, brazos: Arra
 		return true
 	return false
 
+func limpiar() -> void:
+	_revision_cache = -1
+	_ciudad_id_cache = -1
+	overrides_cebras.clear()
+	for c in get_children():
+		remove_child(c)
+		c.queue_free()
+	_cebras_info.clear()
+
 func reconstruir(ciudad: Ciudad) -> void:
-	if not ciudad or _revision_cache == ciudad.revision:
+	if not ciudad:
 		return
+	var cid := ciudad.get_instance_id()
+	if _ciudad_id_cache == cid and _revision_cache == ciudad.revision:
+		return
+	_ciudad_id_cache = cid
 	_revision_cache = ciudad.revision
 	for c in get_children():
 		remove_child(c)
