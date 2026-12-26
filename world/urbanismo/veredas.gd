@@ -271,7 +271,7 @@ func _construir_via(ciudad: Ciudad, v: Dictionary, lado_cfg: String, ancho: floa
 			else:
 				var n_top := (puntos_out[i] - puntos_in[i]).cross(puntos_in[i + 1] - puntos_in[i]).normalized()
 				if n_top.y < 0.0: n_top = -n_top
-				_cara_orientada(g, puntos_in[i], puntos_out[i], puntos_out[i + 1], puntos_out[i + 1], col_piso, n_top)
+				_cara_orientada(g, puntos_in[i], puntos_out[i], puntos_out[i + 1], puntos_in[i + 1], col_piso, n_top)
 			# Faldón exterior asentado al terreno (+n_avg).
 			_cara_orientada(g, puntos_out[i], puntos_faldon[i], puntos_faldon[i + 1], puntos_out[i + 1], COLOR_SOLERA, n_avg)
 	if g.puntos.is_empty():
