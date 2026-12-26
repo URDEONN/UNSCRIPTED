@@ -1,5 +1,18 @@
 # Validación y regresión
 
+## Urbanismo V2.1 (rama `fix/urbanismo-v2-1-antigravity`)
+
+- **Entorno:** Windows PowerShell `5.1.26100.10248`, Godot `4.8.stable.official.6b1d9928d`, Vulkan `1.4.341` Forward+, `NVIDIA GeForce RTX 3050 Laptop GPU`, semilla `37127`, `1280×720`.
+- **Suite nueva `tests/urbanismo_v21/`:**
+  - `test_p0_senales_historial_mundos.gd` (headless): `TEST_P0_SENALES_HISTORIAL_OK` (300 movimientos → 0 señales creadas, <=1 preview; 100 señales + resalto + Ctrl+Z/Y; orden cronológico; 10 mundos aislados).
+  - `test_p0_rendimiento_via0_y_pintura.gd` (Vulkan Forward+): `TEST_P0_PERF_OK graf=true` (`sin_sel` 124,6 FPS · 8,03 ms · 623 draws; `calle_corta` 136,3 FPS; `calle_larga` 145,3 FPS; `via_0` 143,9 FPS · 6,95 ms · 622 draws; `repintados_100` avg `5,33 ms` max `71,58 ms`; `arrastre_300` total `211,26 ms` avg `0,70 ms`).
+  - `test_p1_p10_y_vegetacion.gd` (headless): `TEST_P1_P10_VEG_OK` (P10 limpio en 4 orientaciones/pendientes, 6 plazas intactas, despeje permanente, árbol manual protegido, borrador no restaura, Ctrl+Z restaura).
+  - `test_p1_cables_y_preview.gd` (headless): `TEST_P1_CABLES_OK` (variantes lógicas, desconexión manual sin autoreconexión, sin poste fantasma, catenaria real, Ctrl+Z/Y).
+  - `test_p1_p2_veredas_circulos_rotacion.gd` (headless): `TEST_P1_P2_VEREDAS_CIRCULOS_ROT_OK nodos_vereda=4` (normales superiores válidas en ambos costados, 4 materiales, UI/preview `Veredas`, `_circulo_suave`, rotación `R`/`Mayús+R`).
+  - `capturas_v21.gd -- --fase=antes|despues` (Vulkan Forward+, `1280×720`): `CAPTURAS_V21_OK fase=despues` (`METRICA_P01 delta=1 sen_fin=0`, 8 PNG en `captures/urbanismo_v21/despues/` inspeccionados).
+- **Regresión y diagnóstico:** `red_electrica_v2.gd` (`RED_ELECTRICA_V2_OK`), `regresion_hotfix_v2.gd` (`REGRESION_HOTFIX_V2_OK postes_arrastre=2`), `urbanismo_integral_escenarios.gd` (`URBANISMO_INTEGRAL_OK`), `Diagnostico.ps1` y `Validar-Proyecto.ps1 -Grafica` (`Importacion OK`, `SCRIPTS 171 FALLOS 0`, `RURAL_TEST_OK`, `VALIDACION_OK`).
+- **Aislamiento:** `git diff --name-only 0296ef4..HEAD` confirmó 0 archivos reservados a Codex modificados. Informe completo en [HOTFIX_URBANISMO_V21.md](HOTFIX_URBANISMO_V21.md).
+
 ## Urbanismo V2 · Hotfix de pruebas reales
 
 - **Entorno:** Windows PowerShell `5.1.26100.10248`, Godot `4.8.stable.official.6b1d9928d`, Vulkan `1.4.341` Forward+, `NVIDIA GeForce RTX 3050 Laptop GPU`.
