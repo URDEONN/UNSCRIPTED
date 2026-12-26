@@ -115,10 +115,16 @@ func _malla(tipo: String) -> ArrayMesh:
 			_caja(g, 0, 0.06, 0, 1.18, 0.12, 1.18, HORMIGON)
 			_caja(g, 0, 0.10, 0, 0.88, 0.07, 0.88, TIERRA_OSC)
 		"reja":
-			for i in 6:
-				_caja(g, lerpf(-1.2, 1.2, float(i) / 5.0), 0.55, 0, 0.06, 1.1, 0.06, ACERO)
-			_caja(g, 0, 0.92, 0, 2.5, 0.06, 0.07, ACERO)
-			_caja(g, 0, 0.26, 0, 2.5, 0.06, 0.07, ACERO)
+			# Módulo de reja residencial urbana (2.5 m) con zócalo, pilares y barrotes.
+			_caja(g, 0, 0.08, 0, 2.50, 0.16, 0.16, HORMIGON)
+			for sx: float in [-1.20, 1.20]:
+				_caja(g, sx, 0.58, 0, 0.12, 1.00, 0.12, ACERO)
+				_caja(g, sx, 1.10, 0, 0.16, 0.06, 0.16, GRIS)
+			for i in 7:
+				var bx := lerpf(-1.02, 1.02, float(i) / 6.0)
+				_caja(g, bx, 0.60, 0, 0.045, 0.88, 0.045, ACERO)
+			_caja(g, 0, 0.96, 0, 2.42, 0.055, 0.065, ACERO)
+			_caja(g, 0, 0.28, 0, 2.42, 0.055, 0.065, ACERO)
 		"hidrante":
 			g.vara(Vector3(0, 0, 0), Vector3(0, 0.72, 0), 0.13, 0.12, ROJO, 6)
 			_caja(g, 0, 0.52, 0, 0.36, 0.14, 0.14, ROJO)

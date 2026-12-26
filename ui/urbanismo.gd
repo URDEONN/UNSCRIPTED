@@ -2,6 +2,7 @@ extends PanelContainer
 
 const Estilo = preload("res://ui/estilo_comarca.gd")
 const Ciudad = preload("res://simulation/urbanismo/ciudad.gd")
+const CatEdif = preload("res://simulation/urbanismo/catalogo_edificios.gd")
 const Barrio = preload("res://simulation/urbanismo/barrio.gd")
 const Obras = preload("res://world/urbanismo/obras.gd")
 const Arq = preload("res://world/urbanismo/arquitectura.gd")
@@ -1191,9 +1192,21 @@ func prever(p: Vector2) -> void:
 		propuesta = ciudad.proponer(tipo,p,giro,ajuste,Vector2(ancho,20))
 		error = propuesta.error
 		contorno(g,propuesta)
-		linea(g,propuesta.acceso,propuesta.frente,.19)
-		if propuesta.garaje:
-			linea(g,propuesta.entrada,propuesta.salida,.34)
+		if modo != 2:
+			var var_p: int = int(propuesta.get("variante", int(propuesta.id) % 6))
+			var puertas_p: Array[Dictionary] = CatEdif.puertas_locales(tipo, var_p)
+			if not puertas_p.is_empty() and int(propuesta.via) >= 0 and ciudad.vias.has(int(propuesta.via)):
+				var c_via_p: Curve2D = ciudad.vias[int(propuesta.via)].curva
+				for pt_p: Dictionary in puertas_p:
+					var ap_p: Vector2 = CatEdif.local_a_mundo_2d(propuesta, pt_p.pos)
+					var fp_p: Vector2 = c_via_p.get_closest_point(ap_p)
+					linea(g, ap_p, fp_p, .19)
+			else:
+				linea(g,propuesta.acceso,propuesta.frente,.19)
+			if CatEdif.tiene_garaje(tipo):
+				linea(g,propuesta.entrada,propuesta.salida,.34)
+		else:
+			linea(g,propuesta.acceso,propuesta.frente,.19)
 		var h: float = propuesta.maximo-propuesta.minimo
 		if h>1:
 			aviso = " · Nivelación"
@@ -1208,6 +1221,47 @@ func prever(p: Vector2) -> void:
 		detalle.text = error+"   /   "+detalle.text if modo!=1 else "%s · %.1f m   /   %s"%[tipo,propuesta.largo,error]
 	marcas.mesh = g.malla()
 	marcas.show()
+
+func _validar_reja_magnetica(pos: Vector2, dir_via: Vector2, v_rj: Dictionary, ac_w: float) -> String:
+	var base_err := ciudad.validar_mobiliario(pos, "reja")
+	# Asegurar que ninguno de los extremos del segmento (2.5 m) invada calzada o vereda.
+	var ext_a := pos - dir_via * 1.25
+	var ext_b := pos + dir_via * 1.25
+	var min_dist_eje := float(v_rj.calzada) * 0.5 + ac_w + 0.12
+	for pt_s: Vector2 in [ext_a, pos, ext_b]:
+		var q_s: Vector2 = v_rj.curva.get_closest_point(pt_s)
+		if pt_s.distance_to(q_s) < min_dist_eje:
+			return "Colocar detrás de la vereda"
+		if not ciudad.punto_libre_de_calzadas(pt_s, 0.35):
+			return "No invadir calzada"
+	return _validar_reja_segmento(pos, dir_via, base_err)
+
+func _validar_reja_segmento(pos: Vector2, dir_seg: Vector2, err_previo: String) -> String:
+	if not err_previo.is_empty():
+		return err_previo
+	var a := pos - dir_seg * 1.25
+	var b := pos + dir_seg * 1.25
+	for o: Dictionary in ciudad.objetos.values():
+		if o.clase != "obra" or int(o.via) < 0 or not ciudad.vias.has(int(o.via)):
+			continue
+		if pos.distance_to(o.p) > o.tam.length() + 14.0:
+			continue
+		var v_o: Dictionary = ciudad.vias[int(o.via)]
+		var var_o: int = int(o.get("variante", int(o.id) % 6))
+		for pt_o: Dictionary in CatEdif.puertas_locales(str(o.tipo), var_o):
+			var ap: Vector2 = CatEdif.local_a_mundo_2d(o, pt_o.pos)
+			var fp: Vector2 = v_o.curva.get_closest_point(ap)
+			if Geometry2D.segment_intersects_segment(a, b, ap, fp) != null:
+				return "No bloquear acceso peatonal"
+			if a.distance_to(Geometry2D.get_closest_point_to_segment(a, ap, fp)) < 0.70 or b.distance_to(Geometry2D.get_closest_point_to_segment(b, ap, fp)) < 0.70:
+				return "No bloquear acceso peatonal"
+		if CatEdif.tiene_garaje(str(o.tipo)):
+			for pl: Dictionary in Ciudad.plazas_edificio(o, ciudad.vias):
+				var vp: Vector2 = pl.punto
+				var ep: Vector2 = pl.entrada_calzada
+				if Geometry2D.segment_intersects_segment(a, b, vp, ep) != null:
+					return "No bloquear acceso vehicular"
+	return ""
 
 func _prever_extra(p: Vector2, g: Geo) -> void:
 	extra_valido = false
@@ -1334,6 +1388,26 @@ func _prever_extra(p: Vector2, g: Geo) -> void:
 				extra_pos = p.round()
 				extra_giro = giro
 		var err_m := ciudad.validar_mobiliario(extra_pos,tm)
+		# Modo magnético específico para rejas residenciales: detrás de la vereda y sin bloquear accesos.
+		if tm == "reja" and ajuste and ref.id > 0 and ref.d <= 16.0:
+			var v_rj: Dictionary = ciudad.vias[ref.id]
+			var s_rj: float = float(ref.s)
+			var dir_rj: Vector2 = (v_rj.curva.sample_baked(minf(v_rj.largo, s_rj + 0.6)) - v_rj.curva.sample_baked(maxf(0.0, s_rj - 0.6))).normalized()
+			if dir_rj.length_squared() < 0.01:
+				dir_rj = Vector2.RIGHT
+			var der_rj := Ciudad.derecha_2d(dir_rj)
+			var lado_rj := 1.0 if (p - ref.p).dot(der_rj) >= 0.0 else -1.0
+			var ac_cfg_rj: Dictionary = v_rj.get("acera_cfg", Ciudad.acera_defecto(v_rj.tipo, v_rj.perfil))
+			var ac_lado_rj := str(ac_cfg_rj.get("lado", "ninguno"))
+			var tiene_ac_lado := (ac_lado_rj == "ambos") or (ac_lado_rj == "derecha" and lado_rj > 0.0) or (ac_lado_rj == "izquierda" and lado_rj < 0.0)
+			var ac_w_rj := float(ac_cfg_rj.get("ancho", Ciudad.ACERA)) if tiene_ac_lado else 0.0
+			var dist_reja := float(v_rj.calzada) * 0.5 + ac_w_rj + 0.28
+			extra_pos = ref.p + der_rj * lado_rj * dist_reja
+			extra_giro = Ciudad.giro_hacia(-der_rj * lado_rj) + giro
+			extra_via = int(ref.id)
+			err_m = _validar_reja_magnetica(extra_pos, dir_rj, v_rj, ac_w_rj)
+		elif tm == "reja":
+			err_m = _validar_reja_segmento(extra_pos, Vector2.RIGHT.rotated(extra_giro), err_m)
 		extra_valido = err_m.is_empty()
 		detalle.text = str(NOMBRES_EXTRA.get(extra_clave,tm))+(" · Clic colocar · R girar (15°) · G %s"%("imán" if ajuste else "libre") if extra_valido else " · "+err_m)
 		fantasma_extra = mobiliario.crear_preview(tm)
@@ -1453,19 +1527,37 @@ func mostrar(o: Dictionary) -> void:
 	if o.etapa<5 or o.via<0:
 		return
 	var g := Geo.new()
-	var a_p: Vector2 = o.acceso
-	var b_p: Vector2 = o.frente
-	var largo_p := a_p.distance_to(b_p)-float(ciudad.vias[o.via].ancho)*.5+.05
-	var dir_p := a_p.direction_to(b_p)
-	for i in ceili(maxf(0.,largo_p)*2):
-		linea(g,a_p+dir_p*i*.5,a_p+dir_p*minf(largo_p,(i+1)*.5),.72,Color.WHITE.darkened(.15 if i%4==0 else .045))
-	for pl: Dictionary in Ciudad.plazas_edificio(o,ciudad.vias):
-		var ap: Vector2 = pl.punto
-		var bp: Vector2 = pl.entrada_calzada
-		var l_d := ap.distance_to(bp)-float(ciudad.vias[o.via].calzada)*.5+.05
-		var d_d := ap.direction_to(bp)
-		for i in ceili(maxf(0.,l_d)*2):
-			linea(g,ap+d_d*i*.5,ap+d_d*minf(l_d,(i+1)*.5),1.55,Color.WHITE.darkened(.18 if i%4==0 else .06))
+	var var_o: int = int(o.get("variante", int(o.id) % 6))
+	var v_obj: Dictionary = ciudad.vias[o.via]
+	var puertas_o: Array[Dictionary] = CatEdif.puertas_locales(str(o.tipo), var_o)
+	var b_acera: float = float(v_obj.calzada) * 0.5
+	var ac_cfg_o: Dictionary = v_obj.get("acera_cfg", Ciudad.acera_defecto(v_obj.tipo, v_obj.perfil))
+	var ac_lado_o := str(ac_cfg_o.get("lado", "ninguno"))
+	var ac_w_o := float(ac_cfg_o.get("ancho", Ciudad.ACERA)) if ac_lado_o != "ninguno" else 0.0
+	if not puertas_o.is_empty():
+		for pt_o: Dictionary in puertas_o:
+			var a_p: Vector2 = CatEdif.local_a_mundo_2d(o, pt_o.pos)
+			var b_p: Vector2 = v_obj.curva.get_closest_point(a_p)
+			var largo_p := a_p.distance_to(b_p) - (b_acera + ac_w_o) + 0.08
+			var dir_p := a_p.direction_to(b_p)
+			if largo_p > 0.20:
+				for i in ceili(maxf(0., largo_p) * 2.0):
+					linea(g, a_p + dir_p * i * 0.5, a_p + dir_p * minf(largo_p, (i + 1) * 0.5), 0.56, Color.WHITE.darkened(.15 if i % 4 == 0 else .045))
+	else:
+		var a_p0: Vector2 = o.acceso
+		var b_p0: Vector2 = o.frente
+		var largo_p0 := a_p0.distance_to(b_p0) - float(v_obj.ancho) * .5 + .05
+		var dir_p0 := a_p0.direction_to(b_p0)
+		for i in ceili(maxf(0., largo_p0) * 2):
+			linea(g, a_p0 + dir_p0 * i * .5, a_p0 + dir_p0 * minf(largo_p0, (i + 1) * .5), .62, Color.WHITE.darkened(.15 if i % 4 == 0 else .045))
+	if CatEdif.tiene_garaje(str(o.tipo)):
+		for pl: Dictionary in Ciudad.plazas_edificio(o, ciudad.vias):
+			var ap: Vector2 = pl.punto
+			var bp: Vector2 = pl.entrada_calzada
+			var l_d := ap.distance_to(bp) - float(v_obj.calzada) * .5 + .05
+			var d_d := ap.direction_to(bp)
+			for i in ceili(maxf(0., l_d) * 2):
+				linea(g, ap + d_d * i * .5, ap + d_d * minf(l_d, (i + 1) * .5), 1.45, Color.WHITE.darkened(.18 if i % 4 == 0 else .06))
 	if not g.puntos.is_empty():
 		var camino := MeshInstance3D.new()
 		camino.mesh = g.malla()

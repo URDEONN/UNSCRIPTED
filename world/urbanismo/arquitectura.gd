@@ -150,35 +150,96 @@ func _carport_lateral(gx: float, gz: float, pw: float, pd: float, techo_c: Color
 	var y_ext := 2.32
 	techo_un_agua(gx, y_ext, y_int, gz, pw + .15, pd + .2, techo_c, lado < 0)
 
-## Cierros y vegetación de parcela diferenciados según semilla para evitar repetición.
-func _cerco_frente(x_ini: float, x_fin: float, z_cerco: float, estilo: int, variante: int) -> void:
-	var cx := (x_ini + x_fin) * .5
-	var largo := absf(x_fin - x_ini)
-	if largo < 1.0:
+## Helper para convertir puertas del descriptor en aberturas de cerco (x_centro, ancho_libre).
+func _aberturas_de_puertas(puertas: Array[Dictionary], ancho_porton := 1.44) -> Array[Vector2]:
+	var ab: Array[Vector2] = []
+	for pt: Dictionary in puertas:
+		if bool(pt.get("abrir_porton", true)):
+			ab.append(Vector2(float((pt.pos as Vector2).x), maxf(ancho_porton, float(pt.get("ancho", 1.12)) + 0.30)))
+	return ab
+
+## Cierros residenciales chilenos con aberturas reales y portones peatonales alineados a cada puerta.
+func _tramo_cerco(xa: float, xb: float, z_cerco: float, estilo: int, variante: int) -> void:
+	var largo := xb - xa
+	if largo < 0.35:
 		return
+	var cx := (xa + xb) * .5
 	match estilo % 4:
-		0: # Reja fierro negra
-			var n := maxi(2, int(largo / .52))
-			for i in n:
-				var px := lerpf(x_ini, x_fin, float(i) / maxf(1, n - 1))
-				caja(px, .46, z_cerco, .06, .92, .06, HIERRO)
-			caja(cx, .76, z_cerco, largo, .05, .06, HIERRO)
-			caja(cx, .24, z_cerco, largo, .05, .06, HIERRO)
-		1: # Picket madera sureña
+		0: # Reja fierro negra con zócalo bajo y pilares
+			caja(cx, .09, z_cerco, largo, .18, .18, BASE)
+			var n_pil := maxi(2, int(ceil(largo / 2.4)) + 1)
+			for i in n_pil:
+				var px := lerpf(xa, xb, float(i) / maxf(1.0, float(n_pil - 1)))
+				caja(px, .56, z_cerco, .10, .92, .10, HIERRO)
+			var n_bar := maxi(2, int(round(largo / .32)))
+			for i in n_bar:
+				var bx := lerpf(xa + .08, xb - .08, float(i) / maxf(1.0, float(n_bar - 1)))
+				caja(bx, .58, z_cerco, .042, .80, .042, HIERRO)
+			caja(cx, .90, z_cerco, largo, .05, .06, HIERRO)
+			caja(cx, .30, z_cerco, largo, .05, .06, HIERRO)
+		1: # Cerco de madera sureña con postes oscuros y listones espaciados
 			var col := MADERA_CLARA if variante % 2 == 0 else MARCO
-			var n := maxi(2, int(largo / .44))
-			for i in n:
-				var px := lerpf(x_ini, x_fin, float(i) / maxf(1, n - 1))
-				caja(px, .44, z_cerco, .11, .88, .05, col)
-			caja(cx, .58, z_cerco - .04, largo, .07, .05, MADERA)
-		2: # Murete bajo de ladrillo/piedra
-			caja(cx, .34, z_cerco, largo, .68, .22, LADRILLO if variante % 2 == 0 else PIEDRA)
-			caja(cx, .70, z_cerco, largo + .06, .08, .28, BASE)
+			var n_p := maxi(2, int(round(largo / .36)))
+			for i in n_p:
+				var px := lerpf(xa + .06, xb - .06, float(i) / maxf(1.0, float(n_p - 1)))
+				caja(px, .46, z_cerco, .10, .92, .045, col)
+			caja(cx, .66, z_cerco - .04, largo, .07, .05, MADERA_OSC)
+			caja(cx, .28, z_cerco - .04, largo, .07, .05, MADERA_OSC)
+			for sx: float in [xa, xb]:
+				caja(sx, .52, z_cerco, .11, 1.04, .11, MADERA_OSC)
+		2: # Murete bajo de ladrillo/piedra + reja metálica superior
+			var mat_m := LADRILLO if variante % 2 == 0 else PIEDRA
+			caja(cx, .26, z_cerco, largo, .52, .22, mat_m)
+			caja(cx, .54, z_cerco, largo + .04, .06, .27, BASE)
+			var n_b2 := maxi(2, int(round(largo / .34)))
+			for i in n_b2:
+				var bx2 := lerpf(xa + .08, xb - .08, float(i) / maxf(1.0, float(n_b2 - 1)))
+				caja(bx2, .77, z_cerco, .042, .42, .042, HIERRO)
+			caja(cx, .96, z_cerco, largo, .05, .06, HIERRO)
 		3: # Seto vivo ornamental (matas orgánicas paleta oliva UNSCRIPTED)
-			var n_s := maxi(2, int(round(largo / 0.85)))
+			var n_s := maxi(2, int(round(largo / 0.90)))
 			for i in n_s:
-				var px := lerpf(x_ini + 0.3, x_fin - 0.3, float(i) / maxf(1.0, float(n_s - 1)))
+				var px := lerpf(xa + 0.25, xb - 0.25, float(i) / maxf(1.0, float(n_s - 1)))
 				jardin(px, z_cerco, variante * 31 + i * 17 + int(absf(px) * 5.0))
+
+func _porton_peatonal(x_c: float, ancho: float, z_cerco: float, estilo: int, variante: int) -> void:
+	var hw := ancho * .5
+	var col_pil := (MADERA_OSC if (estilo % 4) == 1 else (LADRILLO if (estilo % 4) == 2 and variante % 2 == 0 else (PIEDRA if (estilo % 4) == 2 else HIERRO)))
+	var alto_pil := 1.12
+	for s: int in [-1, 1]:
+		var px := x_c + float(s) * hw
+		var gr := .18 if (estilo % 4) == 2 else .13
+		caja(px, alto_pil * .5, z_cerco, gr, alto_pil, gr, col_pil)
+		caja(px, alto_pil + .04, z_cerco, gr + .05, .08, gr + .05, BASE if (estilo % 4) == 2 else HIERRO)
+	# Hoja peatonal entreabierta hacia el interior (-Z) para dar lectura clara de acceso abierto.
+	var col_hoja := MADERA_CLARA if (estilo % 4) == 1 else HIERRO
+	var hoja_w := maxf(.55, ancho * .68)
+	var x_bis := x_c - hw + .10
+	caja(x_bis + .06, .52, z_cerco - hoja_w * .5, .055, .90, hoja_w, col_hoja)
+	caja(x_bis + .06, .92, z_cerco - hoja_w * .5, .07, .06, hoja_w + .02, col_hoja)
+	caja(x_bis + .06, .18, z_cerco - hoja_w * .5, .07, .06, hoja_w + .02, col_hoja)
+
+func _cerco_frente(x_ini: float, x_fin: float, z_cerco: float, estilo: int, variante: int, aberturas: Array[Vector2] = []) -> void:
+	var xa := minf(x_ini, x_fin)
+	var xb := maxf(x_ini, x_fin)
+	if xb - xa < 0.8:
+		return
+	var cortes: Array[Vector2] = []
+	for ab: Vector2 in aberturas:
+		var l_ab := ab.x - ab.y * .5
+		var r_ab := ab.x + ab.y * .5
+		if r_ab <= xa + .1 or l_ab >= xb - .1:
+			continue
+		cortes.append(Vector2(maxf(xa, l_ab), minf(xb, r_ab)))
+	cortes.sort_custom(func(a: Vector2, b: Vector2) -> bool: return a.x < b.x)
+	var cursor := xa
+	for c_ab: Vector2 in cortes:
+		if c_ab.x - cursor >= .35:
+			_tramo_cerco(cursor, c_ab.x, z_cerco, estilo, variante)
+		_porton_peatonal((c_ab.x + c_ab.y) * .5, maxf(.95, c_ab.y - c_ab.x), z_cerco, estilo, variante)
+		cursor = maxf(cursor, c_ab.y)
+	if xb - cursor >= .35:
+		_tramo_cerco(cursor, xb, z_cerco, estilo, variante)
 
 func _paleta_muro(tipo: String, variante: int) -> Color:
 	var v := variante % 3
@@ -313,8 +374,9 @@ func _gen_r01(w: float, d: float, z: float, muro: Color, cubierta: Color, lado: 
 	# Zócalos laterales y cantería.
 	for i: int in [-1, 1]:
 		caja(i * (w * .5 + .04), .60, 0, .14, .50, d, PIEDRA)
-	# Fachada principal (+Z) totalmente despejada: puerta + pequeño alero + ventanal.
-	var px := -sl * 1.1
+	# Fachada principal (+Z) totalmente despejada: puerta desde descriptor + alero + ventanal.
+	var puertas_r01 := CatEdif.puertas_locales("R01", v)
+	var px: float = (puertas_r01[0].pos as Vector2).x
 	var wx := sl * 1.55
 	puerta(px, 1.44, z, MADERA_OSC)
 	caja(px, 2.74, z + .58, 1.95, .14, 1.15, cubierta)
@@ -327,15 +389,18 @@ func _gen_r01(w: float, d: float, z: float, muro: Color, cubierta: Color, lado: 
 	caja(0, 1.86, -z - .08, 1.8, 1.25, .14, MARCO)
 	caja(0, 1.86, -z - .14, 1.6, 1.08, .08, VIDRIO)
 	# Cobertizo/garaje estrictamente AL COSTADO de la cabaña, nunca delante de la puerta.
-	var gx := sl * (w * .5 + 1.55)
+	var gx := CatEdif.x_garaje_local("R01", v)
 	_carport_lateral(gx, .35, 3.0, 5.1, cubierta.darkened(.06), lado, 2.95, true)
 	if nivel == 5:
 		caja(px, .12, z + .52, 1.75, .24, .65, PIEDRA)
 		caja(px, .06, z + 1.05, 1.65, .12, .55, BASE)
-		# Antejardín y cerco variado solo en el lado despejado de la cabaña.
+		# Sendero peatonal desde la puerta hasta el portón en la reja.
+		var z_c01 := CatEdif.cerco_z_local("R01")
+		caja(px, .045, (z + z_c01) * .5, 1.12, .08, maxf(.5, z_c01 - z), CONCRETO_PAD)
+		# Antejardín y cerco variado con portón peatonal alineado a la puerta.
 		jardin(wx, z + 1.6, v * 13 + 3)
 		jardin(px - sl * 1.6, z + 1.5, v * 19 + 7)
-		_cerco_frente(-w * .48, w * .48, z + 2.55, v, v)
+		_cerco_frente(-w * .48, w * .48, z_c01, v, v, _aberturas_de_puertas(puertas_r01))
 		# Patio trasero discreto.
 		caja(-sl * 1.2, .05, -z - 1.1, 3.4, .10, 2.1, MADERA_CLARA)
 
@@ -350,20 +415,23 @@ func _gen_r02(w: float, d: float, z: float, muro: Color, cubierta: Color, lado: 
 	caja(bx, 1.78, z + .24, 3.3, 2.75, .48, ESTUCO_CREMA)
 	ventana(bx, 1.88, z + .48, 2.2, 1.35)
 	techo(bx, 3.16, z - .45, 3.7, 2.2, 1.05, cubierta, true)
-	puerta(sl * .4, 1.44, z)
-	caja(sl * .4, .22, z + 1.0, 3.2, .24, 2.0, MADERA)
-	techo(sl * .4, 3.08, z + .9, 3.4, 2.1, 1.0, cubierta, true)
+	var puertas_r02 := CatEdif.puertas_locales("R02", v)
+	var px_r02: float = (puertas_r02[0].pos as Vector2).x
+	puerta(px_r02, 1.44, z)
+	caja(px_r02, .22, z + 1.0, 3.2, .24, 2.0, MADERA)
+	techo(px_r02, 3.08, z + .9, 3.4, 2.1, 1.0, cubierta, true)
 	for sx: int in [-1, 1]:
-		caja(sl * .4 + sx * 1.35, 1.65, z + 1.7, .24, 2.7, .24, MARCO)
+		caja(px_r02 + sx * 1.35, 1.65, z + 1.7, .24, 2.7, .24, MARCO)
 	ventana(sl * 3.1, 1.88, z, 1.8, 1.3)
 	for sx: int in [-1, 1]:
 		ventana_lat(sx * w * .5, 1.86, 0.0, 1.6, 1.25, sx)
 	# Garaje/cobertizo lateral fuera de la fachada principal.
-	_carport_lateral(sl * (w * .5 + 1.55), .35, 3.1, 5.4, cubierta.darkened(.05), lado, 3.05, true)
+	_carport_lateral(CatEdif.x_garaje_local("R02", v), .35, 3.1, 5.4, cubierta.darkened(.05), lado, 3.05, true)
 	if nivel == 5:
-		caja(sl * .4, .09, z + 2.25, 1.8, .18, .55, BASE)
+		var z_c02 := CatEdif.cerco_z_local("R02")
+		caja(px_r02, .09, z + 2.25, 1.8, .18, .55, BASE)
 		jardin(bx, z + 1.8, v * 23 + 5)
-		_cerco_frente(-w * .48, w * .48, z + 2.8, v + 1, v)
+		_cerco_frente(-w * .48, w * .48, z_c02, v + 1, v, _aberturas_de_puertas(puertas_r02))
 		caja(0, .05, -z - 1.3, 4.8, .10, 2.4, CONCRETO_PAD)
 
 ## 3. CASA SUREÑA CONTEMPORÁNEA (R03) — Madera oscura, piedra, gran alero y garaje lateral integrado.
@@ -386,15 +454,17 @@ func _gen_r03(w: float, d: float, z: float, muro: Color, cubierta: Color, lado: 
 	for sx: int in [-1, 1]:
 		caja(x + sx * 2.7, 1.68, z + 1.75, .26, 2.85, .26, MADERA_OSC)
 		caja(x + sx * 2.7, .82, z + 1.75, .56, 1.15, .56, PIEDRA)
-	puerta(x - sl * .8, 1.44, z, MADERA_CLARA)
+	var puertas_r03 := CatEdif.puertas_locales("R03", v)
+	puerta((puertas_r03[0].pos as Vector2).x, 1.44, z, MADERA_CLARA)
 	ventana(x + sl * 1.9, 1.96, z, 2.4, 1.65)
 	ventana_lat(x - sl * ancho * .5, 1.96, 0.0, 2.2, 1.55, -lado)
 	caja(x, 1.96, -z - .08, 3.2, 1.55, .14, MARCO)
 	caja(x, 1.96, -z - .14, 3.0, 1.38, .08, VIDRIO)
 	if nivel == 5:
+		var z_c03 := CatEdif.cerco_z_local("R03")
 		caja(gx, .035, z + 2.55, 3.5, .07, 4.9, CONCRETO_PAD)
 		jardin(x - sl * 2.6, z + 2.4, v * 31 + 2)
-		_cerco_frente(minf(x - ancho * .48, x + ancho * .48), maxf(x - ancho * .48, x + ancho * .48), z + 3.2, v + 2, v)
+		_cerco_frente(x - ancho * .48, x + ancho * .48, z_c03, v + 2, v, _aberturas_de_puertas(puertas_r03))
 		caja(x, .06, -z - 1.5, 5.8, .12, 2.8, MADERA)
 
 ## 4. CASA MEDITERRÁNEA DE DOS PISOS (R04) — Volúmenes escalonados, terraza y garaje lateral.
@@ -414,19 +484,23 @@ func _gen_r04(w: float, d: float, z: float, muro: Color, cubierta: Color, lado: 
 	caja(gx, 1.78, 0, ala, 2.86, d, BASE)
 	caja(gx, 1.48, z, 3.5, 2.34, .22, MADERA_OSC)
 	caja(gx, 3.26, 0, ala + .24, .22, d + .24, cubierta)
-	puerta(x - sl * 1.2, 1.44, z)
+	var puertas_r04 := CatEdif.puertas_locales("R04", v)
+	puerta((puertas_r04[0].pos as Vector2).x, 1.44, z)
 	ventana(x + sl * 2.2, 1.92, z, 2.9, 1.72)
 	for i in 3:
 		ventana(x - sl * .4 + (i - 1) * 2.8, 4.78, z - 1.45, 2.0, 1.6)
 	for sx: int in [-1, 1]:
 		ventana_lat(x + sx * ancho * .5, 1.90, 0.0, 2.0, 1.45, sx)
 	if nivel == 5:
+		var z_c04 := CatEdif.cerco_z_local("R04")
 		caja(gx, .035, z + 2.65, 3.6, .07, 5.1, CONCRETO_PAD)
 		for i in 14:
 			caja(x - 4.2 + i * .6, 3.78, z + .05, .07, .88, .07, HIERRO)
 		caja(x, 4.24, z + .05, 8.6, .08, .08, HIERRO)
 		jardin(x - sl * 3.0, z + 2.1, v * 17)
-		_cerco_frente(-w * .48, w * .48 - sl * ala * .9, z + 3.0, v + 3, v)
+		var c_izq_04 := -w * .48 if lado > 0 else (-w * .48 + ala + 0.15)
+		var c_der_04 := (w * .48 - ala - 0.15) if lado > 0 else w * .48
+		_cerco_frente(c_izq_04, c_der_04, z_c04, v + 3, v, _aberturas_de_puertas(puertas_r04))
 
 ## 5. VIVIENDA RURAL CON CORREDOR (R05) — Estilo campo chileno, teja, pilares y galería frontal.
 func _gen_r05(w: float, d: float, z: float, muro: Color, cubierta: Color, lado: int, v: int, nivel: int) -> void:
@@ -440,54 +514,76 @@ func _gen_r05(w: float, d: float, z: float, muro: Color, cubierta: Color, lado: 
 		caja(px, 1.56, z + 1.7, .18, 2.56, .18, MADERA_OSC)
 		caja(px, .46, z + 1.7, .34, .42, .34, PIEDRA)
 	caja(0, 2.86, z + 1.7, w + .2, .20, .22, MADERA_OSC)
-	puerta(0, 1.44, z - 1.1, MADERA)
+	var puertas_r05 := CatEdif.puertas_locales("R05", v)
+	puerta((puertas_r05[0].pos as Vector2).x, 1.44, (puertas_r05[0].pos as Vector2).y, MADERA)
 	ventana(-3.2, 1.86, z - 1.1, 1.8, 1.32)
 	ventana(3.2, 1.86, z - 1.1, 1.8, 1.32)
 	for sx: int in [-1, 1]:
 		ventana_lat(sx * w * .5, 1.86, -.5, 1.8, 1.25, sx)
 	# Estacionamiento lateral techado tipo ramada.
-	_carport_lateral(sl * (w * .5 + 1.55), .35, 3.1, 5.2, cubierta.darkened(.08), lado, 2.85, false)
+	_carport_lateral(CatEdif.x_garaje_local("R05", v), .35, 3.1, 5.2, cubierta.darkened(.08), lado, 2.85, false)
 	if nivel == 5:
+		var z_c05 := CatEdif.cerco_z_local("R05")
 		jardin(-3.4, z + 2.6, v * 29)
 		jardin(3.4, z + 2.6, v * 37)
-		_cerco_frente(-w * .5, w * .5, z + 3.1, 1, v)
+		_cerco_frente(-w * .5, w * .5, z_c05, 1, v, _aberturas_de_puertas(puertas_r05))
 
 ## 6. VIVIENDA SOCIAL DE UN PISO (R06) — Compacta, funcional, dos aguas bajas y entrada lateral.
 func _gen_r06(w: float, d: float, z: float, muro: Color, cubierta: Color, lado: int, v: int, nivel: int) -> void:
 	var sl := float(lado)
 	caja(0, 1.68, 0, w, 2.68, d, muro)
 	techo(0, 3.04, 0, w, d, 1.35, cubierta, false)
-	puerta(-sl * 1.1, 1.34, z, MADERA_OSC)
+	var puertas_r06 := CatEdif.puertas_locales("R06", v)
+	var px_r06: float = (puertas_r06[0].pos as Vector2).x
+	puerta(px_r06, 1.34, z, MADERA_OSC)
 	ventana(sl * 1.45, 1.72, z, 1.55, 1.15)
 	ventana_lat(-sl * w * .5, 1.72, 0.0, 1.35, 1.08, -lado)
 	caja(0, 1.72, -z - .08, 1.45, 1.08, .14, MARCO)
 	caja(0, 1.72, -z - .14, 1.28, .92, .08, VIDRIO)
 	# Acceso vehicular lateral compacto.
-	_carport_lateral(sl * (w * .5 + 1.55), .3, 2.85, 4.9, cubierta, lado, 2.68, false)
+	_carport_lateral(CatEdif.x_garaje_local("R06", v), .3, 2.85, 4.9, cubierta, lado, 2.68, false)
 	if nivel == 5:
-		caja(-sl * 1.1, .08, z + .45, 1.35, .16, .55, BASE)
+		var z_c06 := CatEdif.cerco_z_local("R06")
+		caja(px_r06, .08, z + .45, 1.35, .16, .55, BASE)
+		caja(px_r06, .045, (z + z_c06) * .5, 1.05, .08, maxf(.5, z_c06 - z), CONCRETO_PAD)
 		jardin(sl * 1.45, z + 1.4, v * 11)
-		_cerco_frente(-w * .48, w * .48, z + 2.3, v % 2, v)
+		_cerco_frente(-w * .48, w * .48, z_c06, v % 2, v, _aberturas_de_puertas(puertas_r06))
 
-## 7. VIVIENDA SOCIAL PAREADA DE DOS PISOS (R07) — Simétrica con muro cortafuego central.
+## 7. VIVIENDA SOCIAL PAREADA DE DOS PISOS (R07) — Sin garaje, dos unidades simétricas con muro cortafuego central.
 func _gen_r07(w: float, d: float, z: float, muro: Color, cubierta: Color, v: int, nivel: int) -> void:
 	caja(0, 2.95, 0, w, 5.2, d, muro)
 	# Muro cortafuego central característico de la vivienda pareada chilena.
 	caja(0, 3.55, 0, .28, 6.2, d + .28, BASE.lightened(.08))
 	techo(-w * .25, 5.56, 0, w * .49, d, 1.28, cubierta, false)
 	techo(w * .25, 5.56, 0, w * .49, d, 1.28, cubierta.darkened(.06), false)
-	for sx: int in [-1, 1]:
-		var cx := sx * w * .26
-		puerta(cx - sx * .65, 1.38, z, MADERA if sx < 0 else MADERA_OSC)
-		ventana(cx + sx * .95, 1.76, z, 1.35, 1.18)
+	var puertas_r07 := CatEdif.puertas_locales("R07", v)
+	for i in 2:
+		var sx := -1 if i == 0 else 1
+		var cx := float(sx) * w * .26
+		var px_u: float = (puertas_r07[i].pos as Vector2).x
+		puerta(px_u, 1.38, z, MADERA if sx < 0 else MADERA_OSC)
+		# Alero/marquesina peatonal sobre cada puerta independiente.
+		caja(px_u, 2.66, z + .48, 1.56, .12, .86, cubierta.darkened(.08))
+		for s_al: int in [-1, 1]:
+			caja(px_u + float(s_al) * .68, 2.40, z + .14, .06, .48, .22, HIERRO)
+		ventana(cx + float(sx) * .95, 1.76, z, 1.35, 1.18)
 		ventana(cx, 4.22, z, 1.85, 1.25)
-		ventana_lat(sx * w * .5, 1.76, 0.0, 1.3, 1.1, sx)
-		ventana_lat(sx * w * .5, 4.22, 0.0, 1.3, 1.1, sx)
+		ventana_lat(float(sx) * w * .5, 1.76, 0.0, 1.3, 1.1, sx)
+		ventana_lat(float(sx) * w * .5, 4.22, 0.0, 1.3, 1.1, sx)
 	if nivel == 5:
-		caja(w * .5 - 1.45, .035, z + 2.6, 2.8, .07, 4.9, CONCRETO_PAD)
-		for sx: int in [-1, 1]:
-			jardin(sx * 2.2, z + 1.5, v * 17 + sx * 5)
-		_cerco_frente(-w * .48, w * .48, z + 2.5, v, v)
+		var z_c07 := CatEdif.cerco_z_local("R07")
+		# Sin losa ni acceso vehicular ficticio. Cada unidad tiene su escalón y sendero propio hacia su portón.
+		for i in 2:
+			var sx := -1 if i == 0 else 1
+			var px_u: float = (puertas_r07[i].pos as Vector2).x
+			caja(px_u, .10, z + .42, 1.48, .20, .62, BASE)
+			var largo_s := maxf(.5, z_c07 - (z + .30))
+			caja(px_u, .04, z + .30 + largo_s * .5, 1.12, .08, largo_s, CONCRETO_PAD)
+			# Jardinería lateral bajo las ventanas sin obstruir las puertas ni los senderos.
+			jardin(float(sx) * 3.75, z + 1.35, v * 17 + sx * 5)
+		# Murete divisorio central entre antejardines de ambas viviendas pareadas.
+		caja(0.0, .34, (z + z_c07) * .5, .14, .68, maxf(.5, z_c07 - z - .15), BASE)
+		_cerco_frente(-w * .48, w * .48, z_c07, v % 3, v, _aberturas_de_puertas(puertas_r07, 1.46))
 
 ## 8. CASA FAMILIAR CONTEMPORÁNEA (R08) — Techo a un agua, volúmenes puros madera/estuco.
 func _gen_r08(w: float, d: float, z: float, muro: Color, cubierta: Color, lado: int, v: int, nivel: int) -> void:
@@ -503,13 +599,15 @@ func _gen_r08(w: float, d: float, z: float, muro: Color, cubierta: Color, lado: 
 	caja(gx, 1.72, -.2, ala, 2.74, d - .8, ACERO.lightened(.18))
 	caja(gx, 1.42, z - .6, 2.9, 2.22, .18, MADERA_OSC)
 	caja(gx, 3.16, -.2, ala + .25, .20, d - .4, HIERRO)
-	puerta(x - sl * 1.1, 1.44, z, MADERA_OSC)
+	var puertas_r08 := CatEdif.puertas_locales("R08", v)
+	puerta((puertas_r08[0].pos as Vector2).x, 1.44, z, MADERA_OSC)
 	ventana(x + sl * 1.7, 1.92, z, 2.6, 1.75)
 	ventana(x, 4.76, z - .8, ancho * .62, 1.55)
 	if nivel == 5:
+		var z_c08 := CatEdif.cerco_z_local("R08")
 		caja(gx, .035, z + 2.5, 3.2, .07, 4.8, CONCRETO_PAD)
 		jardin(x - sl * 2.0, z + 1.8, v * 41)
-		_cerco_frente(minf(x - ancho * .48, x + ancho * .48), maxf(x - ancho * .48, x + ancho * .48), z + 2.8, 0, v)
+		_cerco_frente(x - ancho * .48, x + ancho * .48, z_c08, 0, v, _aberturas_de_puertas(puertas_r08))
 
 ## 9. VIVIENDA MEDIA-ALTA GARAJE LATERAL (R09) — Piedra, estuco, cubierta quebrada 2 pisos.
 func _gen_r09(w: float, d: float, z: float, muro: Color, cubierta: Color, lado: int, v: int, nivel: int) -> void:
@@ -526,15 +624,18 @@ func _gen_r09(w: float, d: float, z: float, muro: Color, cubierta: Color, lado: 
 	caja(gx, 1.78, -.2, ala, 2.88, d - .5, muro.darkened(.06))
 	caja(gx, 1.48, z - .45, 3.3, 2.34, .20, MADERA_OSC)
 	techo(gx, 3.24, -.2, ala + .15, d - .3, 1.35, cubierta, true)
-	puerta(x - sl * 1.4, 1.44, z)
-	caja(x - sl * 1.4, 2.84, z + .85, 3.4, .18, 1.7, cubierta)
+	var puertas_r09 := CatEdif.puertas_locales("R09", v)
+	var px_r09: float = (puertas_r09[0].pos as Vector2).x
+	puerta(px_r09, 1.44, z)
+	caja(px_r09, 2.84, z + .85, 3.4, .18, 1.7, cubierta)
 	ventana(x + sl * 2.0, 1.94, z, 2.5, 1.55)
 	for i in 3:
 		ventana(x + (i - 1) * 2.7, 4.78, z - 1.1, 1.9, 1.45)
 	if nivel == 5:
+		var z_c09 := CatEdif.cerco_z_local("R09")
 		caja(gx, .035, z + 2.6, 3.6, .07, 5.0, CONCRETO_PAD)
 		jardin(x - sl * 2.4, z + 2.2, v * 53)
-		_cerco_frente(minf(x - ancho * .48, x + ancho * .48), maxf(x - ancho * .48, x + ancho * .48), z + 3.0, 2, v)
+		_cerco_frente(x - ancho * .48, x + ancho * .48, z_c09, 2, v, _aberturas_de_puertas(puertas_r09))
 
 ## 10. CASA DE PARCELA AMPLIA (R10) — Planta en L con quincho trasero y garaje lateral separado.
 func _gen_r10(w: float, d: float, z: float, muro: Color, cubierta: Color, lado: int, v: int, nivel: int) -> void:
@@ -551,14 +652,16 @@ func _gen_r10(w: float, d: float, z: float, muro: Color, cubierta: Color, lado: 
 		caja(sl * px, 1.52, -3.8, .18, 2.65, .18, MADERA_OSC)
 	techo_un_agua(sl * 2.2, 2.75, 3.25, -2.2, 6.0, 4.2, cubierta.darkened(.08), lado < 0)
 	# Fachada principal y garaje lateral separado.
-	puerta(-sl * 1.2, 1.44, .8 + (d - 2.6) * .5)
+	var puertas_r10 := CatEdif.puertas_locales("R10", v)
+	puerta((puertas_r10[0].pos as Vector2).x, 1.44, (puertas_r10[0].pos as Vector2).y)
 	ventana(sl * 3.0, 1.92, .8 + (d - 2.6) * .5, 2.8, 1.55)
 	ventana(-sl * 4.8, 1.92, .8 + (d - 2.6) * .5, 2.2, 1.45)
-	_carport_lateral(sl * (w * .5 + 1.55), .35, 3.2, 5.4, cubierta.darkened(.04), lado, 2.95, true)
+	_carport_lateral(CatEdif.x_garaje_local("R10", v), .35, 3.2, 5.4, cubierta.darkened(.04), lado, 2.95, true)
 	if nivel == 5:
+		var z_c10 := CatEdif.cerco_z_local("R10")
 		jardin(-sl * 3.2, z + 1.6, v * 19)
 		jardin(sl * 3.2, z + 1.6, v * 47)
-		_cerco_frente(-w * .5, w * .5, z + 2.8, 1, v)
+		_cerco_frente(-w * .5, w * .5, z_c10, 1, v, _aberturas_de_puertas(puertas_r10))
 
 ## 11. CASA SUBURBANA CRAFTSMAN (R11, Norteamérica) — Aleros profundos, pilares de piedra y gable frontal.
 func _gen_r11(w: float, d: float, z: float, muro: Color, cubierta: Color, lado: int, v: int, nivel: int) -> void:
@@ -582,14 +685,16 @@ func _gen_r11(w: float, d: float, z: float, muro: Color, cubierta: Color, lado: 
 	caja(gx, 1.72, -.3, ala, 2.74, d - .8, muro)
 	caja(gx, 1.44, z - .7, 2.95, 2.24, .18, MARCO)
 	techo(gx, 3.12, -.3, ala + .15, d - .5, 1.25, cubierta, true)
-	puerta(x, 1.44, z, MADERA_OSC)
+	var puertas_r11 := CatEdif.puertas_locales("R11", v)
+	puerta((puertas_r11[0].pos as Vector2).x, 1.44, z, MADERA_OSC)
 	for sx: int in [-1, 1]:
 		ventana(x + sx * 2.5, 1.90, z, 1.65, 1.35)
 		ventana(x + sx * 2.0, 4.66, z - .9, 1.65, 1.28)
 	if nivel == 5:
+		var z_c11 := CatEdif.cerco_z_local("R11")
 		caja(gx, .035, z + 2.55, 3.3, .07, 4.9, CONCRETO_PAD)
 		jardin(x - sl * 2.6, z + 2.5, v * 31)
-		_cerco_frente(minf(x - ancho * .48, x + ancho * .48), maxf(x - ancho * .48, x + ancho * .48), z + 3.0, 1, v)
+		_cerco_frente(x - ancho * .48, x + ancho * .48, z_c11, 1, v, _aberturas_de_puertas(puertas_r11))
 
 ## 12. CASA SUBURBANA RANCH (R12, Norteamérica) — Horizontal baja, gran ventanal y garaje doble lateral.
 func _gen_r12(w: float, d: float, z: float, muro: Color, cubierta: Color, lado: int, v: int, nivel: int) -> void:
@@ -606,15 +711,17 @@ func _gen_r12(w: float, d: float, z: float, muro: Color, cubierta: Color, lado: 
 	caja(gx, 1.38, z + .05, 4.05, 2.16, .18, MARCO)
 	techo(gx, 3.04, .2, ala + .2, d + .1, 1.22, cubierta, true)
 	# Gran ventanal panorámico (picture window) + acceso discreto.
-	puerta(x - sl * 2.6, 1.36, z, MADERA)
+	var puertas_r12 := CatEdif.puertas_locales("R12", v)
+	puerta((puertas_r12[0].pos as Vector2).x, 1.36, z, MADERA)
 	ventana(x + sl * 1.4, 1.76, z, 4.0, 1.45)
 	caja(x - sl * 1.2, 4.05, -1.6, .88, 1.6, .82, LADRILLO)
 	for sx: int in [-1, 1]:
 		ventana_lat(x + sx * ancho * .5, 1.76, 0.0, 2.0, 1.22, sx)
 	if nivel == 5:
+		var z_c12 := CatEdif.cerco_z_local("R12")
 		caja(gx, .035, z + 2.6, 4.2, .07, 5.0, CONCRETO_PAD)
 		jardin(x + sl * 1.4, z + 1.5, v * 43)
-		_cerco_frente(minf(x - ancho * .48, x + ancho * .48), maxf(x - ancho * .48, x + ancho * .48), z + 2.6, 3, v)
+		_cerco_frente(x - ancho * .48, x + ancho * .48, z_c12, 3, v, _aberturas_de_puertas(puertas_r12))
 
 func _gen_c01(w: float, d: float, z: float, muro: Color, nivel: int) -> void:
 	caja(0, 1.8, 0, w, 2.9, d, muro)

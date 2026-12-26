@@ -111,9 +111,9 @@ const TIPOS := {
 		"categoria": "vivienda",
 		"region": "Chile · Urbana",
 		"arquetipo": "social_pareada_2p",
-		"garaje": true,
+		"garaje": false,
 		"lado_garaje_var": false,
-		"ala_garaje": 2.6,
+		"ala_garaje": 0.0,
 		"techo": "pareada_cortafuego",
 	},
 	"R08": {
@@ -508,22 +508,190 @@ static func lado_garaje(tipo: String, variante: int) -> int:
 
 ## Devuelve la posición local X del acceso/garaje lateral respecto del centro de la huella.
 ## Siempre queda al costado de la fachada principal, despejando la puerta de entrada.
+## Si la tipología no dispone de garaje (ej. R07), devuelve 0.0.
 static func x_garaje_local(tipo: String, variante: int) -> float:
+	if not tiene_garaje(tipo):
+		return 0.0
 	var def: Dictionary = TIPOS.get(tipo, {})
 	if not def.has("tam"):
 		return 0.0
 	var tam: Vector2 = def.tam
 	var lado: int = lado_garaje(tipo, variante)
 	var ala: float = float(def.get("ala_garaje", 3.0))
-	if tipo == "R01":
-		return float(lado) * (tam.x * 0.5 + 0.95)
-	if tipo == "R06":
-		return float(lado) * (tam.x * 0.5 + 0.95)
-	if tipo == "R07":
-		return float(lado) * (tam.x * 0.5 - 1.45)
-	if tipo in ["R02", "R05", "R10"]:
-		return float(lado) * (tam.x * 0.5 + 0.8)
+	if tipo in ["R01", "R02", "R05", "R06", "R10"]:
+		return float(lado) * (tam.x * 0.5 + 1.55)
 	return float(lado) * (tam.x * 0.5 - ala * 0.5)
+
+## Transformación compartida 2D (lógica, navegación y simulación): frente local +Z, derecha +X.
+static func local_a_mundo_2d(o: Dictionary, local_xz: Vector2) -> Vector2:
+	return (o.p as Vector2) + local_xz.rotated(float(o.giro))
+
+## Transformación compartida 3D (geometría, mallas, raycast): misma rotación y traslación.
+static func local_a_mundo_3d(o: Dictionary, local_p: Vector3) -> Vector3:
+	var xf := Transform3D(Basis(Vector3.UP, -float(o.giro)), Vector3(o.p.x, float(o.get("cota", 0.0)), o.p.y))
+	return xf * local_p
+
+## Distancia local Z del cerco frontal residencial desde el centro de la huella (frente +Z).
+static func cerco_z_local(tipo: String) -> float:
+	var def: Dictionary = TIPOS.get(tipo, {})
+	if not def.has("tam"):
+		return 0.0
+	var z: float = float((def.tam as Vector2).y) * 0.5
+	match tipo:
+		"R01": return z + 2.55
+		"R02": return z + 2.80
+		"R03": return z + 3.20
+		"R04": return z + 3.00
+		"R05": return z + 3.10
+		"R06": return z + 2.30
+		"R07": return z + 2.50
+		"R08": return z + 2.80
+		"R09": return z + 3.00
+		"R10": return z + 2.80
+		"R11": return z + 3.00
+		"R12": return z + 2.60
+	return z
+
+## Única fuente de verdad para posiciones locales de puertas reales (usada por arquitectura,
+## cercos/portones peatonales, pasarelas en ui/urbanismo y limpieza de vegetación en obras).
+static func puertas_locales(tipo: String, variante: int) -> Array[Dictionary]:
+	var r: Array[Dictionary] = []
+	var def: Dictionary = TIPOS.get(tipo, {})
+	if def.is_empty():
+		return r
+	var tam: Vector2 = def.tam
+	var z: float = tam.y * 0.5
+	var sl: float = float(lado_garaje(tipo, variante))
+	var ala: float = float(def.get("ala_garaje", 0.0))
+	match tipo:
+		"R01":
+			r.append({"id": "principal", "pos": Vector2(-sl * 1.1, z), "normal": Vector2(0, 1), "ancho": 1.12, "alto": 2.18, "abrir_porton": true})
+		"R02":
+			r.append({"id": "principal", "pos": Vector2(sl * 0.4, z), "normal": Vector2(0, 1), "ancho": 1.12, "alto": 2.18, "abrir_porton": true})
+		"R03":
+			var x3 := -sl * ala * 0.5
+			r.append({"id": "principal", "pos": Vector2(x3 - sl * 0.8, z), "normal": Vector2(0, 1), "ancho": 1.12, "alto": 2.18, "abrir_porton": true})
+		"R04":
+			var x4 := -sl * ala * 0.5
+			r.append({"id": "principal", "pos": Vector2(x4 - sl * 1.2, z), "normal": Vector2(0, 1), "ancho": 1.12, "alto": 2.18, "abrir_porton": true})
+		"R05":
+			r.append({"id": "principal", "pos": Vector2(0.0, z - 1.1), "normal": Vector2(0, 1), "ancho": 1.12, "alto": 2.18, "abrir_porton": true})
+		"R06":
+			r.append({"id": "principal", "pos": Vector2(-sl * 1.1, z), "normal": Vector2(0, 1), "ancho": 1.12, "alto": 2.18, "abrir_porton": true})
+		"R07":
+			var px_r07 := tam.x * 0.26 - 0.65
+			r.append({"id": "unidad_izq", "pos": Vector2(-px_r07, z), "normal": Vector2(0, 1), "ancho": 1.12, "alto": 2.18, "abrir_porton": true})
+			r.append({"id": "unidad_der", "pos": Vector2(px_r07, z), "normal": Vector2(0, 1), "ancho": 1.12, "alto": 2.18, "abrir_porton": true})
+		"R08":
+			var x8 := -sl * ala * 0.5
+			r.append({"id": "principal", "pos": Vector2(x8 - sl * 1.1, z), "normal": Vector2(0, 1), "ancho": 1.12, "alto": 2.18, "abrir_porton": true})
+		"R09":
+			var x9 := -sl * ala * 0.5
+			r.append({"id": "principal", "pos": Vector2(x9 - sl * 1.4, z), "normal": Vector2(0, 1), "ancho": 1.12, "alto": 2.18, "abrir_porton": true})
+		"R10":
+			r.append({"id": "principal", "pos": Vector2(-sl * 1.2, 0.8 + (tam.y - 2.6) * 0.5), "normal": Vector2(0, 1), "ancho": 1.12, "alto": 2.18, "abrir_porton": true})
+		"R11":
+			var x11 := -sl * ala * 0.5
+			r.append({"id": "principal", "pos": Vector2(x11, z), "normal": Vector2(0, 1), "ancho": 1.12, "alto": 2.18, "abrir_porton": true})
+		"R12":
+			var x12 := -sl * ala * 0.5
+			r.append({"id": "principal", "pos": Vector2(x12 - sl * 2.6, z), "normal": Vector2(0, 1), "ancho": 1.12, "alto": 2.18, "abrir_porton": true})
+		"C02":
+			r.append({"id": "principal", "pos": Vector2(0.0, z - 1.0), "normal": Vector2(0, 1), "ancho": 1.12, "alto": 2.18, "abrir_porton": false})
+		"C04":
+			r.append({"id": "tienda", "pos": Vector2(0.0, -z + 5.4), "normal": Vector2(0, 1), "ancho": 1.12, "alto": 2.18, "abrir_porton": false})
+		"C07":
+			r.append({"id": "principal", "pos": Vector2(-4.4, z - 0.6), "normal": Vector2(0, 1), "ancho": 1.12, "alto": 2.18, "abrir_porton": false})
+		"P04":
+			r.append({"id": "principal", "pos": Vector2(0.0, z - 0.8), "normal": Vector2(0, 1), "ancho": 1.12, "alto": 2.18, "abrir_porton": false})
+		"P05":
+			r.append({"id": "principal", "pos": Vector2(-tam.x * 0.5 + 5.0, 1.6), "normal": Vector2(1, 0), "ancho": 1.25, "alto": 2.25, "abrir_porton": false})
+		"P08":
+			r.append({"id": "principal", "pos": Vector2(0.0, z - 0.7), "normal": Vector2(0, 1), "ancho": 1.12, "alto": 2.18, "abrir_porton": false})
+		"P09":
+			r.append({"id": "principal", "pos": Vector2(0.0, z - 2.1), "normal": Vector2(0, 1), "ancho": 1.25, "alto": 2.35, "abrir_porton": false})
+		"P06", "P07", "P10":
+			r.append({"id": "acceso_peatonal", "pos": Vector2(0.0, z), "normal": Vector2(0, 1), "ancho": 2.0, "alto": 2.4, "abrir_porton": false})
+		_:
+			r.append({"id": "principal", "pos": Vector2(0.0, z), "normal": Vector2(0, 1), "ancho": 1.12, "alto": 2.18, "abrir_porton": false})
+	return r
+
+static func accesos_peatonales_locales(tipo: String, variante: int) -> Array[Dictionary]:
+	var r: Array[Dictionary] = []
+	var def: Dictionary = TIPOS.get(tipo, {})
+	if def.is_empty():
+		return r
+	var z_fin := cerco_z_local(tipo) if es_vivienda(tipo) else float((def.tam as Vector2).y) * 0.5
+	for pt: Dictionary in puertas_locales(tipo, variante):
+		var ini: Vector2 = pt.pos
+		var fin := Vector2(ini.x, maxf(ini.y, z_fin))
+		r.append({
+			"id": "send_" + str(pt.id),
+			"inicio": ini,
+			"fin": fin,
+			"ancho": 1.15 if es_vivienda(tipo) else float(pt.get("ancho", 1.4)),
+		})
+	return r
+
+static func accesos_vehiculares_locales(tipo: String, variante: int) -> Array[Dictionary]:
+	var r: Array[Dictionary] = []
+	if not tiene_garaje(tipo):
+		return r
+	var def: Dictionary = TIPOS.get(tipo, {})
+	if def.is_empty():
+		return r
+	var tam: Vector2 = def.tam
+	var x_g := x_garaje_local(tipo, variante)
+	if tipo == "P10":
+		r.append({"id": "entrada", "pos": Vector2(-5.2, tam.y * 0.5), "normal": Vector2(0, 1), "ancho": 3.4})
+		r.append({"id": "salida", "pos": Vector2(5.2, tam.y * 0.5), "normal": Vector2(0, 1), "ancho": 3.4})
+		return r
+	if tipo in ["P02", "C06", "P03", "P04"]:
+		for pl: Dictionary in plazas_locales(tipo, variante):
+			r.append({"id": "veh_" + str(r.size()), "pos": Vector2(float(pl.lx), tam.y * 0.5), "normal": Vector2(0, 1), "ancho": 3.0})
+		return r
+	r.append({"id": "garaje", "pos": Vector2(x_g, tam.y * 0.5), "normal": Vector2(0, 1), "ancho": 2.9})
+	return r
+
+## Contrato 1 — Descripción arquitectónica común compartida con Codex.
+static func descriptor(tipo: String, variante: int = 0) -> Dictionary:
+	var def: Dictionary = TIPOS.get(tipo, {})
+	if def.is_empty():
+		return {}
+	var tam: Vector2 = def.tam
+	var es_abierto := tipo in ["P06", "P07", "P10"]
+	var pisos := int(def.get("pisos", 1))
+	var alto_aprox := 3.1 * float(pisos)
+	var limites := Rect2(-tam * 0.5, tam)
+	var huella_solida: Array[Dictionary] = []
+	var zonas_mobiliario: Array[Rect2] = []
+	var zonas_transitables: Array[Rect2] = []
+	var zonas_reservadas: Array[Rect2] = []
+	var anclajes_decoracion: Array[Dictionary] = []
+	var luminarias: Array[Dictionary] = []
+	if es_abierto:
+		zonas_transitables.append(limites)
+	else:
+		huella_solida.append({"id": "cuerpo_ppal", "centro": Vector2.ZERO, "tam": tam, "alto": alto_aprox})
+	return {
+		"id": tipo,
+		"version": 2,
+		"tam_parcela": tam,
+		"limites_parcela": limites,
+		"es_abierto": es_abierto,
+		"normal_fachada": Vector2(0, 1),
+		"huella_solida": huella_solida,
+		"puertas": puertas_locales(tipo, variante),
+		"accesos_peatonales": accesos_peatonales_locales(tipo, variante),
+		"accesos_vehiculares": accesos_vehiculares_locales(tipo, variante),
+		"plazas": plazas_locales(tipo, variante),
+		"ventanas": [],
+		"zonas_mobiliario": zonas_mobiliario,
+		"zonas_transitables": zonas_transitables,
+		"zonas_reservadas": zonas_reservadas,
+		"anclajes_decoracion": anclajes_decoracion,
+		"luminarias": luminarias,
+	}
 
 ## Plazas locales de estacionamiento asociadas a un edificio (relativas a su centro y giro).
 ## Todas quedan al costado (viviendas) o en bahías laterales frontales (Comisaría P02),
@@ -532,6 +700,8 @@ static func plazas_locales(tipo: String, variante: int) -> Array[Dictionary]:
 	var r: Array[Dictionary] = []
 	var def: Dictionary = TIPOS.get(tipo, {})
 	if def.is_empty():
+		return r
+	if es_vivienda(tipo) and not tiene_garaje(tipo):
 		return r
 	var tam: Vector2 = def.tam
 	if tipo == "P02":

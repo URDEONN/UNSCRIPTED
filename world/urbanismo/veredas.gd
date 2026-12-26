@@ -6,6 +6,7 @@ extends Node3D
 
 const Geo = preload("res://rendering/geometria.gd")
 const Ciudad = preload("res://simulation/urbanismo/ciudad.gd")
+const CatEdif = preload("res://simulation/urbanismo/catalogo_edificios.gd")
 
 const COLOR_VEREDA := Color(.64, .62, .57, .7)
 const COLOR_SOLERA := Color(.50, .49, .45, .7)
@@ -31,7 +32,7 @@ func reconstruir(ciudad: Ciudad) -> void:
 		remove_child(child)
 		child.queue_free()
 	_por_via.clear()
-	# Recolectar puntos de rebaje vehicular por vía (accesos y garajes).
+	# Recolectar puntos de rebaje vehicular por vía (solo modelos con garaje o acceso vehicular real).
 	var rebajes := {}
 	for o: Dictionary in ciudad.objetos.values():
 		if o.clase != "obra" or int(o.via) <= 0:
@@ -39,11 +40,20 @@ func reconstruir(ciudad: Ciudad) -> void:
 		var vid := int(o.via)
 		if not rebajes.has(vid):
 			rebajes[vid] = []
-		rebajes[vid].append({p = o.frente, radio = 1.6})
-		if bool(o.get("garaje", false)):
+		var var_o: int = int(o.get("variante", int(o.id) % 6))
+		if CatEdif.tiene_garaje(str(o.tipo)):
 			rebajes[vid].append({p = o.salida, radio = 2.1})
 			for pl: Dictionary in Ciudad.plazas_edificio(o, ciudad.vias):
 				rebajes[vid].append({p = pl.entrada_calzada, radio = 2.2})
+		else:
+			var puertas_o: Array[Dictionary] = CatEdif.puertas_locales(str(o.tipo), var_o)
+			if not puertas_o.is_empty():
+				for pt_o: Dictionary in puertas_o:
+					var ap_w: Vector2 = CatEdif.local_a_mundo_2d(o, pt_o.pos)
+					var fp_w: Vector2 = ciudad.vias[vid].curva.get_closest_point(ap_w)
+					rebajes[vid].append({p = fp_w, radio = 1.25})
+			else:
+				rebajes[vid].append({p = o.frente, radio = 1.25})
 	for vid_v: Variant in ciudad.vias:
 		var vid := int(vid_v)
 		if vid <= 0:

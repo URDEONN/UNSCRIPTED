@@ -1,6 +1,7 @@
 extends RefCounted
 ## Contribuciones dispersas por vértice. Se recalculan desde la altura original.
 const Ciudad = preload("res://simulation/urbanismo/ciudad.gd")
+const CatEdif = preload("res://simulation/urbanismo/catalogo_edificios.gd")
 var ciudad: Ciudad
 var terreno: Node3D
 var bosque: Node3D
@@ -49,10 +50,23 @@ func aplicar(o: Dictionary,alta: bool) -> void:
 					capa.w = s
 				else:
 					var d := ciudad.distancia(o,p)
-					var acceso: bool = o.via>=0 and p.distance_to(Geometry2D.get_closest_point_to_segment(p,o.acceso,o.frente))<1.65
-					if o.via>=0 and o.garaje and p.distance_to(Geometry2D.get_closest_point_to_segment(p,o.entrada,o.salida))<2.45:
+					var var_o: int = int(o.get("variante", int(o.id) % 6))
+					var acceso: bool = false
+					if o.via>=0:
+						var puertas_o: Array[Dictionary] = CatEdif.puertas_locales(str(o.tipo), var_o)
+						if not puertas_o.is_empty():
+							for pt_o: Dictionary in puertas_o:
+								var ap_w: Vector2 = CatEdif.local_a_mundo_2d(o, pt_o.pos)
+								var fp_w: Vector2 = ciudad.vias[int(o.via)].curva.get_closest_point(ap_w)
+								if p.distance_to(Geometry2D.get_closest_point_to_segment(p, ap_w, fp_w)) < 1.35:
+									acceso = true
+									break
+						else:
+							acceso = p.distance_to(Geometry2D.get_closest_point_to_segment(p,o.acceso,o.frente))<1.65
+					var tiene_g: bool = CatEdif.tiene_garaje(str(o.tipo))
+					if o.via>=0 and tiene_g and p.distance_to(Geometry2D.get_closest_point_to_segment(p,o.entrada,o.salida))<2.45:
 						acceso = true
-					if o.via>=0 and o.clase=="obra":
+					if o.via>=0 and tiene_g and o.clase=="obra":
 						for pl: Dictionary in Ciudad.plazas_edificio(o,ciudad.vias):
 							if p.distance_to(Geometry2D.get_closest_point_to_segment(p,pl.punto,pl.entrada_calzada))<2.6:
 								acceso = true
