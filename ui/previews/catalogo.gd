@@ -24,6 +24,9 @@ static func entradas() -> Dictionary:
 	for codigo: String in Ciudad.MODELOS:
 		for variante in 3:
 			lista[codigo+"_"+str(variante)] = {tipo=codigo,id=variante}
+	if not Ciudad.MODELOS.has("P11"):
+		for variante in 3:
+			lista["P11_"+str(variante)] = {tipo="P11",id=variante}
 	for ctrl: String in CONTROLES_PREVIEW:
 		lista["ctrl_"+ctrl] = {clase="ctrl",tipo=ctrl}
 	for sig: String in SENALES_PREVIEW:

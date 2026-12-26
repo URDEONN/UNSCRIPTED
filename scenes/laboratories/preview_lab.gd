@@ -40,11 +40,11 @@ func firma(categoria: String) -> String:
 	var fuentes := ["scenes/laboratories/PreviewLab.tscn","scenes/laboratories/preview_lab.gd","ui/previews/catalogo.gd",
 		"simulation/urbanismo/ciudad.gd","simulation/urbanismo/catalogo_edificios.gd","rendering/geometria.gd","world/generation/comarca.gd","rendering/shaders/suelo.gdshader"]
 	if categoria == "edif":
-		fuentes.append_array(["world/urbanismo/arquitectura.gd","rendering/shaders/arquitectura.gdshader"])
+		fuentes.append_array(["world/urbanismo/arquitectura.gd","rendering/shaders/arquitectura.gdshader","rendering/shaders/agua.gdshader","world/vegetation/vivero.gd"])
 	elif categoria == "sig":
 		fuentes.append_array(["world/urbanismo/senaletica.gd","rendering/shaders/arquitectura.gdshader"])
 	elif categoria == "mob":
-		fuentes.append_array(["world/urbanismo/mobiliario.gd","rendering/shaders/arquitectura.gdshader"])
+		fuentes.append_array(["world/urbanismo/mobiliario.gd","rendering/shaders/arquitectura.gdshader","rendering/shaders/agua.gdshader","world/vegetation/vivero.gd"])
 	elif categoria == "pav":
 		fuentes.append_array(["world/urbanismo/pavimentos.gd","rendering/shaders/arquitectura.gdshader"])
 	else:
@@ -116,7 +116,7 @@ func renderizar(datos: Dictionary,ruta: String) -> bool:
 	var r := 8
 	var clase := str(datos.get("clase", ""))
 	if datos.has("id"):
-		var tam: Vector2 = Ciudad.MODELOS[datos.tipo][1]
+		var tam: Vector2 = Ciudad.MODELOS[datos.tipo][1] if Ciudad.MODELOS.has(datos.tipo) else CatEdif.TIPOS[datos.tipo].tam
 		var ala := float(CatEdif.obtener(datos.tipo).get("ala_garaje", 0.0))
 		r = maxi(ceili(maxf(tam.x, tam.y) * 0.5) + 3, ceili(tam.x * 0.5 + ala + 1.5))
 		modelo.add_child(arq.instancia({tipo=datos.tipo,etapa=5,id=datos.id,variante=datos.id,tam=tam,p=Vector2.ZERO,giro=0.,cota=0.}))

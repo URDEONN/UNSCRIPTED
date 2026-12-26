@@ -1,5 +1,14 @@
 # Validación y regresión
 
+## Urbanismo V2 (rama `feat/urbanismo-v2-antigravity`)
+
+- **Entorno verificado:** Windows PowerShell `5.1.26100.10248`, Godot `4.8.stable.official.6b1d9928d`, Vulkan `1.4.341` Forward+, `NVIDIA GeForce RTX 3050 Laptop GPU`, ventana `1280 × 720` (SubViewport interno `960 × 540`, calidad `1`, semilla `37127`).
+- **Pruebas nuevas añadidas:**
+  - `tests/capturas_urbanismo_v2.gd -- --fase=antes|despues`: 22 capturas reales Vulkan Forward+ cubriendo las 17 evidencias solicitadas (R07, puertas/cercos, P10, intersecciones/cebras, césped natural vs pintado, pintura circular, ventanas al anochecer, alumbrado residencial, plaza iluminada, fuente, banca, escuela P05, multicancha P07, red eléctrica + P11, catálogo de 12 árboles, postes en curva y selección/borrado dentro de P06). Resultado final: `CAPTURAS_URBANISMO_V2_OK`, `capturas=22`, `0` advertencias.
+  - `tests/red_electrica_v2.gd` (headless puro): transición `legacy_activo` → `estricto`, BFS de suministro desde subestación, conexión manual, rechazo de duplicados, colisión segmento-vs-OBB contra edificios, autoconexión, borrado en cascada de cables y serialización `exportar()`/`importar()`. Resultado: `RED_ELECTRICA_V2_OK`.
+- **Regresión integral:** `revisar_scripts.gd` (`SCRIPTS 163 FALLOS 0`), `tests/urbanismo_integral_escenarios.gd` (`URBANISMO_INTEGRAL_OK`: cebras Escenario B reducidas de 8 a 4 sin angostas, 110 viviendas, persistencia Formato 4), `PreviewLab.tscn -- forzar` (`PREVIEWLAB_02B3_OK total 155 regeneradas 155`), `.\tools\Diagnostico.ps1` y `.\tools\Validar-Proyecto.ps1 -Grafica` (`RURAL_TEST_OK`, `FRENO 514 pixeles mas rojos, otros cambios 0 VIENTO true`, `VALIDACION_OK`).
+- **Aislamiento:** comprobado con `git diff --name-only bdf361bd344d415e46b1b4f98d7bb232a9fa5545..HEAD` que cero archivos reservados a Codex fueron modificados.
+
 ## Sprint 02B.2
 
 En la variante con reloj desplegable, `.\tools\Sprint-02B2.ps1 Faros` comprueba la iluminación del terreno y los faros visibles con la simulación en pausa a escalas 12, 54, 94 y 125, con 56 y 128 vehículos. Mide también una vista panorámica con y sin proyección.

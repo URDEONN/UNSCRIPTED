@@ -68,3 +68,20 @@ Revisión exhaustiva de `world/urbanismo/arquitectura.gd` frente a `simulation/u
 - En `02_r07_puertas_senderos_cercos.png` un poste `farol` colocado por `equipar_via` quedó dentro de la franja visual frente al cerco de una R07 (relacionado con `dist_acera` y la posición del cerco/límite de propiedad).
 - En `09_plaza_iluminada_noche.png` la iluminación de la calle frente a la plaza es mucho más débil que la de los faros de los vehículos; la plaza permanece casi en penumbra salvo por el brillo anómalo del agua.
 - En `10_fuente_agua_cercano.png` el árbol urbano y el árbol de la plaza se integran bien con la estética pixel-art 3D y la interfaz glassmorphism de `17_plaza_seleccion_borrado.png` se conserva nítida y coherente.
+
+---
+
+## 5. Resumen de cierre (A1–A7 · antes vs después)
+
+| Etapa | Commit | Bloques resueltos | Evidencia principal (`captures/urbanismo_v2/despues/`) | Estado |
+|---|---|---|---|---|
+| **A0** | `94e9c52` | Auditoría, baseline y contratos Codex | `antes/` (22 PNGs) + `CONTRATOS_URBANISMO_V2.md` | Cerrado |
+| **A1** | `f2bd3df` | **U03**, **U12** (`R07` sin garaje, descriptor común, portones, rejas magnéticas) | `01`, `02` | Cerrado y verificado |
+| **A2** | `6da8386` | **U14**, **U15**, **U08** (césped natural, doble textura `1024×1024`, cebras CONASET) | `04`, `05`, `05b`, `06` | Cerrado y verificado |
+| **A3** | `5656c2b` | **U20**, **U04**, **U21**, **U22** (`P05`, `P10`, `P06` + `agua.gdshader` + bancas, `P07`) | `03`, `03b`, `10`, `11`, `12`, `12b`, `13`, `13b` | Cerrado y verificado |
+| **A4** | `ae3ede6` | **U16**, **U17** (ventanas por vano + `hora_solar`, pool 36 `SpotLight3D` + 12 `OmniLight3D`) | `07`, `07b`, `08`, `09` | Cerrado y verificado |
+| **A5** | `37dd41e` | **U13**, **U11** (12 especies en `Vivero` + selección/confirmación/undo UI) | `15`, `17` | Cerrado y verificado |
+| **A6** | `3a8f268` | **U18**, **U19** (`red_electrica.gd`, `P11`, cables catenarios, arrastre de postes) | `14`, `16` | Cerrado y verificado |
+| **A7** | *(este commit)* | Barrido final `despues/`, 155 miniaturas `PreviewLab`, regresión y docs | `despues/` (22 PNGs) + `ui/previews/` | Cerrado y verificado |
+
+**Bloqueos / pendientes de integración con Codex:** los adaptadores locales en `ui/urbanismo.gd` permiten probar y validar todas las mejoras dentro del juego; falta únicamente que Codex incorpore los diffs propuestos en `CONTRATOS_URBANISMO_V2.md` para `ciudad.gd`, `mundo.gd` y `rural.gd` (registro nativo y persistencia de `P11`, `pavimentos_trazos`, `red_electrica`, `colocar_lote_mobiliario`, `seleccionar_entidad`/`eliminar_entidad`, `pasos_peatonales` y zonas editables de `P06`).
