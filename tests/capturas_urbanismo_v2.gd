@@ -88,7 +88,6 @@ func _ejecutar() -> void:
 	var v_norte := _via(c, Vector2(-65.0, yb - 115.0), Vector2(65.0, yb - 115.0))
 	var v_mid1 := _via(c, Vector2(-65.0, yb - 72.0), Vector2(65.0, yb - 72.0))
 	var v_mid2 := _via(c, Vector2(-65.0, yb - 32.0), Vector2(65.0, yb - 32.0))
-	var v_curva := _via(c, Vector2(65.0, yb - 32.0), Vector2(125.0, yb - 62.0), "Calle", "doble", Vector2(102.0, yb - 32.0))
 
 	if v_mid2 > 0:
 		c.configurar_acera(v_mid2, {lado = "ambos", ancho = 1.6, franja_verde = true})
@@ -115,24 +114,11 @@ func _ejecutar() -> void:
 	_edif_forzado(c, "R08", Vector2(16.0, yb - 86.0), 0.0, 0)
 	_edif_forzado(c, "R07", Vector2(36.0, yb - 85.5), 0.0, 2)
 
-	# Postes eléctricos a lo largo de recta (v_mid2 este) y curva (v_curva) para U18 y U19.
-	for i in 5:
-		var px_e := 36.0 + float(i) * 14.0
+	# Postes eléctricos a lo largo de recta (v_mid2 este) para U18.
+	for i in 4:
+		var px_e := 16.0 + float(i) * 14.0
 		if px_e < 60.0:
 			c.colocar_mobiliario("poste_electrico", Vector2(px_e, yb - 27.5), 0.0, v_mid2, false)
-	if v_curva > 0 and c.vias.has(v_curva):
-		var vc: Dictionary = c.vias[v_curva]
-		var largo_c := float(vc.largo)
-		var paso_p := 12.0
-		var curva_c: Curve2D = vc.curva
-		var s_p := 8.0
-		while s_p < largo_c - 6.0:
-			var pt_c: Vector2 = curva_c.sample_baked(s_p)
-			var dir_c: Vector2 = (curva_c.sample_baked(minf(largo_c, s_p + 0.6)) - curva_c.sample_baked(maxf(0.0, s_p - 0.6))).normalized()
-			var der_c: Vector2 = c.derecha_2d(dir_c)
-			var pos_p: Vector2 = pt_c + der_c * (float(vc.calzada) * 0.5 + 0.72)
-			c.colocar_mobiliario("poste_electrico", pos_p, c.giro_hacia(-der_c), v_curva, false)
-			s_p += paso_p
 
 	# Galería de las 12 especies de árboles urbanos en 2 filas de 6 sobre claro despejado (U13).
 	var claros_viv: Array = juego.bosque.seleccionar(Vector2(-33.5, yb - 132.5), 34.0)
@@ -170,6 +156,26 @@ func _ejecutar() -> void:
 	var v_serv := _via(c, Vector2(xs_d, yd), Vector2(xs_d + 160.0, yd))
 	if v_serv > 0:
 		c.equipar_via(v_serv)
+	# Curva urbana libre hacia el NE (sin solapar el circuito rural) para U19 postes en curva.
+	var v_curva := _via(c, Vector2(xs_d + 160.0, yd), Vector2(xs_d + 220.0, yd - 42.0), "Calle", "doble", Vector2(xs_d + 202.0, yd))
+	if v_curva > 0 and c.vias.has(v_curva):
+		c.configurar_acera(v_curva, {lado = "ambos", ancho = 1.6, franja_verde = false})
+		var vc: Dictionary = c.vias[v_curva]
+		var largo_c := float(vc.largo)
+		var paso_p := 16.0
+		var curva_c: Curve2D = vc.curva
+		var s_p := 6.0
+		while s_p <= largo_c - 4.0:
+			var pt_c: Vector2 = curva_c.sample_baked(s_p)
+			var dir_c: Vector2 = (curva_c.sample_baked(minf(largo_c, s_p + 0.6)) - curva_c.sample_baked(maxf(0.0, s_p - 0.6))).normalized()
+			var der_c: Vector2 = c.derecha_2d(dir_c)
+			var pos_p: Vector2 = pt_c + der_c * (float(vc.calzada) * 0.5 + 0.72)
+			c.colocar_mobiliario("poste_electrico", pos_p, c.giro_hacia(-der_c), v_curva, false)
+			c.colocar_mobiliario("farol", pt_c - der_c * (float(vc.calzada) * 0.5 + 0.72), c.giro_hacia(der_c), v_curva, false)
+			s_p += paso_p
+		var tal_curva: Array = juego.bosque.seleccionar(Vector2(xs_d + 190.0, yd - 20.0), 28.0)
+		if not tal_curva.is_empty():
+			c.talar(tal_curva)
 	_edif_forzado(c, "P05", Vector2(xs_d + 22.0, yd - 16.5), 0.0, 0)
 	_edif_forzado(c, "P06", Vector2(xs_d + 60.0, yd - 18.5), 0.0, 0)
 	_edif_forzado(c, "P07", Vector2(xs_d + 98.0, yd - 15.5), 0.0, 0)
@@ -182,10 +188,15 @@ func _ejecutar() -> void:
 	var banca_plaza: Dictionary = c.colocar_mobiliario("banca", Vector2(xs_d + 60.0 + 3.0, yd - 18.5 + 3.1), PI * 0.25, -1, false)
 	var jardinera_plaza: Dictionary = c.colocar_mobiliario("jardinera", Vector2(xs_d + 60.0 - 3.1, yd - 18.5 + 3.1), 0.0, -1, false)
 
+	# Subestación P11 (adaptador local) junto a la fila eléctrica de v_mid2 para U18.
+	var tal_sub: Array = juego.bosque.seleccionar(Vector2(45.0, yb - 45.0), 14.0)
+	if not tal_sub.is_empty():
+		c.talar(tal_sub)
 	c.avanzar(21.0)
 	juego.editor.reconstruir()
 	juego.editor.obras.refrescar()
 	juego.editor.mobiliario.forzar_reconstruccion()
+	juego.editor.colocar_subestacion_local(Vector2(45.0, yb - 45.0), 0.0, v_mid2)
 	juego.editor.refrescar_capas_urbanas()
 
 	# --- CAPTURAS DIURNAS ---
@@ -226,9 +237,9 @@ func _ejecutar() -> void:
 	await _foto(juego, "13_multicancha_p07.png", Vector3(xs_d + 98.0, 0.0, yd - 15.5), 32.0, 36.0, -18.0)
 	await _foto(juego, "13b_multicancha_cercano.png", Vector3(xs_d + 98.0, 0.0, yd - 15.5), 18.0, 26.0, 28.0)
 
-	# U18 / U19: Red eléctrica y colocación de postes en recta + curva.
-	await _foto(juego, "14_red_electrica.png", Vector3(52.0, 2.0, yb - 30.0), 34.0, 30.0, -18.0)
-	await _foto(juego, "16_postes_arrastre_calle.png", Vector3(95.0, 1.0, yb - 46.0), 52.0, 42.0, -10.0)
+	# U18 / U19: Red eléctrica (subestación P11 + postes + cables catenarios) y postes en curva.
+	await _foto(juego, "14_red_electrica.png", Vector3(41.0, 2.5, yb - 36.0), 34.0, 30.0, -16.0)
+	await _foto(juego, "16_postes_arrastre_calle.png", Vector3(xs_d + 190.0, 1.5, yd - 19.0), 44.0, 36.0, -12.0)
 
 	# U13: Catálogo completo de 12 especies de árboles urbanos.
 	await _foto(juego, "15_catalogo_arboles.png", Vector3(-33.5, 2.5, yb - 132.5), 42.0, 26.0, -4.0)

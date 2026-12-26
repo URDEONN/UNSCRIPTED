@@ -8,6 +8,8 @@ const Obras = preload("res://world/urbanismo/obras.gd")
 const Arq = preload("res://world/urbanismo/arquitectura.gd")
 const Geo = preload("res://rendering/geometria.gd")
 const Vivero = preload("res://world/vegetation/vivero.gd")
+const RedElectrica = preload("res://simulation/infrastructure/red_electrica.gd")
+const RedElectricaVisual = preload("res://world/urbanismo/red_electrica_visual.gd")
 const MODOS := ["Elegir","Vías","Parcelas","Casas","Comercio","Servicios","Demoler","Tala","Tráfico","Urbano","Suelo"]
 const TALA := 7
 const TRAFICO := 8
@@ -47,6 +49,21 @@ var _hist_extra_undo: Array[Dictionary] = []
 var _hist_extra_redo: Array[Dictionary] = []
 var _hist_seq := 0
 var _btn_confirmar_borrado: Button = null
+var red_electrica := RedElectrica.new()
+var red_electrica_vis := RedElectricaVisual.new()
+var _subestaciones_locales: Array[Dictionary] = []
+var _nodos_sub_locales: Dictionary = {}
+var _sig_sub_local := 900001
+var conectar_cable_activo := false
+var _nodo_cable_a := -1
+var paso_postes := 18.0
+var _arrastre_postes := false
+var _arrastre_ini := Vector2.INF
+var _arrastre_via := -1
+var _arrastre_s_ini := 0.0
+var _arrastre_lado := 1.0
+var _arrastre_cands: Array[Dictionary] = []
+var _fantasmas_arrastre: Array[Node3D] = []
 const GRUPOS_CASAS := [
 	["Sur / Rural", ["R01","R02","R03","R05","R10"]],
 	["Urbano Chile", ["R04","R06","R07","R08","R09"]],
@@ -79,7 +96,7 @@ const NOMBRES_CORTOS_CASAS := {
 	"C05":"Farmacia","C06":"Taller mec.","C07":"Ferretería","C08":"Mercado",
 	"P01":"Municipio","P02":"Comisaría","P03":"Bomberos","P04":"CESFAM",
 	"P05":"Escuela","P06":"Plaza Armas","P07":"Multicancha","P08":"Biblioteca",
-	"P09":"Iglesia sur","P10":"Estacionam."
+	"P09":"Iglesia sur","P10":"Estacionam.","P11":"Subestación"
 }
 const NOMBRES_EXTRA := {
 	"ctrl_semaforo":"Semáforo","ctrl_pare":"PARE","ctrl_ceda":"CEDA","ctrl_ninguno":"Sin control",
@@ -87,6 +104,7 @@ const NOMBRES_EXTRA := {
 	"sig_no_virar_izq":"No virar ←","sig_no_virar_der":"No virar →","sig_paso_peatonal":"Paso peatonal","sig_zona_escolar":"Zona escolar",
 	"mob_farol":"Farol","mob_poste_electrico":"Poste eléc.","mob_hidrante":"Hidrante","mob_bolardo":"Bolardo",
 	"mob_letrero_calle":"Nombre calle","mob_barrera_vial":"Barrera vial","mob_banca":"Banca","mob_basurero":"Basurero",
+	"mob_subestacion_local":"Subestación (local)",
 	"mob_paradero":"Paradero","mob_jardinera":"Jardinera","mob_arbol_urbano":"Árbol urbano","mob_reja":"Reja",
 	"mob_fuente_agua":"Fuente agua","mob_juegos_plaza":"Juegos plaza","mob_kiosco":"Kiosco",
 	"mob_reloj_plaza":"Reloj plaza","mob_bandera":"Bandera","mob_bicicletero":"Bicicletero",
@@ -167,6 +185,7 @@ func montar(rural: Node) -> void:
 	grupo.add_child(demarcaciones)
 	grupo.add_child(senaletica)
 	grupo.add_child(mobiliario)
+	grupo.add_child(red_electrica_vis)
 	grupo.add_child(pavimentos)
 	grupo.add_child(marcas)
 	grupo.add_child(guias)
@@ -240,8 +259,18 @@ func reiniciar(preparada: Ciudad = null,anteriores: Obras = null) -> void:
 	_pendiente_confirmar_borrado.clear()
 	_hist_extra_undo.clear()
 	_hist_extra_redo.clear()
+	_limpiar_arrastre_postes()
+	for n_sub: Node in _nodos_sub_locales.values():
+		if is_instance_valid(n_sub):
+			n_sub.free()
+	_nodos_sub_locales.clear()
+	_subestaciones_locales.clear()
+	red_electrica.limpiar()
+	conectar_cable_activo = false
+	_nodo_cable_a = -1
 	guias.hide()
 	ciudad = preparada if preparada else Ciudad.new(juego.mapa)
+	red_electrica_vis.configurar(red_electrica, ciudad.altura)
 	if not preparada:
 		juego.trafico.desvio = preload("res://simulation/urbanismo/desvio.gd").new(ciudad)
 	juego.bosque.talados = ciudad.talados
@@ -284,7 +313,58 @@ func refrescar_capas_urbanas() -> void:
 		juego.terreno.actualizar_pavimentos(ciudad.pavimentos)
 	juego.bosque.actualizar_pavimentos(ciudad.pavimentos)
 	red_peatonal.reconstruir(ciudad)
+	_sincronizar_red_electrica()
 	_rev_resumen = -1
+
+func _obstaculos_electricos() -> Array:
+	var obs: Array = []
+	if not ciudad:
+		return obs
+	for o: Dictionary in ciudad.objetos.values():
+		if str(o.get("clase", "")) != "obra" or int(o.get("etapa", 0)) < 3:
+			continue
+		var tipo_o := str(o.get("tipo", ""))
+		var var_o := int(o.get("variante", int(o.get("id", 0)) % 6))
+		var desc := CatEdif.descriptor(tipo_o, var_o)
+		for hs: Dictionary in desc.get("huella_solida", []):
+			var centro_m := CatEdif.local_a_mundo_2d(o, hs.get("centro", Vector2.ZERO) as Vector2)
+			obs.append({
+				"id": int(o.id),
+				"p": centro_m,
+				"tam": hs.get("tam", o.tam) as Vector2,
+				"giro": float(o.get("giro", 0.0)),
+				"alto": float(hs.get("alto", 6.0)),
+				"nombre": tipo_o,
+			})
+	return obs
+
+func _sincronizar_red_electrica() -> void:
+	if not ciudad:
+		return
+	red_electrica.sincronizar_desde_ciudad(ciudad.objetos, ciudad.mobiliario, _subestaciones_locales, _obstaculos_electricos(), ciudad.altura)
+	red_electrica_vis.actualizar()
+
+func colocar_subestacion_local(p: Vector2, giro_s := 0.0, via_id := -1) -> Dictionary:
+	var sid := _sig_sub_local
+	_sig_sub_local += 1
+	var cota_s := ciudad.altura(p)
+	var d_sub := {"id": sid, "tipo": "P11", "p": p, "giro": giro_s, "via": via_id, "etapa": 5, "cota": cota_s, "tam": Vector2(12, 10), "variante": 0}
+	_subestaciones_locales.append(d_sub)
+	var nodo_s := fabrica.instancia(d_sub)
+	grupo.add_child(nodo_s)
+	_nodos_sub_locales[sid] = nodo_s
+	_sincronizar_red_electrica()
+	return d_sub
+
+func _limpiar_arrastre_postes() -> void:
+	_arrastre_postes = false
+	_arrastre_ini = Vector2.INF
+	_arrastre_via = -1
+	_arrastre_cands.clear()
+	for fn: Node3D in _fantasmas_arrastre:
+		if is_instance_valid(fn):
+			fn.free()
+	_fantasmas_arrastre.clear()
 
 func boton(fila: Container,texto: String,accion: Callable) -> Button:
 	var b := Button.new()
@@ -356,6 +436,7 @@ func limpiar() -> void:
 		fantasma_extra = null
 	extra_pos = Vector2.INF
 	extra_valido = false
+	_limpiar_arrastre_postes()
 	detalle.text = ""
 
 func _perfil() -> String:
@@ -507,7 +588,9 @@ func elegir(i: int) -> void:
 	elif i in [3,4,5]:
 		var grupos_cat: Array = [GRUPOS_CASAS, GRUPOS_COMERCIO, GRUPOS_SERVICIOS][i-3]
 		var idx_g: int = [sub_casas, sub_comercio, sub_servicios][i-3]
-		var tipos: Array = grupos_cat[idx_g][1]
+		var tipos: Array = (grupos_cat[idx_g][1] as Array).duplicate()
+		if i == 5 and idx_g == 2 and Ciudad.MODELOS.has("P11") and "P11" not in tipos:
+			tipos.append("P11")
 		tipo = tipos[0]
 		detalle.text = "R para girar   ·   G para ajuste   ·   12 tipologías con garaje lateral" if i==3 else "R para girar   ·   G para ajuste   ·   Se requiere un acceso a la calle"
 		for gi in grupos_cat.size():
@@ -575,11 +658,15 @@ func elegir(i: int) -> void:
 			b.descripcion = "Clic sobre un cruce" if ck.begins_with("ctrl_") else "Clic junto a una vía (resalto sobre la calzada)"
 		_elegir_extra(extra_clave)
 	elif i==URBANO:
-		var m_items: Array = GRUPOS_URBANO[sub_urbano][1]
+		var m_items: Array = (GRUPOS_URBANO[sub_urbano][1] as Array).duplicate()
+		if sub_urbano == 0 and not Ciudad.MODELOS.has("P11") and "mob_subestacion_local" not in m_items:
+			m_items.append("mob_subestacion_local")
 		extra_clave = str(m_items[0])
 		for gi in GRUPOS_URBANO.size():
 			var gb := boton(subbarra,str(GRUPOS_URBANO[gi][0]),func() -> void:
 				sub_urbano = gi
+				conectar_cable_activo = false
+				_nodo_cable_a = -1
 				elegir(URBANO))
 			gb.custom_minimum_size.y = 32
 			gb.add_theme_font_size_override("font_size",14)
@@ -587,9 +674,11 @@ func elegir(i: int) -> void:
 			gb.set_pressed_no_signal(gi==sub_urbano)
 		for mk: String in m_items:
 			var b := ficha(str(NOMBRES_EXTRA.get(mk,mk)),mk,_elegir_extra.bind(mk))
-			b.descripcion = "Colocar en vereda o plaza · R para girar"
+			b.descripcion = "Adaptador local · integración P11 pendiente en ciudad.gd" if mk == "mob_subestacion_local" else "Colocar en vereda o plaza · R para girar"
 		if extra_clave == "mob_arbol_urbano":
 			_poblar_controles_arbol()
+		elif sub_urbano == 0:
+			_poblar_controles_electrico()
 		_elegir_extra(extra_clave)
 	elif i==TALA:
 		for radio: int in [0,6,14,24]:
@@ -707,6 +796,125 @@ func indicar() -> void:
 			continue
 		b.toggle_mode = true
 		b.set_pressed_no_signal(activa)
+
+func _poblar_controles_electrico() -> void:
+	var b_paso := boton(subbarra, "Paso: %d m" % int(paso_postes), func() -> void:
+		var opts: Array[float] = [14.0, 18.0, 24.0]
+		var idx := 0
+		for oi in opts.size():
+			if is_equal_approx(paso_postes, opts[oi]):
+				idx = (oi + 1) % opts.size()
+		paso_postes = opts[idx]
+		elegir(URBANO))
+	b_paso.custom_minimum_size.y = 32
+	b_paso.add_theme_font_size_override("font_size", 13)
+	var b_cab := boton(subbarra, "Conectar cable", func() -> void:
+		conectar_cable_activo = not conectar_cable_activo
+		_nodo_cable_a = -1
+		detalle.text = "Clic en poste/subestación origen para cable manual" if conectar_cable_activo else "Modo colocación de postes"
+		cursor = Vector2.INF)
+	b_cab.custom_minimum_size.y = 32
+	b_cab.add_theme_font_size_override("font_size", 13)
+	b_cab.toggle_mode = true
+	b_cab.set_pressed_no_signal(conectar_cable_activo)
+
+func _nodo_electrico_cerca(p: Vector2, radio := 4.5) -> int:
+	var best_id := -1
+	var best_d := radio
+	for nid_v: Variant in red_electrica.nodos:
+		var nid := int(nid_v)
+		var d := p.distance_to(red_electrica.nodos[nid].p as Vector2)
+		if d < best_d:
+			best_d = d
+			best_id = nid
+	return best_id
+
+func _actualizar_arrastre_postes(pm: Vector2) -> void:
+	for fn: Node3D in _fantasmas_arrastre:
+		if is_instance_valid(fn):
+			fn.free()
+	_fantasmas_arrastre.clear()
+	_arrastre_cands.clear()
+	var tm := extra_clave.trim_prefix("mob_")
+	var ref_pm := ciudad.cerca(pm)
+	var g := Geo.new()
+	var dist_drag := _arrastre_ini.distance_to(pm)
+	if dist_drag < 4.0:
+		return
+	var muestras: Array[Dictionary] = []
+	if _arrastre_via > 0 and ciudad.vias.has(_arrastre_via) and ref_pm.id == _arrastre_via:
+		var v_d: Dictionary = ciudad.vias[_arrastre_via]
+		var largo_d := float(v_d.largo)
+		var s_fin := float(ref_pm.s)
+		var s_dir := 1.0 if s_fin >= _arrastre_s_ini else -1.0
+		var dist_s := absf(s_fin - _arrastre_s_ini)
+		var pasos := int(floor(dist_s / maxf(8.0, paso_postes)))
+		for k in range(pasos + 1):
+			var sk := clampf(_arrastre_s_ini + s_dir * float(k) * paso_postes, 0.5, maxf(0.5, largo_d - 0.5))
+			var pt_k: Vector2 = v_d.curva.sample_baked(sk)
+			var dir_k: Vector2 = (v_d.curva.sample_baked(minf(largo_d, sk + 0.6)) - v_d.curva.sample_baked(maxf(0.0, sk - 0.6))).normalized()
+			if dir_k.length_squared() < 0.01:
+				dir_k = Vector2.RIGHT
+			var der_k := Ciudad.derecha_2d(dir_k)
+			var off_k := float(v_d.calzada) * 0.5 + 0.72
+			muestras.append({"p": pt_k + der_k * _arrastre_lado * off_k, "giro": Ciudad.giro_hacia(-der_k * _arrastre_lado) + giro, "via": _arrastre_via})
+	else:
+		var dir_l := (pm - _arrastre_ini).normalized()
+		var pasos_l := int(floor(dist_drag / maxf(8.0, paso_postes)))
+		var g_l := Ciudad.giro_hacia(Ciudad.derecha_2d(dir_l)) + giro
+		for k in range(pasos_l + 1):
+			muestras.append({"p": _arrastre_ini + dir_l * (float(k) * paso_postes), "giro": g_l, "via": -1})
+	var n_ok := 0
+	var n_bad := 0
+	var prev_p := Vector2.INF
+	for ms: Dictionary in muestras:
+		var pos_m: Vector2 = ms.p
+		var err_c := ciudad.validar_mobiliario(pos_m, tm)
+		var ok_c := err_c.is_empty()
+		ms["valido"] = ok_c
+		ms["error"] = err_c
+		_arrastre_cands.append(ms)
+		if prev_p.is_finite():
+			linea(g, prev_p, pos_m, 0.12)
+		prev_p = pos_m
+		for si in 12:
+			linea(g, pos_m + Vector2.from_angle(TAU * si / 12.0) * 0.85, pos_m + Vector2.from_angle(TAU * (si + 1) / 12.0) * 0.85, 0.09)
+		if ok_c:
+			n_ok += 1
+			var pv_n := mobiliario.crear_preview(tm)
+			if pv_n:
+				pv_n.position = Vector3(pos_m.x, ciudad.altura(pos_m), pos_m.y)
+				pv_n.rotation.y = -float(ms.giro)
+				grupo.add_child(pv_n)
+				_fantasmas_arrastre.append(pv_n)
+		else:
+			n_bad += 1
+			linea(g, pos_m + Vector2(-0.7, -0.7), pos_m + Vector2(0.7, 0.7), 0.12)
+			linea(g, pos_m + Vector2(-0.7, 0.7), pos_m + Vector2(0.7, -0.7), 0.12)
+	tinta.albedo_color = Color("6bb695") if n_ok > 0 else Color("da7666")
+	marcas.mesh = g.malla()
+	marcas.show()
+	detalle.text = "Arrastre postes: %d válidos · %d omitidos · paso %d m" % [n_ok, n_bad, int(paso_postes)]
+
+func _confirmar_arrastre_postes() -> int:
+	var tm := extra_clave.trim_prefix("mob_")
+	var colocados: Array[Dictionary] = []
+	for ms: Dictionary in _arrastre_cands:
+		if not bool(ms.get("valido", false)):
+			continue
+		var res_p := ciudad.colocar_mobiliario(tm, ms.p as Vector2, float(ms.giro), int(ms.via), true)
+		if not res_p.is_empty():
+			colocados.append({"clase": "mobiliario", "id": int(res_p.id), "id_actual": int(res_p.id), "datos": res_p.duplicate(true)})
+	_limpiar_arrastre_postes()
+	if not colocados.is_empty():
+		_registrar_hist_extra("alta", colocados)
+		mobiliario.forzar_reconstruccion()
+		refrescar_capas_urbanas()
+		juego.menu.cambios = true
+		resultado = "Fila colocada: %d %s (Ctrl+Z deshacer)" % [colocados.size(), str(NOMBRES_EXTRA.get(extra_clave, tm))]
+		mostrar_hasta = Time.get_ticks_msec() + 2800
+		detalle.text = resultado
+	return colocados.size()
 
 func _poblar_controles_arbol() -> void:
 	var b_esp := boton(subbarra, "Especie: " + Vivero.nombre_especie(arbol_especie), func() -> void:
@@ -1121,9 +1329,19 @@ func entrada(e: InputEvent) -> bool:
 	if e is InputEventMouseButton:
 		if not e.pressed and e.button_index==MOUSE_BUTTON_LEFT:
 			pintando_suelo = false
+			if _arrastre_postes:
+				if _arrastre_cands.size() >= 2:
+					_confirmar_arrastre_postes()
+				else:
+					var p_up := _arrastre_ini
+					_limpiar_arrastre_postes()
+					if p_up.is_finite():
+						confirmar(p_up)
+				return true
 			return false
 		if e.pressed and e.button_index==MOUSE_BUTTON_RIGHT:
 			pintando_suelo = false
+			_limpiar_arrastre_postes()
 			cancelar()
 			return true
 		if e.pressed and e.button_index==MOUSE_BUTTON_LEFT and not e.double_click:
@@ -1133,8 +1351,45 @@ func entrada(e: InputEvent) -> bool:
 			if p.is_finite():
 				if modo==SUELO:
 					pintando_suelo = true
+				elif modo==URBANO and conectar_cable_activo:
+					var nid_hit := _nodo_electrico_cerca(p)
+					if nid_hit < 0:
+						detalle.text = "Acerca el clic a un poste o subestación (< 4,5 m)"
+					elif _nodo_cable_a < 0:
+						_nodo_cable_a = nid_hit
+						detalle.text = "Origen #%d · clic en segundo poste/subestación" % nid_hit
+					else:
+						var res_c := red_electrica.conectar(_nodo_cable_a, nid_hit, false, _obstaculos_electricos(), ciudad.altura)
+						if res_c.has("error"):
+							resultado = "Cable rechazado: " + str(res_c.error)
+						else:
+							red_electrica_vis.actualizar()
+							resultado = "Cable conectado (#%d ↔ #%d)" % [_nodo_cable_a, nid_hit]
+						_nodo_cable_a = -1
+						mostrar_hasta = Time.get_ticks_msec() + 3000
+						detalle.text = resultado
+					return true
+				elif modo==URBANO and extra_clave in ["mob_farol", "mob_poste_electrico"]:
+					prever(p)
+					_arrastre_postes = true
+					_arrastre_ini = extra_pos if extra_pos.is_finite() else p
+					_arrastre_via = extra_via
+					_arrastre_cands.clear()
+					if _arrastre_via > 0 and ciudad.vias.has(_arrastre_via):
+						var rf_i := ciudad.cerca(_arrastre_ini)
+						_arrastre_s_ini = float(rf_i.s)
+						var v_i: Dictionary = ciudad.vias[_arrastre_via]
+						var dir_i: Vector2 = (v_i.curva.sample_baked(minf(v_i.largo, _arrastre_s_ini + 0.6)) - v_i.curva.sample_baked(maxf(0.0, _arrastre_s_ini - 0.6))).normalized()
+						_arrastre_lado = 1.0 if (_arrastre_ini - rf_i.p).dot(Ciudad.derecha_2d(dir_i)) >= 0.0 else -1.0
+					return true
 				confirmar(p)
 			return true
+	if e is InputEventMouseMotion and _arrastre_postes:
+		if not get_global_rect().has_point(e.position):
+			var pm_p := punto(e.position)
+			if pm_p.is_finite():
+				_actualizar_arrastre_postes(pm_p)
+		return true
 	if e is InputEventMouseMotion and pintando_suelo and modo==SUELO and forma_suelo in ["redondo","cuadrado"]:
 		if not get_global_rect().has_point(e.position):
 			var pm := punto(e.position)
@@ -1275,6 +1530,13 @@ func confirmar(p: Vector2) -> void:
 				detalle.text = resultado
 		else:
 			var tm := extra_clave.trim_prefix("mob_")
+			if tm == "subestacion_local":
+				colocar_subestacion_local(extra_pos, extra_giro, extra_via)
+				juego.menu.cambios = true
+				resultado = "Subestación local colocada (integración P11 pendiente en ciudad.gd)"
+				mostrar_hasta = Time.get_ticks_msec() + 3500
+				detalle.text = resultado
+				return
 			var res_m := ciudad.colocar_mobiliario(tm,extra_pos,extra_giro,extra_via,not extra_en_plaza)
 			if not res_m.is_empty():
 				if tm == "arbol_urbano":
@@ -1930,7 +2192,12 @@ func _prever_extra(p: Vector2, g: Geo) -> void:
 			extra_valido = err_m.is_empty()
 			detalle.text = str(NOMBRES_EXTRA.get(extra_clave,tm))+(" · Clic colocar · R girar (15°) · G %s"%("imán" if ajuste else "libre") if extra_valido else " · "+err_m)
 		var cfg_arb := {"especie": arbol_especie, "copa": arbol_copa, "edad": arbol_edad, "tamano": arbol_tamano, "semilla": arbol_semilla} if tm == "arbol_urbano" else {}
-		fantasma_extra = mobiliario.crear_preview(tm, cfg_arb)
+		if tm == "subestacion_local":
+			extra_valido = ciudad.punto_libre_de_calzadas(extra_pos, 5.5)
+			fantasma_extra = fabrica.instancia({"id": 999999, "tipo": "P11", "p": extra_pos, "giro": extra_giro, "etapa": 5, "cota": ciudad.altura(extra_pos), "tam": Vector2(12, 10), "variante": 0})
+			detalle.text = "Subestación eléctrica (adaptador local) · Clic colocar · R girar"
+		else:
+			fantasma_extra = mobiliario.crear_preview(tm, cfg_arb)
 		if fantasma_extra:
 			fantasma_extra.position = Vector3(extra_pos.x,ciudad.altura(extra_pos),extra_pos.y)
 			fantasma_extra.rotation.y = -extra_giro

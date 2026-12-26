@@ -484,11 +484,27 @@ const TIPOS := {
 		"ala_garaje": 0.0,
 		"techo": "abierto",
 	},
+	"P11": {
+		"nombre": "Subestación Eléctrica",
+		"tam": Vector2(12, 10),
+		"pisos": 1,
+		"capacidad": 0,
+		"puestos": 2,
+		"area": 120,
+		"clase": "Servicio",
+		"categoria": "servicio",
+		"region": "Chile · Energía",
+		"arquetipo": "subestacion",
+		"garaje": false,
+		"lado_garaje_var": false,
+		"ala_garaje": 0.0,
+		"techo": "abierto",
+	},
 }
 
 const VIVIENDAS: Array[String] = ["R01", "R02", "R03", "R04", "R05", "R06", "R07", "R08", "R09", "R10", "R11", "R12"]
 const COMERCIOS: Array[String] = ["C01", "C02", "C03", "C04", "C05", "C06", "C07", "C08"]
-const SERVICIOS: Array[String] = ["P01", "P02", "P03", "P04", "P05", "P06", "P07", "P08", "P09", "P10"]
+const SERVICIOS: Array[String] = ["P01", "P02", "P03", "P04", "P05", "P06", "P07", "P08", "P09", "P10", "P11"]
 
 static func obtener(tipo: String) -> Dictionary:
 	return TIPOS.get(tipo, {})
@@ -722,6 +738,11 @@ static func descriptor(tipo: String, variante: int = 0) -> Dictionary:
 		for lp: Vector3 in [Vector3(-8.4, 5.3, -6.3), Vector3(8.4, 5.3, -6.3), Vector3(-8.4, 5.3, 2.2), Vector3(8.4, 5.3, 2.2)]:
 			var dir_p10 := (Vector3(0.0, 0.0, -1.0) - lp).normalized()
 			luminarias.append({"id": "p10_f_%d_%d" % [int(lp.x), int(lp.z)], "pos": lp, "dir": dir_p10, "tipo": "reflector", "alcance": 17.5, "angulo": 60.0, "energia": 4.4, "color": Color("dce8ff")})
+	elif tipo == "P11":
+		huella_solida.append({"id": "patio_trafos", "centro": Vector2(0.0, -0.5), "tam": Vector2(11.4, 8.8), "alto": 6.4})
+		for lp11: Vector3 in [Vector3(-4.8, 4.4, 3.6), Vector3(4.8, 4.4, 3.6)]:
+			var dir_11 := (Vector3(0.0, 0.0, 0.0) - lp11).normalized()
+			luminarias.append({"id": "p11_f_%d" % int(lp11.x), "pos": lp11, "dir": dir_11, "tipo": "reflector", "alcance": 14.0, "angulo": 58.0, "energia": 3.8, "color": Color("dce8ff")})
 	elif es_abierto:
 		zonas_transitables.append(limites)
 	else:
@@ -744,6 +765,7 @@ static func descriptor(tipo: String, variante: int = 0) -> Dictionary:
 		"zonas_reservadas": zonas_reservadas,
 		"anclajes_decoracion": anclajes_decoracion,
 		"luminarias": luminarias,
+		"anclaje_electrico": Vector3(0.0, 6.2, 1.8) if tipo == "P11" else Vector3.ZERO,
 	}
 
 ## Plazas locales de estacionamiento asociadas a un edificio (relativas a su centro y giro).

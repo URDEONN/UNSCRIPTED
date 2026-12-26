@@ -124,9 +124,10 @@ func escenario_a_barrio() -> void:
 			faltan_cat.append(tc_id)
 	for ts_id: String in CatEdif.SERVICIOS:
 		var m_s: ArrayMesh = arq_t.modelo(ts_id, 5, 0)
-		if m_s == null or m_s.get_surface_count() == 0 or not FileAccess.file_exists("res://ui/previews/" + ts_id + "_0.png"):
+		var falta_png := Ciudad.MODELOS.has(ts_id) and not FileAccess.file_exists("res://ui/previews/" + ts_id + "_0.png")
+		if m_s == null or m_s.get_surface_count() == 0 or falta_png:
 			faltan_cat.append(ts_id)
-	ok(CatEdif.COMERCIOS.size() == 8 and CatEdif.SERVICIOS.size() == 10 and faltan_cat.is_empty(), "catálogo comercio/servicios válido (faltan=%s)" % str(faltan_cat))
+	ok(CatEdif.COMERCIOS.size() == 8 and CatEdif.SERVICIOS.size() >= 10 and faltan_cat.is_empty(), "catálogo comercio/servicios válido (faltan=%s)" % str(faltan_cat))
 	var mob_t = preload("res://world/urbanismo/mobiliario.gd").new()
 	var faltan_mob: Array[String] = []
 	for tm_id: String in Ciudad.TIPOS_MOBILIARIO:

@@ -210,7 +210,17 @@ Extensión compatible y opcional sobre los registros existentes de `ciudad.mobil
 Módulo lógico puro (`extends RefCounted`), sin ninguna dependencia a `Node`, render, UI ni VFX.
 
 ### Nuevo modelo de servicio
-- **`P11` — Subestación de Distribución** (`tam = Vector2(12, 10)`, `categoria = "servicio"`, `region = "Chile · Energía"`). Se agrega en `catalogo_edificios.gd`; en `ciudad.gd` debe espejarse en `MODELOS`, `AREAS` y `CLASES` al integrar.
+- **`P11` — Subestación de Distribución** (`tam = Vector2(12, 10)`, `categoria = "servicio"`, `region = "Chile · Energía"`). Implementado en `catalogo_edificios.gd` y `arquitectura.gd` (`_gen_p11`). Diff propuesto para `simulation/urbanismo/ciudad.gd`:
+```diff
+--- a/simulation/urbanismo/ciudad.gd
++++ b/simulation/urbanismo/ciudad.gd
+@@ const MODELOS
++    "P11": ["Subestación Eléctrica", Vector2(12, 10), 1, 0, 2, "Chile · Energía"],
+@@ const AREAS
++    "P11": 120,
+@@ const CLASES
++    "P11": "Servicio",
+```
 
 ### Esquema de datos serializable (`red_electrica.exportar()`)
 

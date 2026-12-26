@@ -338,7 +338,7 @@ func modelo(tipo: String, nivel: int, variante := 0) -> ArrayMesh:
 		return cache[clave]
 	g = Geo.new()
 	_win_seq = 0
-	var tam: Vector2 = Ciudad.MODELOS[tipo][1]
+	var tam: Vector2 = Ciudad.MODELOS[tipo][1] if Ciudad.MODELOS.has(tipo) else CatEdif.TIPOS[tipo].tam
 	var w := tam.x
 	var d := tam.y
 	var z := d * .5
@@ -348,7 +348,7 @@ func modelo(tipo: String, nivel: int, variante := 0) -> ArrayMesh:
 	var muro := _paleta_muro(tipo, v)
 	var cubierta := _paleta_techo(tipo, v)
 
-	var abierto := tipo in ["P05", "P06", "P07", "P10"]
+	var abierto := tipo in ["P05", "P06", "P07", "P10", "P11"]
 	# Etapas 1..3: replanteo, sobrecimiento y estructura genérica de obra.
 	if nivel == 1:
 		caja(0, .025, 0, w, .05, d, Color("896942"))
@@ -398,6 +398,7 @@ func modelo(tipo: String, nivel: int, variante := 0) -> ArrayMesh:
 			"P08": _gen_p08(w, d, z, muro, cubierta, nivel)
 			"P09": _gen_p09(w, d, z, muro, cubierta, nivel)
 			"P10": _gen_p10(w, d, z, nivel)
+			"P11": _gen_p11(w, d, z, nivel)
 
 	cache[clave] = g.malla()
 	return cache[clave]
@@ -1468,6 +1469,62 @@ func _gen_p10(w: float, d: float, z: float, _nivel: int) -> void:
 		g.vara(Vector3(lp.x, .08, lp.y), Vector3(lp.x, 5.25, lp.y), .085, .06, ACERO, 6)
 		caja(lp.x, 5.32, lp.y, .58, .18, .36, ACERO)
 
+## P11: Subestación Eléctrica de distribución — losa industrial, cierre perimetral con portón,
+## 2 transformadores con aletas y aisladores, pórtico de salida (y=6.2 m, z=1.8 m) y caseta.
+func _gen_p11(w: float, d: float, z: float, _nivel: int) -> void:
+	var col_galv := Color("767e82")
+	var col_trafo := Color("4c5c58")
+	var col_aisl := Color("b79d7c")
+	var col_amar := Color("cfa138")
+	# Losa de hormigón industrial con lecho de grava central.
+	caja(0.0, 0.05, 0.0, w - 0.1, 0.10, d - 0.1, CONCRETO_PAD)
+	caja(0.0, 0.10, -0.6, w - 1.4, 0.06, d - 2.2, Color("565955"))
+	# Cierre perimetral metálico con zócalo y portón de mantenimiento frontal (x=0).
+	_tramo_cerco_escolar(-w * 0.48, -1.65, z - 0.2)
+	_tramo_cerco_escolar(1.65, w * 0.48, z - 0.2)
+	_tramo_cerco_escolar(-w * 0.48, w * 0.48, -z + 0.2)
+	for sx: float in [-w * 0.48, w * 0.48]:
+		caja(sx, 0.25, 0.0, 0.18, 0.50, d - 0.4, BASE)
+		for zi in 10:
+			var pz := lerpf(-z + 0.4, z - 0.4, float(zi) / 9.0)
+			caja(sx, 1.15, pz, 0.05, 1.35, 0.05, col_galv)
+		caja(sx, 1.82, 0.0, 0.06, 0.06, d - 0.4, col_galv)
+	# Señal amarilla de precaución eléctrica junto al portón.
+	caja(-2.2, 1.35, z - 0.10, 0.62, 0.62, 0.06, col_amar)
+	# 2 transformadores de potencia con aletas de refrigeración y aisladores cerámicos.
+	for tx: float in [-2.6, 1.8]:
+		caja(tx, 0.18, -1.4, 2.5, 0.22, 2.2, BASE)
+		caja(tx, 1.32, -1.4, 2.0, 2.05, 1.65, col_trafo)
+		for fi in 5:
+			var fx := tx - 0.85 + float(fi) * 0.425
+			caja(fx, 1.25, -0.45, 0.07, 1.65, 0.36, col_trafo.darkened(.14))
+			caja(fx, 1.25, -2.35, 0.07, 1.65, 0.36, col_trafo.darkened(.14))
+		# Estanque conservador superior.
+		g.vara(Vector3(tx - 0.85, 2.68, -1.4), Vector3(tx + 0.85, 2.68, -1.4), 0.34, 0.34, col_galv, 8)
+		# 3 bushings / aisladores de alta tensión.
+		for ax: float in [-0.62, 0.0, 0.62]:
+			g.vara(Vector3(tx + ax, 2.34, -1.4), Vector3(tx + ax, 3.62, -1.4), 0.11, 0.07, col_aisl, 6)
+			g.vara(Vector3(tx + ax, 3.62, -1.4), Vector3(tx + ax, 3.92, -1.4), 0.04, 0.04, col_galv, 5)
+	# Pórtico de acero galvanizado de salida (anclaje cables en y=6.2, z=1.8).
+	for px_g: float in [-2.8, 2.8]:
+		caja(px_g, 3.15, 1.8, 0.34, 6.2, 0.34, col_galv)
+		caja(px_g, 0.25, 1.8, 0.62, 0.42, 0.62, BASE)
+	caja(0.0, 6.18, 1.8, 6.2, 0.28, 0.32, col_galv)
+	for ax_o: float in [-0.72, 0.0, 0.72]:
+		g.vara(Vector3(ax_o, 6.05, 1.8), Vector3(ax_o, 6.52, 1.8), 0.11, 0.08, col_aisl, 6)
+	# Barras aéreas internas conectando transformadores al pórtico.
+	for ax_b: float in [-0.72, 0.0, 0.72]:
+		g.vara(Vector3(-2.6 + ax_b * 0.85, 3.85, -1.4), Vector3(ax_b, 6.20, 1.8), 0.032, 0.032, Color("2a2d30"), 4)
+		g.vara(Vector3(1.8 + ax_b * 0.85, 3.85, -1.4), Vector3(ax_b, 6.20, 1.8), 0.032, 0.032, Color("2a2d30"), 4)
+	# Caseta compacta de control y tableros.
+	caja(4.2, 1.38, 0.4, 2.4, 2.65, 3.2, Color("cfc9ba"))
+	caja(4.2, 2.76, 0.4, 2.7, 0.18, 3.5, Color("2e4f6e"))
+	puerta(4.2, 1.24, 2.0, ACERO)
+	# 2 postes LED de seguridad.
+	for lp11: Vector2 in [Vector2(-4.8, 3.6), Vector2(4.8, 3.6)]:
+		g.vara(Vector3(lp11.x, 0.10, lp11.y), Vector3(lp11.x, 4.35, lp11.y), 0.07, 0.05, ACERO, 6)
+		caja(lp11.x, 4.42, lp11.y, 0.42, 0.16, 0.28, ACERO)
+
 func instancia(o: Dictionary) -> MeshInstance3D:
 	var nodo := MeshInstance3D.new()
 	nodo.position = Vector3(o.p.x, o.cota, o.p.y)
@@ -1493,30 +1550,31 @@ func instancia(o: Dictionary) -> MeshInstance3D:
 					arb.scale = Vector3.ONE * (0.72 + float(idx_t % 2) * 0.08)
 					nodo.add_child(arb)
 					idx_t += 1
-	if o.etapa >= 4 and o.tipo in ["C01", "C02", "C03", "C04", "C05", "C06", "C07", "C08", "P01", "P02", "P03", "P04", "P05", "P08", "P10"]:
+	if o.etapa >= 4 and o.tipo in ["C01", "C02", "C03", "C04", "C05", "C06", "C07", "C08", "P01", "P02", "P03", "P04", "P05", "P08", "P10", "P11"]:
 		var textos := {
 			"C01": "J U N C O", "C02": "PANADERÍA", "C03": "SUPERMERCADO", "C04": "SERVICENTRO",
 			"C05": "FARMACIA", "C06": "TALLER", "C07": "FERRETERÍA", "C08": "MERCADO",
 			"P01": "MUNICIPIO", "P02": "COMISARÍA", "P03": "BOMBEROS", "P04": "CESFAM",
-			"P05": "ESCUELA", "P08": "BIBLIOTECA", "P10": "ESTACIONAM."
+			"P05": "ESCUELA", "P08": "BIBLIOTECA", "P10": "ESTACIONAM.", "P11": "SUBESTACIÓN"
 		}
 		var alturas_lbl := {
 			"C01": 3.42, "C02": 3.40, "C03": 4.25, "C04": 4.68, "C05": 3.74, "C06": 3.95, "C07": 3.56, "C08": 4.88,
-			"P01": 3.42, "P02": 3.42, "P03": 4.02, "P04": 3.46, "P05": 3.35, "P08": 5.32, "P10": 2.40
+			"P01": 3.42, "P02": 3.42, "P03": 4.02, "P04": 3.46, "P05": 3.35, "P08": 5.32, "P10": 2.40, "P11": 2.76
 		}
 		var pos_lbl_custom := {
 			"P05": Vector3(-7.0, 3.36, 6.04),
 			"P10": Vector3(-1.6, 2.40, 6.13),
+			"P11": Vector3(4.2, 2.76, 2.26),
 		}
 		var z_off := {
 			"C01": 1.56, "C02": -0.78, "C03": -0.20, "C04": -1.05, "C05": 0.28, "C06": -0.52, "C07": -0.35, "C08": 0.52,
-			"P01": 2.545, "P02": 1.87, "P03": 0.02, "P04": 2.72, "P05": -1.24, "P08": -0.20, "P10": -0.92
+			"P01": 2.545, "P02": 1.87, "P03": 0.02, "P04": 2.72, "P05": -1.24, "P08": -0.20, "P10": -0.92, "P11": -2.8
 		}
 		var cartel := Label3D.new()
 		cartel.text = str(textos[o.tipo])
 		cartel.double_sided = false
-		cartel.font_size = 44 if o.tipo in ["P05", "P10"] else 54
-		cartel.pixel_size = 0.0085 if o.tipo == "P10" else (0.011 if o.tipo == "P05" else 0.012)
+		cartel.font_size = 44 if o.tipo in ["P05", "P10", "P11"] else 54
+		cartel.pixel_size = 0.0078 if o.tipo == "P11" else (0.0085 if o.tipo == "P10" else (0.011 if o.tipo == "P05" else 0.012))
 		if pos_lbl_custom.has(o.tipo):
 			cartel.position = pos_lbl_custom[o.tipo]
 		else:
