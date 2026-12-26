@@ -52,7 +52,10 @@ var urbanos := {}
 var planes := {}
 var cierres := {}
 var conflictos := {}
+var permisos := {}
+var prioridades := {}
 var reservas := {}
+var transversales := {}
 # Longitud necesaria para la trasera, incluido el parachoques de la malla.
 const RESGUARDO := .22
 const LINEA := 15.
@@ -549,7 +552,7 @@ func _conflicto(a: Dictionary,b: Dictionary) -> bool:
 		return false
 	if a.hasta==b.hasta or a.desde==b.desde:
 		return true
-	var key: String = a.id+"|"+b.id
+	var key: String = a.id+"|"+b.id if a.id<b.id else b.id+"|"+a.id
 	if not conflictos.has(key):
 		conflictos[key] = false
 		# Una carrocería larga barre más ancho que su eje al doblar.
@@ -663,16 +666,55 @@ func _admitir_zona(v: Viaje,k: int,zona: Vector2i) -> bool:
 	_tomar_zona(v,k,zona)
 	return true
 
+# Una foto común antes de adjudicar zonas, reservas rurales o prioridades.
+# Evaluar una sola vez por tick evita contar dos veces la detención PARE.
+func _preparar_permisos(dt: float) -> void:
+	permisos.clear()
+	prioridades.clear()
+	for v: Viaje in urbanos.values():
+		v.espera_inicial = v.espera
+		if v.detenido or v.fase_est!="":
+			continue
+		var k := v.siguiente_giro()
+		if k==0 or k==v.indice:
+			continue
+		var t: Dictionary = v.tramos[k]
+		var d: float = t.desde-v.distancia
+		if d>=22.:
+			continue
+		var c: Dictionary = v.tramos[k-1]
+		var linea := d-v.largo*.5-(2.1 if k==v.tramos.size()-1 else .45)
+		if v.retenido and linea<-.001:
+			continue
+		var ctrl := control_trafico.tipo_control(ciudad,t.g.nodo,c.via)
+		var ev := control_trafico.evaluar_cruce(ciudad,v.coche,t.g.nodo,c.id,c.via,maxf(0.,linea),flota[v.coche].velocidad,dt,pasos/30.)
+		if ev.detener:
+			permisos[v.coche] = ev.motivo
+			if v.retenido:
+				v.retenido = false
+				v.reservado = false
+				_liberar_zonas_vehiculo(v,true)
+				_restaurar_zona(v)
+		elif ctrl in ["ceda","pare"]:
+			prioridades[v.coche] = -1
+		elif ctrl=="semaforo":
+			var eje: Curve2D = t.g.eje
+			var a := eje.sample_baked(.5)-eje.sample_baked(0.)
+			var b := eje.sample_baked(eje.get_baked_length())-eje.sample_baked(eje.get_baked_length()-.5)
+			prioridades[v.coche] = -1 if a.cross(b)<-.075 else 0
+
 func _paso_libre(v: Viaje,k: int) -> bool:
+	if permisos.has(v.coche):
+		return false
 	var giro: Dictionary = v.tramos[k].g
 	if zonas.has(giro.nodo):
 		return _admitir_zona(v,k,zonas[giro.nodo])
 	var salida: Vector2 = v.ruta.sample_baked(v.tramos[k].hasta)
 	for otro: Viaje in urbanos.values():
-		if otro==v or otro.fase_est=="estacionado" or otro.punto.distance_squared_to(Vector2(giro.nodo))>400:
+		if otro==v or otro.punto.distance_squared_to(Vector2(giro.nodo))>400:
 			continue
-		if otro.detenido:
-			if otro.punto.distance_to(salida)<otro.largo+2:
+		if otro.detenido or otro.fase_est!="":
+			if otro.punto.distance_to(salida)<(v.largo+otro.largo)*.5+.5 and absf((otro.punto-salida).cross(v.direccion))<2.4:
 				flota[v.coche].bloqueador = otro.coche
 				return false
 			continue
@@ -691,7 +733,16 @@ func _paso_libre(v: Viaje,k: int) -> bool:
 		if otro.indice==j or otro.retenido:
 			flota[v.coche].bloqueador = otro.coche
 			return false
+		if permisos.has(otro.coche) or otro.fase_est!="":
+			continue
 		if t.desde-otro.distancia<5 and not suspendidos.has(otro.coche):
+			var prio: int = prioridades.get(v.coche,giro.prioridad)
+			var otra: int = prioridades.get(otro.coche,t.g.prioridad)
+			if prio!=otra and (prioridades.has(v.coche) or prioridades.has(otro.coche)):
+				if prio<otra:
+					flota[v.coche].bloqueador = otro.coche
+					return false
+				continue
 			# Ambos candidatos deben leer la misma foto. Si el primero ya
 			# sumó dt a su espera, los dos pueden creerse segundos en un empate.
 			var ventaja: float = otro.espera_inicial-v.espera_inicial+float(t.g.prioridad-giro.prioridad)*1.5
@@ -750,16 +801,12 @@ func _limite(v: Viaje,dt: float) -> float:
 		if acceso.hasta-acceso.desde>=v.largo+2.*RESGUARDO+3.:
 			parada += RESGUARDO*2.+maxf(0.,v.largo-4.)*.2
 	if d>0 and d<22 and not v.retenido:
-		var ctrl_ev: Dictionary = {detener=false,motivo=""}
-		if i<v.tramos.size() and i>0 and not t.g.is_empty():
-			var c_prev: Dictionary = v.tramos[i-1]
-			var tiempo_sim: float = float(pasos)/30.0
-			ctrl_ev = control_trafico.evaluar_cruce(ciudad,v.coche,t.g.nodo,str(c_prev.get("id","")),int(c_prev.get("via",0)),maxf(0.,d-parada),float(u.velocidad),dt,tiempo_sim)
-		if bool(ctrl_ev.detener):
+		var regulado := permisos.has(v.coche)
+		if regulado:
 			margen = maxf(0.,d-parada)
-			u.motivo = str(ctrl_ev.motivo)
+			u.motivo = permisos[v.coche]
 		elif not lider_entre_cruce and d<=parada+3.5 and _paso_libre(v,i):
-			if i==v.tramos.size()-1:
+			if ciudad.red.accesos.has(t.g.nodo):
 				var n: Vector2i = t.g.nodo
 				var vecino := _vecina(n)
 				if vecino and vecino!=v:
@@ -767,12 +814,14 @@ func _limite(v: Viaje,dt: float) -> float:
 				else:
 					u.bloqueador = _obstaculo(ciudad.red.accesos[n],t.g,v.coche)
 					if u.bloqueador<0:
-						v.reservado = true
+						v.reservado = i==v.tramos.size()-1
+						if not v.reservado:
+							transversales[n] = t.g
 						reservas[n] = v
-				v.retenido = v.reservado
+				v.retenido = reservas.get(n)==v and u.bloqueador<0
 			else:
 				v.retenido = true
-		if not v.retenido and not bool(ctrl_ev.detener):
+		if not v.retenido and not regulado:
 			margen = maxf(0.,d-parada)
 			u.motivo = "incorporación" if i==v.tramos.size()-1 else "cruce"
 	if lider_id>=0:
@@ -964,13 +1013,12 @@ func paso(unidades: Array,dt: float,hora_sim := -1.) -> bool:
 		recuperacion.paso(self)
 		diagnostico_us += Time.get_ticks_usec()-inicio
 		inicio = Time.get_ticks_usec()
+	_preparar_permisos(dt)
 	_arbitrar()
 	arbitraje_us += Time.get_ticks_usec()-inicio
 	for n: Vector2i in ciudad.red.accesos:
 		if _ingresar(n,ciudad.red.accesos[n]):
 			cambio = true
-	for solicitante: Viaje in urbanos.values():
-		solicitante.espera_inicial = solicitante.espera
 	for v: Viaje in urbanos.values():
 		var u = flota[v.coche]
 		if v.fase_est!="":
@@ -1056,10 +1104,18 @@ func _entrando(v: Viaje) -> bool:
 
 func _arbitrar() -> void:
 	reservas.clear()
+	transversales.clear()
 	var solicitudes: Array[Viaje] = []
 	for v: Viaje in urbanos.values():
-		if v.detenido:
+		if v.detenido or permisos.has(v.coche) or v.fase_est!="":
 			continue
+		for k in range(maxi(1,v.indice-1),mini(v.tramos.size()-1,v.indice+2)):
+			var tramo: Dictionary = v.tramos[k]
+			if tramo.g.is_empty() or not ciudad.red.accesos.has(tramo.g.nodo):
+				continue
+			if (v.indice>=k or v.retenido) and v.distancia<tramo.hasta+v.largo*.5+RESGUARDO:
+				reservas[tramo.g.nodo] = v
+				transversales[tramo.g.nodo] = tramo.g
 		if _entrando(v):
 			reservas[v.tramos[0].g.nodo] = v
 		if v.reservado or v.indice==v.tramos.size()-1:
@@ -1080,12 +1136,12 @@ func limite_cruce(u: RefCounted) -> float:
 		if d>maxf(85.,LINEA+u.velocidad*u.velocidad/6.+5.):
 			continue
 		var entrando: bool = _entrando(v) and v.tramos[0].g.nodo==n
-		var g: Dictionary = v.tramos[0].g if entrando else v.tramos.back().g
+		var g: Dictionary = transversales.get(n,v.tramos[0].g if entrando else v.tramos.back().g)
 		if not _interfiere(g,u.sentido):
 			continue
 		var linea: float = 10.8+largos[u.tipo]*.5
 		var margen := maxf(0.,d-linea)
-		if not entrando and not v.reservado:
+		if not entrando and not v.reservado and not transversales.has(n):
 			# Una petición no tiene derecho a inmovilizar el vehículo que necesita salir.
 			if d<linea-.001 or (u.cediendo!=v.coche and margen+.001<u.velocidad*u.velocidad/(2.*u.freno)):
 				continue
@@ -1149,6 +1205,8 @@ func exportar(directorio := "user://") -> String:
 func _diagnosticar() -> void:
 	sin_causa.clear()
 	for u in flota:
+		if u.motivo in ["semáforo","PARE","paradero"] or (urbanos.has(u.id) and urbanos[u.id].fase_est!=""):
+			continue
 		if u.en_reserva or u.espera<15. or u.bloqueador>=0 or u.estado=="sin ruta":
 			continue
 		sin_causa[u.id] = true

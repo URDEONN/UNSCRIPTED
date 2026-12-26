@@ -35,26 +35,23 @@ func _construir_fases(ciudad: Ciudad, nodo: Vector2i) -> Array:
 	var entradas: Array = cr.entradas
 	if entradas.is_empty():
 		return []
-	# Agrupar brazos opuestos (mismo eje) en fases compatibles no conflictivas.
-	var grupo_a: Array[String] = []
-	var grupo_b: Array[String] = []
-	var eje_a := Vector2.ZERO
+	# La luz corresponde al brazo. La compatibilidad de cada par de
+	# movimientos se comprueba después sobre los conectores concretos.
+	var fases := []
+	var ejes: Array[Vector2] = []
 	for cid: String in entradas:
 		var c: Dictionary = red.carriles[cid]
-		var largo: float = float(c.largo)
-		var dir: Vector2 = (c.eje.sample_baked(largo) - c.eje.sample_baked(maxf(0.0, largo - 1.0))).normalized()
-		if eje_a == Vector2.ZERO:
-			eje_a = dir
-			grupo_a.append(cid)
-		elif absf(dir.dot(eje_a)) >= 0.72:
-			grupo_a.append(cid)
-		else:
-			grupo_b.append(cid)
-	var fases := []
-	if not grupo_a.is_empty():
-		fases.append(grupo_a)
-	if not grupo_b.is_empty():
-		fases.append(grupo_b)
+		var dir: Vector2 = (c.eje.sample_baked(c.largo)-c.eje.sample_baked(c.largo-1.)).normalized()
+		var grupo := -1
+		for i in ejes.size():
+			if absf(dir.dot(ejes[i]))>.92:
+				grupo = i
+				break
+		if grupo<0:
+			grupo = fases.size()
+			ejes.append(dir)
+			fases.append([])
+		fases[grupo].append(cid)
 	return fases
 
 func _fases_de(ciudad: Ciudad, nodo: Vector2i) -> Array:
@@ -76,15 +73,16 @@ func estado_luz(ciudad: Ciudad, nodo: Vector2i, carril_id: String, tiempo_sim: f
 	if fases.is_empty():
 		return ""
 	var n_fases := fases.size()
-	var dur_fase := TIEMPO_VERDE + TIEMPO_AMARILLO + TIEMPO_TODO_ROJO
+	var dur_fase := maxf(6.,float(ctrl.get("ciclo",37.))/n_fases)
+	var verde := dur_fase-TIEMPO_AMARILLO-TIEMPO_TODO_ROJO
 	var ciclo := dur_fase * float(n_fases)
 	var t := fposmod(tiempo_sim + float(ctrl.get("fase_offset", 0.0)), ciclo)
 	var idx_fase := int(floor(t / dur_fase)) % n_fases
 	var en_fase := fposmod(t, dur_fase)
 	if carril_id in fases[idx_fase]:
-		if en_fase < TIEMPO_VERDE:
+		if en_fase < verde:
 			return "verde"
-		elif en_fase < TIEMPO_VERDE + TIEMPO_AMARILLO:
+		elif en_fase < verde + TIEMPO_AMARILLO:
 			return "amarillo"
 		return "rojo"
 	return "rojo"
@@ -127,8 +125,8 @@ func evaluar_cruce(ciudad: Ciudad, veh_id: int, nodo: Vector2i, carril_id: Strin
 			pasos_verde += 1
 		return {detener = false, motivo = ""}
 	if tc == "pare":
-		if dist_linea > 4.5:
-			return {detener = false, motivo = ""}
+		if dist_linea > .35:
+			return {detener = true, motivo = "PARE"}
 		var st: Dictionary = paradas_pare.get(veh_id, {nodo = nodo, acumulado = 0.0, contado = false})
 		if st.nodo != nodo:
 			st = {nodo = nodo, acumulado = 0.0, contado = false}
