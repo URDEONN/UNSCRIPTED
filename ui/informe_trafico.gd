@@ -1,6 +1,6 @@
 extends RefCounted
 
-const MODELOS := ["Compacto","Sedán","SUV","Pickup","Furgoneta","Camión"]
+const Cat = preload("res://simulation/vehicles/catalogo_vehiculos.gd")
 
 static func resumen(t: RefCounted,seleccion: int) -> String:
 	var d = t.desvio
@@ -48,7 +48,7 @@ static func resumen(t: RefCounted,seleccion: int) -> String:
 		var viaje = d.urbanos[u.id]
 		objetivo = 0. if viaje.detenido else viaje.objetivo()
 		espera = maxf(espera,viaje.espera)
-	s += "\n\n#%d %s · %.1f / %.1f km/h"%[u.id,MODELOS[u.tipo],u.velocidad*3.6,objetivo*3.6]
+	s += "\n\n#%d %s · %.1f / %.1f km/h"%[u.id,Cat.etiqueta(u.tipo),u.velocidad*3.6,objetivo*3.6]
 	s += "\n%s · %.1f s · %d recálculos"%[u.motivo if u.motivo else u.estado,espera,u.replanes]
 	s += "\nÚltimo avance hace %.1f s"%[t.reloj-u.ultimo_progreso]
 	if d.ultimos.has(u.id):

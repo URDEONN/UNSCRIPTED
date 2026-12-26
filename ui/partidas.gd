@@ -30,6 +30,8 @@ var lector := Thread.new()
 var grupo_pendiente := ""
 var semilla: LineEdit
 var previa: TextureRect
+var escenario_nuevo: OptionButton
+var nuevo_generador := Comarca.ACTUAL
 var nuevo_nombre := ""
 var nueva_semilla := 0
 var inicio_vista := 0
@@ -72,7 +74,7 @@ func montar(j: Node) -> void:
 	j.interfaz.add_child(aviso)
 	aviso.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	aviso.add_theme_stylebox_override("normal",Estilo.panel(14,8))
-	aviso.add_theme_font_size_override("font_size",14)
+	aviso.add_theme_font_size_override("font_size",16)
 	aviso.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	aviso.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	aviso.position.y = 70
@@ -99,7 +101,8 @@ func centrar() -> void:
 	var pantalla := get_viewport_rect().size
 	position = Vector2(ceilf(pantalla.x*.015),maxf(6.,(pantalla.y-size.y)*.5)) if pagina=="pausa" else (pantalla-size)*.5
 	if pagina=="pausa" and is_instance_valid(portada):
-		var k := clampf(minf(pantalla.x/1672.,pantalla.y/940.),.55,1.6)
+		var csf := get_window().content_scale_factor
+		var k := maxf(clampf(minf(pantalla.x/1672.,pantalla.y/940.),.55,1.6),32./(58.*csf))
 		if ancho_pausa==roundi(462*k):
 			return
 		lista.custom_minimum_size.x = roundf(462*k)
@@ -115,7 +118,7 @@ func centrar() -> void:
 				n.add_theme_constant_override("h_separation",roundi(34*k))
 				if n.has_node("Atajo"):
 					var pista := n.get_node("Atajo") as Label
-					pista.add_theme_font_size_override("font_size",roundi(19*k))
+					pista.add_theme_font_size_override("font_size",maxi(roundi(19*k),ceili(Estilo.MIN_FUENTE/csf)))
 					pista.offset_left = -56*k
 					pista.offset_right = -16*k
 					pista.offset_top = -15*k
@@ -139,15 +142,21 @@ func sucio() -> bool:
 func reloj(dt: float) -> void:
 	if aviso.visible and Time.get_ticks_msec()>hasta:
 		aviso.hide()
-	if juego.lab.visible or intervalo==0 or visible or procesando or not sucio():
+	if juego.lab.visible or ensayo_aislado() or intervalo==0 or visible or procesando or not sucio():
 		return
 	contador += dt
 	if contador>=intervalo*60:
 		contador = 0.
 		guardar("",true)
 
+func ensayo_aislado() -> bool:
+	return juego.ensayo.mantenido and not juego.ensayo.original.is_empty()
+
 func guardar(nuevo := "",auto := false) -> bool:
 	if procesando or juego.lab.visible:
+		return false
+	if ensayo_aislado() and nuevo.is_empty():
+		notificar("Ensayo activo · Usa Guardar como o vuelve a F8 → Restaurar")
 		return false
 	procesando = true
 	var otro := not nuevo.is_empty()
@@ -155,12 +164,20 @@ func guardar(nuevo := "",auto := false) -> bool:
 	var titulo := nuevo if otro else (nombre if nombre else "Comarca %d"%juego.semilla)
 	var origen := int(Time.get_unix_time_from_system()) if otro else creado
 	var s := almacen.mundo.capturar(juego,destino,titulo,origen)
+	if juego.ensayo.mantenido and not otro:
+		# Una comparación visual no debe reemplazar el ambiente de la partida.
+		var base: Dictionary = juego.ensayo.inicial
+		s.mundo.viento = base.viento
+		s.mundo.densidad = Vector3(base.arboles,base.pasto,base.flores)
 	var ok := almacen.guardar(s,auto)
 	procesando = false
 	if not ok:
 		notificar(almacen.error)
 		return false
 	_miniatura()
+	if ensayo_aislado():
+		notificar("Copia del ensayo guardada · "+titulo)
+		return true
 	id = destino
 	creado = origen
 	nombre = titulo
@@ -284,6 +301,17 @@ func _pagina(clave: String,titulo: String) -> void:
 	centrar.call_deferred()
 	Estilo.aparecer(lista)
 	_enfocar.call_deferred(clave)
+	_normar.call_deferred()
+
+## Campos y selectores conservan altura táctil tras el escalado de interfaz.
+func _normar() -> void:
+	if not is_inside_tree() or pagina=="pausa":
+		return
+	for n: Node in lista.find_children("*","Control",true,false):
+		var c := n as Control
+		if c is LineEdit or c is OptionButton or c is ItemList or c is SpinBox or c is MenuButton:
+			if c.custom_minimum_size.y<Estilo.MIN_BOTON+6:
+				c.custom_minimum_size.y = Estilo.MIN_BOTON+6
 
 func _enfocar(clave: String) -> void:
 	if not visible or pagina!=clave:
@@ -476,15 +504,21 @@ func nuevo_mundo() -> void:
 	semilla.text = str(juego.semilla)
 	lista.add_child(semilla)
 	boton("Semilla aleatoria",aleatoria)
-	boton("Previsualizar relieve, bosque y carretera · v2",_previsualizar)
+	boton("Previsualizar relieve, bosque y carretera",_previsualizar)
 	previa = TextureRect.new()
-	previa.custom_minimum_size = Vector2(112,108) if get_viewport_rect().size.y<610 else Vector2(168,168)
+	previa.custom_minimum_size = Vector2(112,76) if get_viewport_rect().size.y<610 else Vector2(168,168)
 	previa.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	previa.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	previa.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	lista.add_child(previa)
 	previa.hide()
 	semilla.text_changed.connect(func(_valor: String) -> void: previa.hide())
+	escenario_nuevo = OptionButton.new()
+	escenario_nuevo.add_item("Circuito rural")
+	escenario_nuevo.add_item("Travesía · carretera abierta")
+	escenario_nuevo.selected = 1 if juego.generador==Comarca.TRAVESIA else 0
+	lista.add_child(escenario_nuevo)
+	escenario_nuevo.item_selected.connect(func(_i: int) -> void: previa.hide())
 	boton("Crear mundo independiente",crear_mundo)
 	boton("Cancelar",reanudar)
 
@@ -503,7 +537,7 @@ func _previsualizar() -> void:
 	if not _semilla_valida():
 		return
 	# Muestrear la generación real sin aplicar cambios a la comarca en curso.
-	var mapa := Comarca.new(semilla.text.to_int(),Comarca.ACTUAL)
+	var mapa := Comarca.new(semilla.text.to_int(),Comarca.TRAVESIA if escenario_nuevo.selected==1 else Comarca.ACTUAL)
 	var imagen := Image.create(128,128,false,Image.FORMAT_RGB8)
 	for y in 128:
 		var z := y*4-254
@@ -520,6 +554,7 @@ func crear_mundo() -> void:
 	if not _semilla_valida():
 		return
 	nueva_semilla = semilla.text.to_int()
+	nuevo_generador = Comarca.TRAVESIA if escenario_nuevo.selected==1 else Comarca.ACTUAL
 	nuevo_nombre = entrada.text.strip_edges()
 	if nuevo_nombre.is_empty():
 		nuevo_nombre = "Comarca %d"%nueva_semilla
@@ -537,6 +572,7 @@ func opciones() -> void:
 	texto.custom_minimum_size.x = 275
 	fila.add_child(texto)
 	var eleccion := OptionButton.new()
+	eleccion.custom_minimum_size.y = 38
 	for minutos: int in INTERVALOS:
 		eleccion.add_item("Cada %d minutos"%minutos if minutos else "Desactivado")
 	eleccion.select(INTERVALOS.find(intervalo))
@@ -554,6 +590,14 @@ func opciones() -> void:
 
 func solicitar(accion: String) -> void:
 	abrir()
+	if ensayo_aislado():
+		_pagina("cambios","ENSAYO ACTIVO")
+		boton("Guardar como partida independiente",como)
+		boton("Descartar ensayo y continuar",_dejar_ensayo.bind(accion))
+		boton("Cancelar",reanudar)
+		return
+	if juego.ensayo.mantenido:
+		juego.ensayo.restaurar(juego)
 	pendiente = accion
 	if accion=="ultima" and sucio():
 		for fila: Dictionary in almacen.listar(false):
@@ -569,6 +613,10 @@ func solicitar(accion: String) -> void:
 	boton("Guardar y salir" if salir else "Guardar y continuar",_continuar.bind(true))
 	boton("Salir sin guardar" if salir else "Continuar sin guardar",_continuar.bind(false))
 	boton("Cancelar",reanudar)
+
+func _dejar_ensayo(accion: String) -> void:
+	juego.ensayo.restaurar(juego)
+	solicitar(accion)
 
 func _continuar(salvar: bool) -> void:
 	var accion := pendiente
@@ -589,7 +637,7 @@ func _continuar(salvar: bool) -> void:
 			get_tree().quit()
 		"nuevo":
 			juego.semilla = nueva_semilla
-			juego.generador = Comarca.ACTUAL
+			juego.generador = nuevo_generador
 			juego.camara.restaurar()
 			juego.generar()
 			nueva_identidad()

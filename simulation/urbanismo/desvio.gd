@@ -2,6 +2,7 @@ extends RefCounted
 ## Coordinación local de los viajes entre accesos del circuito rural.
 const Ciudad = preload("res://simulation/urbanismo/ciudad.gd")
 const Viaje = preload("res://simulation/urbanismo/viaje.gd")
+const Cat = preload("res://simulation/vehicles/catalogo_vehiculos.gd")
 var ciudad: Ciudad
 var urbanos := {}
 var planes := {}
@@ -135,7 +136,7 @@ func revisar() -> void:
 	_arbitrar()
 
 func _opciones(id: String,tipo: int,signo: int) -> Array:
-	var clave := id+str(tipo==5)+str(signo)
+	var clave := id+str(Cat.es_pesado(tipo))+str(signo)
 	if not planes.has(clave):
 		var t := Time.get_ticks_usec()
 		planes[clave] = ciudad.red.caminos(id,tipo,signo)
@@ -265,8 +266,16 @@ func ocupada(id: int) -> bool:
 	return false
 
 func _distancia(a: float,b: float) -> float:
+	return absf(_relativa(a-b))
+
+func _relativa(d: float) -> float:
 	var l := ciudad.mapa.longitud
-	return absf(wrapf(a-b,-l*.5,l*.5))
+	return d if ciudad.mapa.lineal else wrapf(d,-l*.5,l*.5)
+
+func _delante(d: float) -> float:
+	if ciudad.mapa.lineal:
+		return d if d>=0. else INF
+	return fposmod(d,ciudad.mapa.longitud)
 
 func _vecina(n: Vector2i) -> Viaje:
 	for m: Vector2i in reservas:
@@ -310,7 +319,7 @@ func _obstaculo(s: float,g: Dictionary,propio: int) -> int:
 		if not urbanos.has(propio) and u.sentido!=flota[propio].sentido:
 			# Para entrar al barrio basta que la cola opuesta haya despejado
 			# el barrido del giro. No se ocupa su carril de salida.
-			var pasado := wrapf((u.s-s)*u.sentido,-ciudad.mapa.longitud*.5,ciudad.mapa.longitud*.5)
+			var pasado := _relativa((u.s-s)*u.sentido)
 			if pasado>0:
 				# Al girar, la cola del que entra barre hacia fuera. Incluir
 				# ambos voladizos y el recorte del conector.
@@ -322,11 +331,10 @@ func _obstaculo(s: float,g: Dictionary,propio: int) -> int:
 func _ingresar(n: Vector2i,s: float) -> bool:
 	if _vecina(n):
 		return false
-	var l := ciudad.mapa.longitud
 	for v in flota:
 		if urbanos.has(v.id):
 			continue
-		var d := fposmod((s-v.s)*v.sentido,l)
+		var d := _delante((s-v.s)*v.sentido)
 		if d>6.:
 			continue
 		var entrada := ciudad.red.rural(n,true,v.sentido)
@@ -339,7 +347,7 @@ func _ingresar(n: Vector2i,s: float) -> bool:
 		var g: Dictionary = ciudad.red.conectores[entrada+">"+ids[1]]
 		var inicio: Vector2 = g.eje.get_point_position(0)
 		var centro := ciudad.mapa.via.get_closest_offset(Vector3(inicio.x,0,inicio.y))
-		var falta := wrapf((centro-v.s)*v.sentido,-l*.5,l*.5)
+		var falta := _relativa((centro-v.s)*v.sentido)
 		if falta>maxf(.08,v.velocidad/30.) or falta<-.08 or _obstaculo(s,g,v.id)>=0:
 			continue
 		for otro: Viaje in urbanos.values():
@@ -682,7 +690,7 @@ func limite_cruce(u: RefCounted) -> float:
 	var limite := INF
 	for n: Vector2i in reservas:
 		var v: Viaje = reservas[n]
-		var d := fposmod((ciudad.red.accesos[n]-u.s)*u.sentido,ciudad.mapa.longitud)
+		var d := _delante((ciudad.red.accesos[n]-u.s)*u.sentido)
 		if d>maxf(85.,LINEA+u.velocidad*u.velocidad/6.+5.):
 			continue
 		var entrando: bool = _entrando(v) and v.tramos[0].g.nodo==n

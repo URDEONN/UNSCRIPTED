@@ -3,6 +3,8 @@ const Estilo = preload("res://ui/estilo_comarca.gd")
 var imagen := TextureRect.new()
 var titulo := Estilo.rotulo("",19)
 var clave := ""
+var ajustes = null
+var descripcion := ""
 
 func preparar(recurso: Texture2D,rotulo: String,id: String) -> void:
 	clave = id
@@ -33,8 +35,9 @@ func preparar(recurso: Texture2D,rotulo: String,id: String) -> void:
 
 func adaptar() -> void:
 	var k := clampf(get_viewport_rect().size.x/1672.,.69,1.35)
-	custom_minimum_size = Vector2(186,176)*k
-	titulo.add_theme_font_size_override("font_size",maxi(13,roundi((16 if titulo.text.length()>12 else 19)*k)))
+	var m: float = ajustes.miniaturas*.01 if ajustes else 1.
+	custom_minimum_size = Vector2(186,176)*k*m
+	titulo.add_theme_font_size_override("font_size",maxi(16,roundi((16 if titulo.text.length()>12 else 19)*k)))
 	ajustar.call_deferred()
 
 func ajustar() -> void:

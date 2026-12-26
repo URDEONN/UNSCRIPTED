@@ -1,5 +1,6 @@
 extends RefCounted
 ## Grafo derivado. Las claves de los intervalos incluyen la vía y ambos nudos.
+const Transito = preload("res://simulation/vehicles/transito.gd")
 var carriles := {}
 var cruces := {}
 var conectores := {}
@@ -146,7 +147,7 @@ func compatible(id: String,tipo: int) -> bool:
 	if not carriles.has(id):
 		return false
 	var c: Dictionary = carriles[id]
-	return c.via==0 or tipo<5 or (c.camiones and c.largo>=8)
+	return c.via==0 or not Transito.es_pesado(tipo) or (c.camiones and c.largo>=8)
 
 func _admite(desde: String,hasta: String,tipo: int) -> bool:
 	var g: Dictionary = conectores[desde+">"+hasta]
@@ -154,8 +155,8 @@ func _admite(desde: String,hasta: String,tipo: int) -> bool:
 		# El giro sólo existe en un fondo bidireccional. La boca debe
 		# ofrecer el ancho de dos pistas y longitud para la carrocería.
 		var c: Dictionary = carriles[desde]
-		return tipo!=5 and absf(c.lateral)>=1.6 and c.hasta-c.desde>=5.9
-	return tipo!=5 or g.giro<=1.15
+		return not Transito.es_pesado(tipo) and absf(c.lateral)>=1.6 and c.hasta-c.desde>=5.9
+	return not Transito.es_pesado(tipo) or g.giro<=1.15
 
 ## Un viaje sale del circuito rural y debe volver al mismo sentido. Dos
 ## búsquedas lineales por sentido permiten detectar también islas dirigidas

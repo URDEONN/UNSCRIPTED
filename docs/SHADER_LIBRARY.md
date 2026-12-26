@@ -3,7 +3,7 @@
 |Estado|Recurso|Parámetros y dependencia|Coste previsto|
 |---|---|---|---|
 |S01|rendering/shaders/estela.gdshader|Plano orientado a cámara, polvo y fase por instancia.|Hasta ocho transparencias pequeñas sin sombra.|
-|S01|rendering/shaders/chapa.gdshader|COLOR.a selecciona vidrio, pintura, freno o faro. freno por instancia, faros compartido.|Emisión sin luces puntuales.|
+|S01|rendering/shaders/chapa.gdshader|COLOR.a selecciona freno (<0,15), faro (<0,35), vidrio (<0,66), pintura variable (0,70–0,89) o pieza fija (≥0,90). freno, usar_tinte, tinte_chapa y desgaste por instancia; faros compartido.|Emisión sin luces puntuales ni texturas adicionales.|
 |Implementado|rendering/shaders/reticula.gdshader|Spatial sobre BoxMesh del suelo. suelo y tinta son colores sRGB. paso_m vale 1 y admite 0,1 a 5. Usa coordenadas locales XZ y la normal superior.|Una evaluación por fragmento, derivadas fwidth, sin lecturas de textura. Reemplaza 26 cajas delgadas. Coste individual sin aislar.|
 |S01|rendering/shaders/vegetacion.gdshader|Dirección, intensidad, reloj, velocidad, respuesta, textura de follaje y tono por instancia. Bases ancladas.|Recorte binario y sombras en las copas. Pasto sin sombra salvo en Alta.|
 |S01|rendering/shaders/componer.gdshader|Textura nearest, saturación, contraste, mezcla del 39 % con 36 niveles por canal.|Pasada de lienzo independiente de la UI.|

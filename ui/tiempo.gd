@@ -29,7 +29,7 @@ func montar(j: Node) -> void:
 	var menu := hora.get_popup()
 	menu.add_theme_stylebox_override("panel",Estilo.panel(9,8))
 	menu.add_theme_constant_override("v_separation",10)
-	menu.add_theme_font_size_override("font_size",15)
+	menu.add_theme_font_size_override("font_size",16)
 	menu.add_theme_stylebox_override("hover",Estilo.caja(Estilo.TINTA,6,4))
 	for h: int in HORARIO:
 		menu.add_item("%02d:00    %s"%[h,HORARIO[h]],h)
@@ -60,7 +60,7 @@ func montar(j: Node) -> void:
 		if not b is Button:
 			continue
 		b.focus_mode = Control.FOCUS_NONE
-		b.custom_minimum_size.y = 34
+		b.custom_minimum_size.y = 38
 		b.add_theme_font_size_override("font_size",17 if b!=hora else 16)
 	hora.add_theme_stylebox_override("normal",StyleBoxEmpty.new())
 	set_anchors_preset(Control.PRESET_CENTER_TOP)
@@ -82,6 +82,7 @@ func montar(j: Node) -> void:
 		acceso.text = item[0]
 		acceso.tooltip_text = item[1]
 		acceso.focus_mode = Control.FOCUS_NONE
+		acceso.custom_minimum_size.y = 40
 		acceso.mouse_force_pass_scroll_events = false
 		acceso.add_theme_font_override("font",Estilo.TITULO)
 		acceso.add_theme_font_size_override("font_size",17)
@@ -131,7 +132,7 @@ func actualizar() -> void:
 	visible = not juego.lab.visible and not juego.menu.visible
 	_accesos()
 	var r = juego.reloj
-	hora.text = r.texto().replace("   "," · ")+(" · F6" if juego.ensayo_luz else "")+"  ▾"
+	hora.text = r.texto().replace("   "," · ")+(" · F8" if juego.ensayo.mantenido else (" · F6" if juego.ensayo_luz else ""))+"  ▾"
 	hora.icon = dia if r.altura_solar()>0. else noche
 	pausa.icon = seguir if juego.pausado else detener
 	pausa.text = "REANUDAR" if juego.pausado else ("LÍMITE" if r.limitada else "PAUSA")

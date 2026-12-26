@@ -1,5 +1,6 @@
 extends PanelContainer
 const Estilo = preload("res://ui/estilo_comarca.gd")
+const Cat = preload("res://simulation/vehicles/catalogo_vehiculos.gd")
 const NOMBRES := ["Resolución","Calidad","Llamadas","Semilla","Instancias","Vehículos","Tiempo","Estado"]
 var juego: Node
 var encabezado := Button.new()
@@ -15,7 +16,7 @@ var seguimiento := Label.new()
 
 func montar(j: Node) -> void:
 	juego = j
-	theme = Estilo.tema(true)
+	theme = Estilo.tema()
 	Estilo.cristal(self,j,16,9,15)
 	position = Vector2(18,12)
 	var columna := VBoxContainer.new()
@@ -25,6 +26,7 @@ func montar(j: Node) -> void:
 	encabezado.add_theme_color_override("icon_normal_color",Estilo.SOL)
 	encabezado.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	Estilo.plano(encabezado,19)
+	encabezado.custom_minimum_size.y = 40
 	encabezado.pressed.connect(contraer)
 	columna.add_child(bloque)
 	var fila := HBoxContainer.new()
@@ -52,7 +54,7 @@ func montar(j: Node) -> void:
 		tabla.add_child(dato)
 		campos.append(dato)
 	bloque.add_child(seguimiento)
-	seguimiento.add_theme_font_size_override("font_size",13)
+	seguimiento.add_theme_font_size_override("font_size",16)
 	seguimiento.hide()
 	visibility_changed.connect(_iniciar)
 	actualizar()
@@ -101,5 +103,5 @@ func actualizar() -> void:
 		seguimiento.visible = juego.camara.seguimiento>=0
 		if seguimiento.visible:
 			var v = juego.trafico.flota[juego.camara.seguimiento]
-			seguimiento.text = "#%d · %.1f km/h · %.1f m · %s"%[v.id,v.velocidad*3.6,v.separacion,v.estado]
+			seguimiento.text = "#%d · %s\n%.1f km/h · %.1f m · %s"%[v.id,Cat.etiqueta(v.tipo),v.velocidad*3.6,v.separacion,v.estado]
 	reset_size.call_deferred()

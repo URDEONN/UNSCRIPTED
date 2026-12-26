@@ -32,7 +32,7 @@ func actualizar(trafico: Datos,coches: Array[MeshInstance3D],foco: Vector3,t: fl
 			var ciudad := trafico.desvio.ciudad
 			var r := ciudad.cerca(Vector2(p.x,p.z))
 			polvo = ciudad.vias[r.id].tipo=="Tierra" or r.d>3.48
-		if not polvo and (v.tipo!=5 or v.aceleracion<.42):
+		if not polvo and (not Datos.es_pesado(v.tipo) or v.aceleracion<.42):
 			continue
 		var fase := fposmod(t*1.8+v.id*.61,1.)
 		var nodo := cupos[usados]

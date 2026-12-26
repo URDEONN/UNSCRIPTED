@@ -22,13 +22,13 @@ func _ready() -> void:
 	titulo.text = "UNSCRIPTED   /   00"
 	titulo.add_theme_color_override("font_color", Color("75dcbd"))
 	columna.add_child(titulo)
-	datos.add_theme_font_size_override("font_size", 14)
+	datos.add_theme_font_size_override("font_size", 16)
 	columna.add_child(datos)
 	add_child(pie)
 	pie.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	pie.offset_left = 18
 	pie.offset_top = -34
-	pie.add_theme_font_size_override("font_size", 14)
+	pie.add_theme_font_size_override("font_size", 16)
 	pie.add_theme_constant_override("outline_size", 4)
 	pie.add_theme_color_override("font_outline_color", Color("101c26"))
 	pie.text = "WASD  mover     Q/E  girar     Rueda  zoom     Espacio  pausa     F1  datos     F2  interfaz     F5  foto     Esc  salir"

@@ -40,6 +40,7 @@ var estado_sol := TextureRect.new()
 var modos := []
 var sombra := CheckButton.new()
 var confirmar: Button
+var mantener: Button
 var nueva: Button
 var quitar: Button
 var volver: Button
@@ -76,7 +77,7 @@ func montar(j: Node) -> void:
 		b.size_flags_horizontal = SIZE_EXPAND_FILL
 		b.toggle_mode = true
 		Estilo.plano(b)
-		b.custom_minimum_size.y = 36
+		b.custom_minimum_size.y = 38
 		b.draw.connect(_linea.bind(b))
 		pestanas.append(b)
 	columna.add_child(HSeparator.new())
@@ -96,6 +97,7 @@ func montar(j: Node) -> void:
 				_opcion("calidad","Calidad",["Baja","Media","Alta"])
 				_boton(columna_actual,"Restaurar cámara",_camara)
 			2:
+				_opcion("escenario","Escenario",["Circuito rural","Travesía"])
 				_numero("semilla","Semilla",1,2147483647,1)
 				_numero("arboles","Bosque",0,2,.1)
 				_numero("pasto","Pasto",0,2,.1)
@@ -104,10 +106,13 @@ func montar(j: Node) -> void:
 				nueva = _boton(columna_actual,"Crear otro mundo…",_nuevo)
 			3:
 				_numero("cantidad","Por carril",0,64,1)
+				_numero("densidad_transito","Veh/km y carril",4,200,1)
 				_numero("kmh","Velocidad km/h",10,95,1)
 				columna_actual.add_child(informe)
 				informe.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 				campos.cantidad.value_changed.connect(_trafico)
+				campos.densidad_transito.value_changed.connect(_trafico)
+				campos.escenario.item_selected.connect(_trafico)
 			4:
 				_opcion("capa","Vista técnica",VISTAS)
 				campos.capa.item_selected.connect(func(i: int) -> void: capa.emit(i))
@@ -118,17 +123,20 @@ func montar(j: Node) -> void:
 			5: _ensayos()
 	columna.add_child(mensaje)
 	mensaje.add_theme_color_override("font_color",Estilo.NIEBLA)
-	mensaje.add_theme_font_size_override("font_size",14)
+	mensaje.add_theme_font_size_override("font_size",16)
 	mensaje.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	columna.add_child(HSeparator.new())
 	var pie := _fila(columna)
-	volver = _boton(pie,"VOLVER AL CICLO SOLAR",_ciclo)
+	volver = _boton(pie,"CICLO SOLAR",_ciclo)
 	Estilo.plano(volver,16)
 	volver.size_flags_horizontal = SIZE_EXPAND_FILL
 	volver.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	volver.add_theme_color_override("font_color",Estilo.SOL)
 	var r := _boton(pie,"RESTAURAR",_restaurar)
 	r.add_theme_font_override("font",Estilo.TITULO)
+	mantener = _boton(pie,"MANTENER",_mantener)
+	mantener.add_theme_font_override("font",Estilo.TITULO)
+	mantener.tooltip_text = "Aplica el ensayo y déjalo activo al salir de F8 hasta pulsar Restaurar."
 	confirmar = _boton(pie,"APLICAR",_aplicar)
 	confirmar.add_theme_font_override("font",Estilo.TITULO)
 	Estilo.principal(confirmar)
@@ -157,11 +165,12 @@ func seleccionar(i: int) -> void:
 		paginas[k].visible = k==i
 		pestanas[k].set_pressed_no_signal(k==i)
 	Estilo.aparecer(paginas[i])
-	mensaje.text = "Vista temporal · Los cambios se descartan al cerrar."
+	mensaje.text = "Ensayo activo · Restaurar vuelve a la partida original." if juego.ensayo.mantenido else "Aplicar para comparar · Mantener para seguir jugando con los cambios."
 	if pagina==2 and _protegida():
 		mensaje.text = "Semilla protegida por construcciones o tala. Crea otro mundo."
 	volver.visible = i==0
 	confirmar.visible = i!=5
+	mantener.visible = i!=5 and not juego.ensayo.mantenido
 	quitar.text = "Eliminar"
 	reset_size.call_deferred()
 
@@ -174,6 +183,7 @@ func _fila(padre: Control) -> HBoxContainer:
 func _boton(padre: Control,texto: String,fn: Callable) -> Button:
 	var b := Button.new()
 	b.text = texto
+	b.custom_minimum_size.y = 38
 	b.pressed.connect(fn)
 	padre.add_child(b)
 	return b
@@ -184,6 +194,9 @@ func _campo(clave: String,n: String,c: Control) -> HBoxContainer:
 	l.custom_minimum_size.x = 140
 	f.add_child(l)
 	f.add_child(c)
+	if c is OptionButton or c is SpinBox or c is LineEdit:
+		if c.custom_minimum_size.y<38:
+			c.custom_minimum_size.y = 38
 	c.size_flags_horizontal = SIZE_EXPAND_FILL
 	campos[clave] = c
 	return f
@@ -219,6 +232,7 @@ func _luz() -> void:
 	for h: String in ["Mañana","Mediodía","Tarde","Nublado","Noche"]:
 		op.add_item(h)
 	campos.hora = op
+	op.custom_minimum_size.y = 38
 	f.add_child(estado_sol)
 	estado_sol.modulate = Estilo.SOL
 	estado_sol.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
@@ -266,9 +280,11 @@ func _luz() -> void:
 func _ensayos() -> void:
 	nombre.placeholder_text = "Nombre del ensayo"
 	nombre.max_length = 42
+	nombre.custom_minimum_size.y = 38
 	columna_actual.add_child(nombre)
 	_boton(columna_actual,"Guardar ensayo nuevo",_guardar)
 	columna_actual.add_child(comparaciones)
+	comparaciones.custom_minimum_size.y = 38
 	comparaciones.fit_to_longest_item = false
 	var fila := _fila(columna_actual)
 	_boton(fila,"Cargar",_cargar)
@@ -286,16 +302,20 @@ func sincronizar(v: Dictionary) -> void:
 	sincronizando = true
 	foco = v.get("foco",Vector3.ZERO)
 	for k: String in campos:
+		if not v.has(k) and k in ["escenario","densidad_transito"]:
+			continue
 		var valor = v.get(k,foco.y if k=="altura" else 0)
 		if campos[k] is Range:
 			campos[k].value = valor
 		elif campos[k] is OptionButton:
 			campos[k].select(int(valor))
 	sombra.button_pressed = bool(v.sombras)
-	_faros(v.faros)
+	_faros(juego.ensayo_faros if juego.ensayo.mantenido and juego.ensayo_faros>=0 and not v.has("solar") else v.faros)
+	campos.escenario.disabled = _protegida()
 	campos.semilla.editable = not _protegida()
 	campos.semilla.tooltip_text = "Semilla protegida · Crea otro mundo" if _protegida() else "Se aplicará sobre una copia temporal"
-	sol.set_value_no_signal(v.get("solar",floori(juego.reloj.hora()*60.)))
+	var hora_actual: float = juego.hora_temporal if juego.hora_temporal>=0. else juego.reloj.hora()
+	sol.set_value_no_signal(v.get("solar",floori(hora_actual*60.)))
 	preset_solar = v.get("preset_solar",juego.ensayo_luz and juego.hora_temporal<0.)
 	if not preset_solar:
 		campos.hora.select(_periodo(sol.value))
@@ -370,9 +390,12 @@ func _camara() -> void:
 	for k: String in ["angulo","giro","zoom","altura"]:
 		campos[k].value = {"angulo":50,"giro":0,"zoom":54,"altura":0}[k]
 
-func _trafico(n: float) -> void:
-	informe.text = "%d vehículos en total. "%(n*2)
-	informe.text += "Aplicar reiniciará la circulación en una copia temporal." if n!=juego.cantidad else "La velocidad conserva las rutas."
+func _trafico(_n: float) -> void:
+	var abierta: bool = campos.escenario.selected==1
+	campos.densidad_transito.get_parent().visible = abierta
+	campos.cantidad.get_parent().visible = not abierta
+	var reinicia: bool = abierta!=juego.mapa.lineal or (campos.densidad_transito.value!=juego.densidad_transito if abierta else campos.cantidad.value!=juego.cantidad)
+	informe.text = "Se reiniciará el tráfico de prueba." if reinicia else "%d vehículos · La velocidad conserva las rutas."%juego.trafico.flota.size()
 
 func _exportar() -> void:
 	var ruta: String = juego.trafico.desvio.exportar()
@@ -389,18 +412,33 @@ func _ciclo() -> void:
 	sincronizando = false
 	mensaje.text = "Ciclo solar de la partida"
 
+func _mantener() -> void:
+	_aplicar()
+	if juego.ensayo.aplicado:
+		juego.ensayo.mantenido = true
+		juego.alternar_lab()
+
 func _aplicar() -> void:
+	juego.ensayo.aplicado = false
 	var v := valores()
-	if v.semilla!=juego.semilla and _protegida():
+	if (v.semilla!=juego.semilla or v.escenario!=int(juego.mapa.lineal)) and _protegida():
 		juego._proteger_semilla()
 		return
+	var con_ciclo: bool = not juego.ensayo_luz and not preset_solar
 	aplicar.emit(v)
-	if not preset_solar:
+	if not juego.ensayo.aplicado:
+		return
+	if con_ciclo:
+		juego.ciclo()
+		_faros(v.faros)
+	elif not preset_solar:
 		_solar(sol.value)
-	mensaje.text = "Comparación temporal · Cierra para volver a la partida."
+	mensaje.text = "Ensayo activo · F8 para volver al juego." if juego.ensayo.mantenido else "Comparación temporal · Mantener conserva los cambios al cerrar."
 
 func _restaurar() -> void:
 	restaurar.emit()
+	juego.menu.aviso.hide()
+	mantener.visible = pagina!=5
 	sincronizar(juego.ajustes())
 	mensaje.text = "Ensayo restaurado."
 

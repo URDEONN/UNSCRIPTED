@@ -33,6 +33,7 @@ func montar(juego: Node) -> void:
 func boton(padre: Control,texto: String,fn: Callable) -> Button:
 	var b := Button.new()
 	b.text = texto
+	b.custom_minimum_size.y = 38
 	b.size_flags_horizontal = SIZE_EXPAND_FILL
 	b.pressed.connect(fn)
 	padre.add_child(b)
@@ -65,6 +66,8 @@ func elegir(i: int) -> void:
 			Estilo.principal(boton(contenido,"Probar cambios durante 12 segundos",probar))
 		2:
 			_escala()
+			_barra()
+			_miniaturas()
 			_vidrio()
 			_opcion("Animaciones",["Desactivadas","Activadas"],int(p.animar),_cambiar.bind("animar"))
 			_opcion("Ayuda contextual",["Reducida","Completa"],int(p.ayuda),_cambiar.bind("ayuda"))
@@ -87,7 +90,7 @@ func _limpiar() -> void:
 func _nota(s: String) -> Label:
 	var nota := Label.new()
 	nota.text = s
-	nota.add_theme_font_size_override("font_size",14)
+	nota.add_theme_font_size_override("font_size",16)
 	nota.add_theme_color_override("font_color",Estilo.NIEBLA)
 	contenido.add_child(nota)
 	return nota
@@ -100,6 +103,7 @@ func _opcion(s: String,lista: Array,actual: int,fn: Callable) -> void:
 	etiqueta.custom_minimum_size.x = 275
 	fila.add_child(etiqueta)
 	var op := OptionButton.new()
+	op.custom_minimum_size.y = 38
 	op.size_flags_horizontal = SIZE_EXPAND_FILL
 	for valor: String in lista:
 		op.add_item(valor)
@@ -109,6 +113,46 @@ func _opcion(s: String,lista: Array,actual: int,fn: Callable) -> void:
 
 func _escala() -> void:
 	_opcion("Escala de la interfaz",["85 %","100 %","115 %","130 %"],p.escala,_cambiar.bind("escala"))
+
+func _rango(titulo: String,valor: int,tooltip: String,cambiar: Callable,leer: Callable) -> void:
+	var fila := HBoxContainer.new()
+	contenido.add_child(fila)
+	var etiqueta := Label.new()
+	etiqueta.text = titulo
+	etiqueta.custom_minimum_size.x = 275
+	fila.add_child(etiqueta)
+	var ajuste := HSlider.new()
+	ajuste.size_flags_horizontal = SIZE_EXPAND_FILL
+	ajuste.min_value = 40
+	ajuste.max_value = 150
+	ajuste.step = 1
+	ajuste.value = valor
+	ajuste.tooltip_text = tooltip
+	fila.add_child(ajuste)
+	var numero := SpinBox.new()
+	numero.suffix = "%"
+	numero.custom_minimum_size = Vector2(115,38)
+	fila.add_child(numero)
+	ajuste.share(numero)
+	ajuste.value_changed.connect(cambiar)
+	var inicial := valor
+	ajuste.tree_exiting.connect(func() -> void:
+		if leer.call()!=inicial:
+			p.guardar())
+
+func _barra() -> void:
+	_rango("Barra de construcción",p.barra,"Solo la barra de herramientas. Se ajusta al espacio disponible.",
+		func(v: float) -> void:
+			p.barra = roundi(v)
+			j.editor.centrar(),
+		func() -> int: return p.barra)
+
+func _miniaturas() -> void:
+	_rango("Tamaño de miniaturas",p.miniaturas,"Previsualizaciones de vías y edificios. Los textos no cambian de tamaño.",
+		func(v: float) -> void:
+			p.miniaturas = roundi(v)
+			j.editor.adaptar(),
+		func() -> int: return p.miniaturas)
 
 func _vidrio() -> void:
 	_opcion("Vidrio grafito",["Desactivado","Reducido","Completo"],p.vidrio,_cambiar.bind("vidrio"))
@@ -171,6 +215,7 @@ func _controles() -> void:
 	var fila := HBoxContainer.new()
 	contenido.add_child(fila)
 	var opciones := OptionButton.new()
+	opciones.custom_minimum_size.y = 38
 	for clave: String in ACCIONES:
 		var texto := OS.get_keycode_string(p.teclas.get(clave,Mandos.TECLAS[clave]))
 		opciones.add_item(ACCIONES[clave]+"  ·  "+texto)

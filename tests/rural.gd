@@ -94,7 +94,7 @@ func circulacion() -> void:
 				var signo := (m.eje(v.s+.5)-m.eje(v.s-.5)).cross(Vector3.UP)
 				if signo.dot(t.origin-m.eje(v.s))*v.sentido<1.35 or absf(m.distancia(t.origin.x,t.origin.z)-1.7)>.29 or not t.is_finite():
 					valido = false
-				if v.tipo==5 and v.estado=="curva":
+				if Datos.es_pesado(v.tipo) and v.estado=="curva":
 					curva = true
 	var menor := INF
 	for v in a.flota:

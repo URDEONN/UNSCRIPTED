@@ -2,6 +2,7 @@ extends "res://tests/toma_urbana.gd"
 ## Pruebas gráficas con la escena de producción. Ninguna escritura usa user://.
 const BASE := "res://.local/captures/sprint_02b3/"
 const Pref = preload("res://ui/preferencias.gd")
+const Estilo = preload("res://ui/estilo_comarca.gd")
 var carpeta := BASE+"pruebas/"+str(Time.get_ticks_usec())+"/"
 var fotos := "capturas" in OS.get_cmdline_user_args()
 var errores := 0
@@ -76,12 +77,15 @@ func probar() -> void:
 	preparar()
 	await tiempo()
 	await construccion()
+	await barra_estable()
+	await miniaturas()
 	await pausa()
 	await laboratorio()
 	await opciones()
 	await guardar()
 	await repetir()
 	await resoluciones()
+	await metricas()
 	await cargar("main/Barrio02B1")
 	preparar()
 	j.menu.principal()
@@ -162,6 +166,109 @@ func construccion() -> void:
 	await pulsar(e.barra.get_child(2),MOUSE_BUTTON_WHEEL_UP)
 	exigir(j.camara.objetivo==zoom and c.revision==rev,"rueda sobre panel")
 	e.abrir()
+
+## Regresión: la barra principal obedece sólo al porcentaje elegido.
+func barra_estable() -> void:
+	var pref := j.preferencias
+	var previa := pref.barra
+	var barra := e.herramientas.base
+	for b: int in [40,60,80,100]:
+		pref.barra = b
+		pref.aplicar(j)
+		if not e.visible:
+			e.abrir()
+		e.centrar()
+		await cuadros(6)
+		var ref := barra.get_global_rect()
+		var escala := barra.scale.x
+		for modo: int in 8:
+			e.elegir(modo)
+			await cuadros(4)
+			var r := barra.get_global_rect()
+			exigir(absf(barra.scale.x-escala)<.001,"escala barra b"+str(b)+" modo"+str(modo)+" "+str(barra.scale.x))
+			exigir(absf(r.size.y-ref.size.y)<.5 and absf(r.size.x-ref.size.x)<4. and absf(r.end.y-ref.end.y)<.5,"dimensiones barra b"+str(b)+" modo"+str(modo)+" "+str(r)+" vs "+str(ref))
+		j.menu.principal()
+		await cuadros(4)
+		j.menu.reanudar()
+		await cuadros(4)
+		var r2 := barra.get_global_rect()
+		exigir(absf(r2.size.y-ref.size.y)<.5 and absf(r2.end.y-ref.end.y)<.5,"barra tras menú b"+str(b))
+	pref.barra = previa
+	pref.aplicar(j)
+	e.centrar()
+	if e.visible:
+		e.abrir()
+
+## Regresión: el tamaño de miniaturas obedece sólo a su porcentaje y no
+## cambia al alternar herramientas; el texto conserva su tamaño.
+func miniaturas() -> void:
+	var pref := j.preferencias
+	var previa := pref.miniaturas
+	var guion := preload("res://ui/previews/ficha.gd")
+	var fuentes := {}
+	for m: int in [40,60,80,100]:
+		pref.miniaturas = m
+		pref.aplicar(j)
+		if not e.visible:
+			e.abrir()
+		e.elegir(1)
+		await cuadros(6)
+		var ref: Vector2 = Vector2.INF
+		var objetivo = null
+		for b in e.panel.get_children():
+			if b.get_script()==guion:
+				ref = b.get_combined_minimum_size()
+				objetivo = b
+				break
+		exigir(ref.is_finite(),"miniaturas modo1 m"+str(m))
+		await foto("miniaturas"+str(m),e)
+		# Alternar herramientas no debe alterar el tamaño configurado.
+		for modo: int in 8:
+			e.elegir(modo)
+			await cuadros(4)
+			for b in e.panel.get_children():
+				if b.get_script()==guion:
+					var s: Vector2 = b.get_combined_minimum_size()
+					exigir(s.is_equal_approx(ref),"miniatura m"+str(m)+" modo"+str(modo)+" "+str(s)+" vs "+str(ref))
+					var f: int = b.titulo.get_theme_font_size("font_size")
+					var llave: String = str(modo)+"|"+b.titulo.text
+					if m==40:
+						fuentes[llave] = f
+					else:
+						exigir(f==fuentes.get(llave,f),"fuente miniatura m"+str(m)+" "+llave)
+		e.elegir(1)
+		await cuadros(6)
+		# La descripción emerge encima de las miniaturas, sin taparlas.
+		objetivo = null
+		for b in e.panel.get_children():
+			if b.get_script()==guion:
+				objetivo = b
+				break
+		if objetivo==null:
+			continue
+		var centro: Vector2 = objetivo.get_global_rect().get_center()
+		var mov := InputEventMouseMotion.new()
+		mov.position = centro
+		root.push_input(mov,true)
+		await cuadros(4)
+		exigir(e.explicacion.visible and not e.explicacion.text.is_empty(),"descripcion emergente m"+str(m))
+		exigir(e.explicacion.get_global_rect().end.y<=objetivo.get_global_rect().position.y+1.,"descripcion tapada m"+str(m))
+		var fuera := InputEventMouseMotion.new()
+		fuera.position = Vector2(5,5)
+		root.push_input(fuera,true)
+		await cuadros(2)
+		exigir(not e.explicacion.visible,"descripcion oculta m"+str(m))
+	pref.miniaturas = 90
+	pref.guardar()
+	var restaurada := Pref.new()
+	restaurada.ruta = pref.ruta
+	restaurada.cargar()
+	exigir(restaurada.miniaturas==90,"preferencia miniaturas persiste")
+	pref.miniaturas = previa
+	pref.aplicar(j)
+	e.adaptar()
+	if e.visible:
+		e.abrir()
 
 func pausa() -> void:
 	j.pausado = false
@@ -320,7 +427,9 @@ func repetir() -> void:
 	e.abrir()
 
 func resoluciones() -> void:
-	for tam: Vector2i in Pref.TAM:
+	var tamanos: Array[Vector2i] = [Vector2i(960,540)]
+	tamanos.append_array(Pref.TAM)
+	for tam: Vector2i in tamanos:
 		root.size = tam
 		await cuadros(12)
 		exigir(root.size==tam,"ventana "+str(root.size))
@@ -340,3 +449,74 @@ func resoluciones() -> void:
 		await foto("lab"+sufijo,j.lab,"resolutions/")
 		j.alternar_lab()
 		j.menu.reanudar()
+
+## Mínimos físicos de texto y control en el rango completo de escalado.
+func _escala_efectiva(c: Control) -> float:
+	var s := root.content_scale_factor
+	var n := c.get_parent() as Control
+	while n:
+		s *= n.scale.x
+		n = n.get_parent() as Control
+	return s
+
+func _medir(raiz: Control,tag: String) -> void:
+	var fuente := 99.
+	var alto := 99.
+	for n: Node in raiz.find_children("*","Control",true,false):
+		var c := n as Control
+		if not c.is_visible_in_tree():
+			continue
+		var k := _escala_efectiva(c)
+		if c is Label or c is Button or c is LineEdit or c is OptionButton or c is ItemList or c is TextEdit or c is RichTextLabel or c is SpinBox or c is MenuButton:
+			var f := c.get_theme_font_size("font_size")
+			if f>0:
+				fuente = minf(fuente,f*k)
+		if c is Button or c is OptionButton or c is SpinBox or c is LineEdit or c is MenuButton:
+			var h := c.get_combined_minimum_size().y*k
+			if h<alto:
+				alto = h
+				if h<Estilo.MIN_BOTON-.05:
+					var cadena := c.name
+					var p := c.get_parent()
+					for i in 4:
+						if p==null or p==raiz.get_parent():
+							break
+						cadena = str(p.name)+"/"+cadena
+						p = p.get_parent()
+					push_warning("MINBOTON "+tag+" "+cadena+" "+str(h)+" min="+str(c.custom_minimum_size))
+	if fuente<99.:
+		exigir(fuente>=Estilo.MIN_FUENTE-.05,tag+" fuente "+str(fuente))
+	if alto<99.:
+		exigir(alto>=Estilo.MIN_BOTON-.05,tag+" boton "+str(alto))
+
+func metricas() -> void:
+	var pref := j.preferencias
+	var previa_e := pref.escala
+	var previa_b := pref.barra
+	var prev := root.size
+	for cfg: Array in [[Vector2i(960,540),0,40],[Vector2i(1280,720),1,80],[Vector2i(1920,1080),2,150],[Vector2i(2560,1440),3,100]]:
+		root.size = cfg[0]
+		pref.escala = cfg[1]
+		pref.barra = cfg[2]
+		pref.aplicar(j)
+		e.abrir()
+		e.elegir(1)
+		j.menu.principal()
+		j.alternar_lab()
+		await cuadros(10)
+		var tag := "m"+str(cfg[0].x)+"_"+str(cfg[1])+"_"+str(cfg[2])
+		for raiz: Control in [j.menu,e,j.mando_tiempo,j.lab,j.panel]:
+			if raiz.is_visible_in_tree():
+				_medir(raiz,tag)
+		j.alternar_lab()
+		j.menu.reanudar()
+		j.panel.show()
+		_medir(j.panel,tag)
+		j.panel.hide()
+		e.abrir()
+	pref.escala = previa_e
+	pref.barra = previa_b
+	pref.aplicar(j)
+	e.centrar()
+	root.size = prev
+	await cuadros(10)

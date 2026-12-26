@@ -24,7 +24,7 @@ func instalar(e: Node) -> void:
 	e.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	e.add_child(columna)
 	columna.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	columna.add_theme_constant_override("separation",14)
+	columna.add_theme_constant_override("separation",10)
 	columna.add_child(datos)
 	datos.add_child(e.estado)
 	datos.add_child(e.detalle)
@@ -36,7 +36,14 @@ func instalar(e: Node) -> void:
 	e.panel.alignment = FlowContainer.ALIGNMENT_CENTER
 	e.panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	e.panel.sort_children.connect(_ordenar)
-	columna.add_child(base)
+	# Un Control plano evita que la VBox resetee la escala de la barra.
+	var envoltura := Control.new()
+	envoltura.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	columna.add_child(envoltura)
+	envoltura.add_child(base)
+	base.set_anchors_preset(Control.PRESET_FULL_RECT)
+	base.minimum_size_changed.connect(func() -> void: envoltura.custom_minimum_size = base.get_combined_minimum_size())
+	envoltura.custom_minimum_size = base.get_combined_minimum_size()
 	Estilo.cristal(base,e.juego,8,6,21,.76)
 	base.add_child(e.barra)
 	e.barra.add_theme_constant_override("separation",0)
@@ -71,6 +78,9 @@ func instalar(e: Node) -> void:
 		["","Rotar · R",_rotar],["","Cancelar · Esc",e.cancelar],
 		["cerrar","Cerrar construcción · B",e.abrir]]:
 		var b: Button = e.boton(auxiliar,"",item[2])
+		b.add_theme_font_size_override("font_size",16)
+		if b.custom_minimum_size.y<38:
+			b.custom_minimum_size.y = 38
 		if item[0]:
 			b.icon = Estilo.icono(item[0])
 		else:
