@@ -1,5 +1,9 @@
 # Continuidad
 
+## Rama `feat/urbanismo-v2-antigravity` · Etapa A0
+
+Auditoría visual y técnica completada sobre el commit común `bdf361b` en `UNSCRIPTED_Anti_V2` (Godot 4.8.stable, Vulkan Forward+, RTX 3050 Laptop, 1280 × 720, semilla `37127`). Se creó el script reproducible `tests/capturas_urbanismo_v2.gd` (`--fase=antes` / `--fase=despues`) y se generaron e inspeccionaron 22 capturas reales baseline en `captures/urbanismo_v2/antes/` (excluidas de Git). Confirmados los defectos de `R07` (sin garaje real, sendero contra cortafuego, rejas bloqueando puertas), `P10`, exceso de pasos peatonales, césped pintado plano, bordes escalonados 1 m, ventanas partidas negro/amarillo, faroles de `P06` apagados, agua emisiva amarilla (`alpha=0.6` -> rama vidrio `tipo==6`), bancas sin patas/respaldo en `P06`, minicancha enterrada y rótulo flotante en `P05`, arcos sólidos y sin aros/cercos en `P07`, y falta de red eléctrica y variedad de árboles. Entregados [AUDITORIA_URBANISMO_V2.md](AUDITORIA_URBANISMO_V2.md) y [CONTRATOS_URBANISMO_V2.md](CONTRATOS_URBANISMO_V2.md) con los 8 contratos y diffs propuestos para Codex. Próximo paso verificable: Etapa **A1** (R07 sin garaje, descriptor arquitectónico común, anclajes de `R01..R12` y cercos con portones peatonales).
+
 ## Sprint 02B.3
 
 La pausa, el reloj, el monitor, las herramientas de construcción y F8 comparten la identidad grafito y ámbar. PreviewLab produce 47 miniaturas a partir del juego. El lanzador Sprint-02B3 inicia el mundo de forma predeterminada. Queda pendiente la aprobación artística.
