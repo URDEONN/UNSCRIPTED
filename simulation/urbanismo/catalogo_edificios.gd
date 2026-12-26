@@ -605,13 +605,18 @@ static func puertas_locales(tipo: String, variante: int) -> Array[Dictionary]:
 		"P04":
 			r.append({"id": "principal", "pos": Vector2(0.0, z - 0.8), "normal": Vector2(0, 1), "ancho": 1.12, "alto": 2.18, "abrir_porton": false})
 		"P05":
-			r.append({"id": "principal", "pos": Vector2(-tam.x * 0.5 + 5.0, 1.6), "normal": Vector2(1, 0), "ancho": 1.25, "alto": 2.25, "abrir_porton": false})
+			r.append({"id": "acceso_principal", "pos": Vector2(-7.0, 6.75), "normal": Vector2(0, 1), "ancho": 2.4, "alto": 2.4, "abrir_porton": true})
+			r.append({"id": "acceso_patio", "pos": Vector2(1.5, 6.75), "normal": Vector2(0, 1), "ancho": 1.8, "alto": 2.2, "abrir_porton": true})
+		"P06":
+			r.append({"id": "acceso_sur", "pos": Vector2(0.0, 9.0), "normal": Vector2(0, 1), "ancho": 2.2, "alto": 2.4, "abrir_porton": false})
+		"P07":
+			r.append({"id": "porton_cancha", "pos": Vector2(0.0, 5.85), "normal": Vector2(0, 1), "ancho": 2.4, "alto": 2.4, "abrir_porton": true})
 		"P08":
 			r.append({"id": "principal", "pos": Vector2(0.0, z - 0.7), "normal": Vector2(0, 1), "ancho": 1.12, "alto": 2.18, "abrir_porton": false})
 		"P09":
 			r.append({"id": "principal", "pos": Vector2(0.0, z - 2.1), "normal": Vector2(0, 1), "ancho": 1.25, "alto": 2.35, "abrir_porton": false})
-		"P06", "P07", "P10":
-			r.append({"id": "acceso_peatonal", "pos": Vector2(0.0, z), "normal": Vector2(0, 1), "ancho": 2.0, "alto": 2.4, "abrir_porton": false})
+		"P10":
+			r.append({"id": "acceso_peatonal", "pos": Vector2(8.1, 7.0), "normal": Vector2(0, 1), "ancho": 1.4, "alto": 2.2, "abrir_porton": false})
 		_:
 			r.append({"id": "principal", "pos": Vector2(0.0, z), "normal": Vector2(0, 1), "ancho": 1.12, "alto": 2.18, "abrir_porton": false})
 	return r
@@ -643,8 +648,8 @@ static func accesos_vehiculares_locales(tipo: String, variante: int) -> Array[Di
 	var tam: Vector2 = def.tam
 	var x_g := x_garaje_local(tipo, variante)
 	if tipo == "P10":
-		r.append({"id": "entrada", "pos": Vector2(-5.2, tam.y * 0.5), "normal": Vector2(0, 1), "ancho": 3.4})
-		r.append({"id": "salida", "pos": Vector2(5.2, tam.y * 0.5), "normal": Vector2(0, 1), "ancho": 3.4})
+		r.append({"id": "entrada", "pos": Vector2(-5.6, tam.y * 0.5), "normal": Vector2(0, 1), "ancho": 3.4})
+		r.append({"id": "salida", "pos": Vector2(5.6, tam.y * 0.5), "normal": Vector2(0, 1), "ancho": 3.4})
 		return r
 	if tipo in ["P02", "C06", "P03", "P04"]:
 		for pl: Dictionary in plazas_locales(tipo, variante):
@@ -669,7 +674,55 @@ static func descriptor(tipo: String, variante: int = 0) -> Dictionary:
 	var zonas_reservadas: Array[Rect2] = []
 	var anclajes_decoracion: Array[Dictionary] = []
 	var luminarias: Array[Dictionary] = []
-	if es_abierto:
+	if tipo == "P05":
+		huella_solida.append({"id": "ala_norte", "centro": Vector2(0.0, -4.2), "tam": Vector2(19.2, 5.2), "alto": 6.2})
+		huella_solida.append({"id": "ala_oeste", "centro": Vector2(-7.0, 1.8), "tam": Vector2(5.4, 7.2), "alto": 3.4})
+		zonas_transitables.append(Rect2(-4.0, -0.4, 13.4, 6.8))
+		luminarias.append({"id": "esc_acceso", "pos": Vector3(-4.9, 3.35, 6.0), "dir": Vector3(-0.35, -0.88, 0.32).normalized(), "tipo": "farol_plaza", "alcance": 13.0, "angulo": 58.0, "energia": 3.4, "color": Color("ffc978")})
+		luminarias.append({"id": "esc_patio_1", "pos": Vector3(0.5, 4.15, -0.6), "dir": Vector3(0.0, -0.86, 0.50).normalized(), "tipo": "farol_plaza", "alcance": 14.0, "angulo": 60.0, "energia": 3.6, "color": Color("ffd392")})
+		luminarias.append({"id": "esc_patio_2", "pos": Vector3(6.5, 4.15, -0.6), "dir": Vector3(0.0, -0.86, 0.50).normalized(), "tipo": "farol_plaza", "alcance": 14.0, "angulo": 60.0, "energia": 3.6, "color": Color("ffd392")})
+	elif tipo == "P06":
+		huella_solida.append({"id": "fuente", "centro": Vector2(0.0, 0.0), "tam": Vector2(4.8, 4.8), "alto": 2.4})
+		for sx_p: float in [-5.4, 5.4]:
+			for sz_p: float in [-5.4, 5.4]:
+				huella_solida.append({"id": "alcorque_%d_%d" % [int(sx_p), int(sz_p)], "centro": Vector2(sx_p, sz_p), "tam": Vector2(1.7, 1.7), "alto": 3.5})
+				anclajes_decoracion.append({"tipo": "arbol_urbano", "pos": Vector2(sx_p, sz_p), "giro": 0.0})
+		zonas_transitables.append(Rect2(-1.1, -9.0, 2.2, 18.0))
+		zonas_transitables.append(Rect2(-9.0, -1.1, 18.0, 2.2))
+		zonas_transitables.append(Rect2(-9.0, -9.0, 18.0, 1.7))
+		zonas_transitables.append(Rect2(-9.0, 7.3, 18.0, 1.7))
+		zonas_transitables.append(Rect2(-9.0, -7.3, 1.7, 14.6))
+		zonas_transitables.append(Rect2(7.3, -7.3, 1.7, 14.6))
+		zonas_mobiliario.append(Rect2(-7.2, -7.2, 5.6, 5.6))
+		zonas_mobiliario.append(Rect2(1.6, -7.2, 5.6, 5.6))
+		zonas_mobiliario.append(Rect2(-7.2, 1.6, 5.6, 5.6))
+		zonas_mobiliario.append(Rect2(1.6, 1.6, 5.6, 5.6))
+		zonas_reservadas.append(Rect2(-1.3, 7.4, 2.6, 1.6))
+		zonas_reservadas.append(Rect2(-1.3, -9.0, 2.6, 1.6))
+		zonas_reservadas.append(Rect2(7.4, -1.3, 1.6, 2.6))
+		zonas_reservadas.append(Rect2(-9.0, -1.3, 1.6, 2.6))
+		for ang_i in 4:
+			var ang_b := PI * 0.25 + float(ang_i) * PI * 0.5
+			anclajes_decoracion.append({"tipo": "banca", "pos": Vector2(cos(ang_b), sin(ang_b)) * 3.55, "giro": -ang_b - PI * 0.5})
+		for sx_f: float in [-3.9, 3.9]:
+			for sz_f: float in [-3.9, 3.9]:
+				anclajes_decoracion.append({"tipo": "farol", "pos": Vector2(sx_f, sz_f), "giro": 0.0})
+				luminarias.append({"id": "plaza_f_%d_%d" % [int(sx_f), int(sz_f)], "pos": Vector3(sx_f, 3.65, sz_f), "dir": Vector3(0.0, -1.0, 0.0), "tipo": "farol_plaza", "alcance": 14.0, "angulo": 68.0, "energia": 4.2, "color": Color("ffc674")})
+	elif tipo == "P07":
+		zonas_transitables.append(Rect2(-7.5, -4.8, 15.0, 9.0))
+		for sx_t: float in [-8.4, 8.4]:
+			for sz_t: float in [-5.4, 5.4]:
+				var dir_t := (Vector3(0.0, 0.0, -0.3) - Vector3(sx_t, 6.7, sz_t)).normalized()
+				luminarias.append({"id": "cancha_t_%d_%d" % [int(sx_t), int(sz_t)], "pos": Vector3(sx_t, 6.7, sz_t), "dir": dir_t, "tipo": "reflector", "alcance": 20.0, "angulo": 56.0, "energia": 4.8, "color": Color("dce8ff")})
+	elif tipo == "P10":
+		huella_solida.append({"id": "caseta", "centro": Vector2(-1.6, 4.6), "tam": Vector2(2.2, 2.6), "alto": 2.6})
+		zonas_transitables.append(Rect2(-8.2, -1.6, 16.4, 5.2))
+		zonas_transitables.append(Rect2(-7.3, 3.4, 3.4, 3.6))
+		zonas_transitables.append(Rect2(3.9, 3.4, 3.4, 3.6))
+		for lp: Vector3 in [Vector3(-8.4, 5.3, -6.3), Vector3(8.4, 5.3, -6.3), Vector3(-8.4, 5.3, 2.2), Vector3(8.4, 5.3, 2.2)]:
+			var dir_p10 := (Vector3(0.0, 0.0, -1.0) - lp).normalized()
+			luminarias.append({"id": "p10_f_%d_%d" % [int(lp.x), int(lp.z)], "pos": lp, "dir": dir_p10, "tipo": "reflector", "alcance": 17.5, "angulo": 60.0, "energia": 4.4, "color": Color("dce8ff")})
+	elif es_abierto:
 		zonas_transitables.append(limites)
 	else:
 		huella_solida.append({"id": "cuerpo_ppal", "centro": Vector2.ZERO, "tam": tam, "alto": alto_aprox})
@@ -738,9 +791,16 @@ static func plazas_locales(tipo: String, variante: int) -> Array[Dictionary]:
 			r.append({"lx": lx, "ly": tam.y * 0.5 + 2.5, "solo_policia": false, "largo_max": 6.5})
 		return r
 	if tipo == "P10":
-		for lx: float in [-6.0, -3.0, 0.0, 3.0, 6.0]:
-			r.append({"lx": lx, "ly": tam.y * 0.5 + 2.2, "solo_policia": false, "largo_max": 5.8})
-		r.append({"lx": 0.0, "ly": 2.0, "solo_policia": false, "largo_max": 5.8})
+		for lx: float in [-7.0, -4.2, -1.4, 1.4, 4.2, 7.0]:
+			r.append({
+				"lx": lx,
+				"ly": -4.2,
+				"dir_local": Vector2(0.0, 1.0),
+				"maniobra_local": Vector2(lx, 0.6),
+				"ancho": 2.7,
+				"solo_policia": false,
+				"largo_max": 5.6,
+			})
 		return r
 	if not es_vivienda(tipo):
 		return r

@@ -32,6 +32,7 @@ var extra_valido := false
 var extra_pos := Vector2.INF
 var extra_giro := 0.0
 var extra_via := -1
+var extra_en_plaza := false
 const GRUPOS_CASAS := [
 	["Sur / Rural", ["R01","R02","R03","R05","R10"]],
 	["Urbano Chile", ["R04","R06","R07","R08","R09"]],
@@ -959,10 +960,10 @@ func confirmar(p: Vector2) -> void:
 				detalle.text = resultado
 		else:
 			var tm := extra_clave.trim_prefix("mob_")
-			var res_m := ciudad.colocar_mobiliario(tm,extra_pos,extra_giro,extra_via,true)
+			var res_m := ciudad.colocar_mobiliario(tm,extra_pos,extra_giro,extra_via,not extra_en_plaza)
 			if not res_m.is_empty():
 				juego.menu.cambios = true
-				resultado = "Colocado: %s"%str(NOMBRES_EXTRA.get(extra_clave,tm))
+				resultado = "Colocado%s: %s"%[" en plaza" if extra_en_plaza else "", str(NOMBRES_EXTRA.get(extra_clave,tm))]
 				mostrar_hasta = Time.get_ticks_msec()+2500
 				detalle.text = resultado
 		return
@@ -1342,6 +1343,53 @@ func prever(p: Vector2) -> void:
 	marcas.mesh = g.malla()
 	marcas.show()
 
+func _buscar_plaza_en(p: Vector2) -> Dictionary:
+	for o: Dictionary in ciudad.objetos.values():
+		if o.clase != "obra" or str(o.tipo) != "P06":
+			continue
+		var loc := (p - (o.p as Vector2)).rotated(-float(o.giro))
+		var tam: Vector2 = o.tam
+		if absf(loc.x) <= tam.x * 0.5 and absf(loc.y) <= tam.y * 0.5:
+			return o
+	return {}
+
+func _dibujar_rect_local(g: Geo, o: Dictionary, r: Rect2, col: Color, grosor := 0.08) -> void:
+	var pts := [
+		CatEdif.local_a_mundo_2d(o, r.position),
+		CatEdif.local_a_mundo_2d(o, Vector2(r.end.x, r.position.y)),
+		CatEdif.local_a_mundo_2d(o, r.end),
+		CatEdif.local_a_mundo_2d(o, Vector2(r.position.x, r.end.y)),
+	]
+	for i in 4:
+		linea(g, pts[i], pts[(i + 1) % 4], grosor, col)
+
+func _validar_mobiliario_plaza(plaza: Dictionary, p: Vector2, g: Geo) -> String:
+	var desc := CatEdif.descriptor("P06", int(plaza.get("variante", int(plaza.id) % 6)))
+	for zm: Rect2 in desc.get("zonas_mobiliario", []):
+		_dibujar_rect_local(g, plaza, zm, Color("6bb695"), 0.06)
+	for hs: Dictionary in desc.get("huella_solida", []):
+		var rh := Rect2((hs.centro as Vector2) - (hs.tam as Vector2) * 0.5, hs.tam)
+		_dibujar_rect_local(g, plaza, rh, Color("da7666"), 0.06)
+	var loc := (p - (plaza.p as Vector2)).rotated(-float(plaza.giro))
+	for hs: Dictionary in desc.get("huella_solida", []):
+		var rh := Rect2((hs.centro as Vector2) - (hs.tam as Vector2) * 0.5, hs.tam).grow(0.45)
+		if rh.has_point(loc):
+			return "Sobre fuente o alcorque existente"
+	for zr: Rect2 in desc.get("zonas_reservadas", []):
+		if zr.has_point(loc):
+			return "Zona de acceso reservada"
+	var en_zona := false
+	for zm: Rect2 in desc.get("zonas_mobiliario", []):
+		if zm.has_point(loc):
+			en_zona = true
+			break
+	if not en_zona:
+		return "Coloca en uno de los 4 cuadrantes verdes de la plaza"
+	for m: Dictionary in ciudad.mobiliario.values():
+		if (m.p as Vector2).distance_to(p) < 1.35:
+			return "Muy cerca de otro mobiliario"
+	return ""
+
 func _validar_reja_magnetica(pos: Vector2, dir_via: Vector2, v_rj: Dictionary, ac_w: float) -> String:
 	var base_err := ciudad.validar_mobiliario(pos, "reja")
 	# Asegurar que ninguno de los extremos del segmento (2.5 m) invada calzada o vereda.
@@ -1502,48 +1550,59 @@ func _prever_extra(p: Vector2, g: Geo) -> void:
 		var tm := extra_clave.trim_prefix("mob_")
 		extra_pos = p
 		extra_giro = giro
-		if ajuste:
-			if ref.id>0 and ref.d<=14.0:
-				var v_m: Dictionary = ciudad.vias[ref.id]
-				var s_m: float = float(ref.s)
-				var dir_m: Vector2 = (v_m.curva.sample_baked(minf(v_m.largo,s_m+0.6))-v_m.curva.sample_baked(maxf(0.0,s_m-0.6))).normalized()
-				if dir_m.length_squared()<0.01:
-					dir_m = Vector2.RIGHT
-				var der_m := Ciudad.derecha_2d(dir_m)
-				var lado_m := 1.0 if (p-ref.p).dot(der_m)>=0.0 else -1.0
-				var dist_acera := float(v_m.calzada)*0.5 + (0.72 if tm in ["farol","poste_electrico","hidrante","bolardo","letrero_calle","basurero"] else 1.05)
-				if ref.d <= dist_acera + 2.2:
-					extra_pos = ref.p + der_m * lado_m * dist_acera
+		extra_en_plaza = false
+		var plaza_hit := _buscar_plaza_en(p)
+		if not plaza_hit.is_empty() and tm in ["banca","juegos_plaza","arbol_urbano","jardinera","fuente_agua","kiosco","reloj_plaza","bandera","basurero","farol","bicicletero"]:
+			extra_pos = p.round() if reticula else p
+			extra_giro = giro
+			extra_via = int(plaza_hit.get("via", -1))
+			extra_en_plaza = true
+			var err_pl := _validar_mobiliario_plaza(plaza_hit, extra_pos, g)
+			extra_valido = err_pl.is_empty()
+			detalle.text = str(NOMBRES_EXTRA.get(extra_clave, tm)) + (" · Plaza editable · Clic colocar · R girar" if extra_valido else " · " + err_pl)
+		else:
+			if ajuste:
+				if ref.id>0 and ref.d<=14.0:
+					var v_m: Dictionary = ciudad.vias[ref.id]
+					var s_m: float = float(ref.s)
+					var dir_m: Vector2 = (v_m.curva.sample_baked(minf(v_m.largo,s_m+0.6))-v_m.curva.sample_baked(maxf(0.0,s_m-0.6))).normalized()
+					if dir_m.length_squared()<0.01:
+						dir_m = Vector2.RIGHT
+					var der_m := Ciudad.derecha_2d(dir_m)
+					var lado_m := 1.0 if (p-ref.p).dot(der_m)>=0.0 else -1.0
+					var dist_acera := float(v_m.calzada)*0.5 + (0.72 if tm in ["farol","poste_electrico","hidrante","bolardo","letrero_calle","basurero"] else 1.05)
+					if ref.d <= dist_acera + 2.2:
+						extra_pos = ref.p + der_m * lado_m * dist_acera
+					else:
+						extra_pos = p.round()
+					extra_giro = Ciudad.giro_hacia(-der_m*lado_m)+giro
+					extra_via = int(ref.id)
 				else:
 					extra_pos = p.round()
-				extra_giro = Ciudad.giro_hacia(-der_m*lado_m)+giro
+					extra_giro = giro
+			var err_m := ciudad.validar_mobiliario(extra_pos,tm)
+			# Modo magnético específico para rejas residenciales: detrás de la vereda y sin bloquear accesos.
+			if tm == "reja" and ajuste and ref.id > 0 and ref.d <= 16.0:
+				var v_rj: Dictionary = ciudad.vias[ref.id]
+				var s_rj: float = float(ref.s)
+				var dir_rj: Vector2 = (v_rj.curva.sample_baked(minf(v_rj.largo, s_rj + 0.6)) - v_rj.curva.sample_baked(maxf(0.0, s_rj - 0.6))).normalized()
+				if dir_rj.length_squared() < 0.01:
+					dir_rj = Vector2.RIGHT
+				var der_rj := Ciudad.derecha_2d(dir_rj)
+				var lado_rj := 1.0 if (p - ref.p).dot(der_rj) >= 0.0 else -1.0
+				var ac_cfg_rj: Dictionary = v_rj.get("acera_cfg", Ciudad.acera_defecto(v_rj.tipo, v_rj.perfil))
+				var ac_lado_rj := str(ac_cfg_rj.get("lado", "ninguno"))
+				var tiene_ac_lado := (ac_lado_rj == "ambos") or (ac_lado_rj == "derecha" and lado_rj > 0.0) or (ac_lado_rj == "izquierda" and lado_rj < 0.0)
+				var ac_w_rj := float(ac_cfg_rj.get("ancho", Ciudad.ACERA)) if tiene_ac_lado else 0.0
+				var dist_reja := float(v_rj.calzada) * 0.5 + ac_w_rj + 0.28
+				extra_pos = ref.p + der_rj * lado_rj * dist_reja
+				extra_giro = Ciudad.giro_hacia(-der_rj * lado_rj) + giro
 				extra_via = int(ref.id)
-			else:
-				extra_pos = p.round()
-				extra_giro = giro
-		var err_m := ciudad.validar_mobiliario(extra_pos,tm)
-		# Modo magnético específico para rejas residenciales: detrás de la vereda y sin bloquear accesos.
-		if tm == "reja" and ajuste and ref.id > 0 and ref.d <= 16.0:
-			var v_rj: Dictionary = ciudad.vias[ref.id]
-			var s_rj: float = float(ref.s)
-			var dir_rj: Vector2 = (v_rj.curva.sample_baked(minf(v_rj.largo, s_rj + 0.6)) - v_rj.curva.sample_baked(maxf(0.0, s_rj - 0.6))).normalized()
-			if dir_rj.length_squared() < 0.01:
-				dir_rj = Vector2.RIGHT
-			var der_rj := Ciudad.derecha_2d(dir_rj)
-			var lado_rj := 1.0 if (p - ref.p).dot(der_rj) >= 0.0 else -1.0
-			var ac_cfg_rj: Dictionary = v_rj.get("acera_cfg", Ciudad.acera_defecto(v_rj.tipo, v_rj.perfil))
-			var ac_lado_rj := str(ac_cfg_rj.get("lado", "ninguno"))
-			var tiene_ac_lado := (ac_lado_rj == "ambos") or (ac_lado_rj == "derecha" and lado_rj > 0.0) or (ac_lado_rj == "izquierda" and lado_rj < 0.0)
-			var ac_w_rj := float(ac_cfg_rj.get("ancho", Ciudad.ACERA)) if tiene_ac_lado else 0.0
-			var dist_reja := float(v_rj.calzada) * 0.5 + ac_w_rj + 0.28
-			extra_pos = ref.p + der_rj * lado_rj * dist_reja
-			extra_giro = Ciudad.giro_hacia(-der_rj * lado_rj) + giro
-			extra_via = int(ref.id)
-			err_m = _validar_reja_magnetica(extra_pos, dir_rj, v_rj, ac_w_rj)
-		elif tm == "reja":
-			err_m = _validar_reja_segmento(extra_pos, Vector2.RIGHT.rotated(extra_giro), err_m)
-		extra_valido = err_m.is_empty()
-		detalle.text = str(NOMBRES_EXTRA.get(extra_clave,tm))+(" · Clic colocar · R girar (15°) · G %s"%("imán" if ajuste else "libre") if extra_valido else " · "+err_m)
+				err_m = _validar_reja_magnetica(extra_pos, dir_rj, v_rj, ac_w_rj)
+			elif tm == "reja":
+				err_m = _validar_reja_segmento(extra_pos, Vector2.RIGHT.rotated(extra_giro), err_m)
+			extra_valido = err_m.is_empty()
+			detalle.text = str(NOMBRES_EXTRA.get(extra_clave,tm))+(" · Clic colocar · R girar (15°) · G %s"%("imán" if ajuste else "libre") if extra_valido else " · "+err_m)
 		fantasma_extra = mobiliario.crear_preview(tm)
 		if fantasma_extra:
 			fantasma_extra.position = Vector3(extra_pos.x,ciudad.altura(extra_pos),extra_pos.y)

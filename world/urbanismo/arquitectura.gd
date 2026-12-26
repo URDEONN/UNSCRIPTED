@@ -26,12 +26,15 @@ const CONCRETO_PAD := Color(.55, .535, .49, .85)
 
 var g: Geo
 var material := ShaderMaterial.new()
+var _mat_agua := ShaderMaterial.new()
 var _mat_vegetacion := ShaderMaterial.new()
 var _vivero_mallas: Array[ArrayMesh] = []
+var _malla_agua_p06: ArrayMesh = null
 var cache := {}
 
 func _init() -> void:
 	material.shader = preload("res://rendering/shaders/arquitectura.gdshader")
+	_mat_agua.shader = preload("res://rendering/shaders/agua.gdshader")
 	var viv := Vivero.new()
 	_mat_vegetacion.shader = preload("res://rendering/shaders/vegetacion.gdshader")
 	_mat_vegetacion.set_shader_parameter("follaje", viv.textura())
@@ -309,7 +312,7 @@ func modelo(tipo: String, nivel: int, variante := 0) -> ArrayMesh:
 	var muro := _paleta_muro(tipo, v)
 	var cubierta := _paleta_techo(tipo, v)
 
-	var abierto := tipo in ["P06", "P07", "P10"]
+	var abierto := tipo in ["P05", "P06", "P07", "P10"]
 	# Etapas 1..3: replanteo, sobrecimiento y estructura genérica de obra.
 	if nivel == 1:
 		caja(0, .025, 0, w, .05, d, Color("896942"))
@@ -1006,88 +1009,314 @@ func _gen_p04(w: float, d: float, z: float, muro: Color, nivel: int) -> void:
 			caja(bx, .03, z + 2.45, 3.4, .06, 4.9, ASFALTO_PAD)
 			caja(bx, .068, z + 4.5, 3.1, .02, .16, Color("8e3632"))
 
-## P05: Escuela Básica — ala en L de 2 pisos, patio, multicancha escolar y bandera.
-func _gen_p05(w: float, d: float, z: float, muro: Color, cubierta: Color, nivel: int) -> void:
-	# Ala norte (2 pisos).
-	caja(0, 1.88, -z + 2.6, w, 3.06, 5.0, muro)
-	caja(0, 4.78, -z + 2.6, w, 2.74, 5.0, muro.lightened(.03))
-	techo(0, 6.18, -z + 2.6, w + .2, 5.2, 1.65, cubierta, false)
-	for i in 6:
-		var wx := lerpf(-w * .40, w * .40, float(i) / 5.0)
-		ventana(wx, 1.96, -z + 5.1, 2.0, 1.4)
-		ventana(wx, 4.86, -z + 5.1, 2.0, 1.4)
-	# Ala oeste (1 piso con corredor).
-	caja(-w * .5 + 2.6, 1.88, 1.4, 4.8, 3.06, 8.6, muro)
-	techo(-w * .5 + 2.6, 3.44, 1.4, 5.0, 8.8, 1.45, cubierta, true)
-	puerta(-w * .5 + 5.0, 1.43, 1.6, Color("2f4d68"))
-	# Patio escolar pavimentado con mini cancha.
-	caja(2.6, .06, 1.8, 13.8, .12, 8.8, CONCRETO_PAD)
-	caja(3.0, .13, 1.8, 9.6, .04, 5.8, Color("3e5c66"))
-	caja(3.0, .155, 1.8, .09, .02, 5.4, Color("cfcbb8"))
-	for sx: float in [-1.6, 7.6]:
-		caja(sx, .65, 1.8, .12, 1.15, 1.8, Color("cfcbb8"))
-	# Mástil con bandera chilena en tonos mate.
-	g.vara(Vector3(-3.2, 0, z - .6), Vector3(-3.2, 6.2, z - .6), .06, .035, ACERO, 6)
-	caja(-2.85, 5.75, z - .6, .65, .44, .05, Color("2f4d68"))
-	caja(-2.15, 5.75, z - .6, .75, .44, .05, Color("dcd9cc"))
-	caja(-2.47, 5.31, z - .6, 1.4, .44, .05, Color("8e3632"))
+## Helper de caja rotada en Y (bancas, arcos, mobiliario radial en plazas).
+func _caja_rot(centro: Vector3, tam: Vector3, ang_y: float, color: Color) -> void:
+	var b := Basis(Vector3.UP, ang_y)
+	var vx := b * Vector3(tam.x * 0.5, 0.0, 0.0)
+	var vy := Vector3.UP * (tam.y * 0.5)
+	var vz := b * Vector3(0.0, 0.0, tam.z * 0.5)
+	g.cara(centro - vx + vy - vz, centro + vx + vy - vz, centro + vx + vy + vz, centro - vx + vy + vz, color, Vector3.UP)
+	g.cara(centro - vx - vy + vz, centro + vx - vy + vz, centro + vx - vy - vz, centro - vx - vy - vz, color, Vector3.DOWN)
+	for lado: int in [-1, 1]:
+		var a := centro + vx * float(lado)
+		var c := centro + vz * float(lado)
+		g.cara(a - vy - vz, a + vy - vz, a + vy + vz, a - vy + vz, color, (b * Vector3.RIGHT) * float(lado))
+		g.cara(c - vx - vy, c - vx + vy, c + vx + vy, c + vx - vy, color, (b * Vector3.BACK) * float(lado))
 
-## P06: Plaza de Armas — pileta octagonal central, senderos, alcorques con árboles Vivero, bancas y faroles.
+## Banca chilena realista: patas de fundición, listones de asiento, respaldo inclinado y apoyabrazos.
+func _banca_real(pos: Vector2, y_base: float, ang_y: float, largo := 1.65) -> void:
+	var b := Basis(Vector3.UP, ang_y)
+	var o := Vector3(pos.x, y_base, pos.y)
+	var off_leg := largo * 0.42
+	for s: float in [-off_leg, off_leg]:
+		# Patas delanteras y traseras con unión horizontal y apoyabrazos.
+		_caja_rot(o + b * Vector3(s, 0.22, 0.16), Vector3(0.08, 0.44, 0.09), ang_y, HIERRO)
+		_caja_rot(o + b * Vector3(s, 0.42, -0.18), Vector3(0.08, 0.84, 0.09), ang_y, HIERRO)
+		_caja_rot(o + b * Vector3(s, 0.40, 0.0), Vector3(0.07, 0.06, 0.42), ang_y, HIERRO)
+		_caja_rot(o + b * Vector3(s, 0.62, 0.01), Vector3(0.06, 0.05, 0.44), ang_y, HIERRO)
+		_caja_rot(o + b * Vector3(s, 0.52, 0.18), Vector3(0.06, 0.20, 0.06), ang_y, HIERRO)
+	# 3 listones de madera para el asiento.
+	for sz: float in [-0.12, 0.0, 0.12]:
+		_caja_rot(o + b * Vector3(0.0, 0.46, sz), Vector3(largo, 0.05, 0.095), ang_y, MADERA_CLARA)
+	# 2 listones de madera para el respaldo.
+	for sy: float in [0.64, 0.80]:
+		_caja_rot(o + b * Vector3(0.0, sy, -0.22), Vector3(largo, 0.11, 0.048), ang_y, MADERA)
+
+## Helper para construir una malla de agua independiente para P06 (sin emisión nocturna).
+func _obtener_malla_agua_p06() -> ArrayMesh:
+	if _malla_agua_p06 != null:
+		return _malla_agua_p06
+	var ga := Geo.new()
+	var col_a := Color(1.0, 1.0, 1.0, 1.0)
+	for i in 12:
+		var a0 := TAU * float(i) / 12.0
+		var a1 := TAU * float(i + 1) / 12.0
+		ga.cara(Vector3(0.0, 0.56, 0.0), Vector3(cos(a0) * 2.18, 0.56, sin(a0) * 2.18), Vector3(cos(a1) * 2.18, 0.56, sin(a1) * 2.18), Vector3(cos(a1) * 2.18, 0.56, sin(a1) * 2.18), col_a, Vector3.UP)
+		ga.cara(Vector3(0.0, 1.74, 0.0), Vector3(cos(a0) * 0.70, 1.74, sin(a0) * 0.70), Vector3(cos(a1) * 0.70, 1.74, sin(a1) * 0.70), Vector3(cos(a1) * 0.70, 1.74, sin(a1) * 0.70), col_a, Vector3.UP)
+	# Chorro central vertical y arcos de agua hacia la taza inferior.
+	ga.vara(Vector3(0.0, 1.72, 0.0), Vector3(0.0, 2.58, 0.0), 0.10, 0.04, col_a, 8)
+	for i in 4:
+		var ang := TAU * float(i) / 4.0 + 0.35
+		var p_top := Vector3(cos(ang) * 0.18, 2.38, sin(ang) * 0.18)
+		var p_mid := Vector3(cos(ang) * 0.65, 1.98, sin(ang) * 0.65)
+		var p_bot := Vector3(cos(ang) * 1.15, 0.58, sin(ang) * 1.15)
+		ga.vara(p_top, p_mid, 0.03, 0.025, col_a, 5)
+		ga.vara(p_mid, p_bot, 0.025, 0.02, col_a, 5)
+	_malla_agua_p06 = ga.malla()
+	return _malla_agua_p06
+
+## P05: Escuela Básica chilena — 2 volúmenes diferenciados, corredor, patio escolar real,
+## minicancha con arcos abiertos, cerco perimetral y pórtico con frontón.
+func _gen_p05(w: float, d: float, z: float, muro: Color, cubierta: Color, nivel: int) -> void:
+	var azul_esc := Color("2e4f6e")
+	var amarillo_esc := Color("c7a457")
+	# Base del patio escolar (y = 0.0..0.10) — sin losa genérica alta que entierre la cancha.
+	caja(0.0, 0.04, 0.0, w - 0.1, 0.08, d - 0.1, CONCRETO_PAD)
+	# Ala norte de aulas (2 pisos, z = -4.2).
+	caja(0.0, 1.72, -4.2, 19.2, 3.24, 5.0, muro)
+	caja(0.0, 0.42, -4.2, 19.34, 0.68, 5.14, LADRILLO)
+	caja(0.0, 3.28, -4.2, 19.4, 0.22, 5.2, azul_esc)
+	caja(0.0, 4.78, -4.2, 19.2, 2.76, 5.0, muro.lightened(.04))
+	caja(0.0, 6.12, -4.2, 19.4, 0.22, 5.2, azul_esc)
+	techo(0.0, 6.26, -4.2, 19.5, 5.3, 1.75, cubierta, false)
+	# Corredor techado frontal (1er y 2do piso) mirando al patio (+Z), sólo al este del ala oeste.
+	caja(2.6, 0.14, -1.05, 13.6, 0.14, 1.5, BASE)
+	caja(2.6, 3.26, -1.05, 13.6, 0.16, 1.5, BASE)
+	caja(2.6, 3.74, -0.35, 13.6, 0.06, 0.06, HIERRO)
+	for i in 6:
+		var px_c := lerpf(-4.0, 8.6, float(i) / 5.0)
+		caja(px_c, 1.70, -0.38, 0.18, 3.12, 0.18, azul_esc)
+		caja(px_c, 4.72, -0.38, 0.14, 2.72, 0.14, HIERRO)
+	for b_i in 14:
+		var bx_r := lerpf(-4.0, 8.6, float(b_i) / 13.0)
+		caja(bx_r, 3.52, -0.35, 0.045, 0.44, 0.045, HIERRO)
+	# Ventanas amplias de aula en ambos pisos + laterales.
+	for i in 6:
+		var wx := lerpf(-7.5, 7.5, float(i) / 5.0)
+		ventana(wx, 1.92, -1.7, 2.1, 1.48)
+		ventana(wx, 4.86, -1.7, 2.1, 1.45)
+	for sx: int in [-1, 1]:
+		ventana_lat(float(sx) * 9.6, 1.92, -4.2, 1.8, 1.35, sx)
+		ventana_lat(float(sx) * 9.6, 4.86, -4.2, 1.8, 1.35, sx)
+	# Ala oeste: administración, biblioteca y pórtico de acceso principal hacia la calle (+Z).
+	caja(-7.0, 1.66, 1.8, 5.4, 3.16, 7.2, muro)
+	caja(-7.0, 0.42, 1.8, 5.54, 0.68, 7.34, LADRILLO)
+	techo(-7.0, 3.32, 1.8, 5.6, 7.4, 1.35, cubierta, true)
+	# Frontón institucional de acceso en fachada sur (+Z), adelantado al alero del techo a dos aguas (z=5.92).
+	caja(-7.0, 3.35, 5.86, 4.2, 0.68, 0.28, azul_esc)
+	caja(-7.0, 2.95, 6.04, 3.8, 0.14, 1.05, cubierta.darkened(.08))
+	for s_p: int in [-1, 1]:
+		caja(-7.0 + float(s_p) * 1.65, 1.52, 6.38, 0.22, 2.86, 0.22, azul_esc)
+	puerta(-7.0, 1.40, 5.4, azul_esc)
+	ventana_lat(-4.3, 1.78, 1.4, 1.9, 1.35, 1)
+	ventana_lat(-4.3, 1.78, 3.8, 1.4, 1.25, 1)
+	ventana_lat(-9.7, 1.78, 1.4, 1.9, 1.35, -1)
+	ventana_lat(-9.7, 1.78, 3.8, 1.4, 1.25, -1)
+	# Minicancha escolar VISIBLE sobre el patio (Y = 0.11..0.13) con arcos tubulares abiertos.
+	caja(3.0, 0.095, 2.45, 9.8, 0.05, 5.4, Color("375966"))
+	caja(3.0, 0.125, 2.45, 0.08, 0.015, 5.1, Color("e6e2d4"))
+	for sz_m: float in [-0.10, 5.00]:
+		caja(3.0, 0.125, sz_m, 9.4, 0.015, 0.08, Color("e6e2d4"))
+	for sx_m: float in [-1.70, 7.70]:
+		caja(sx_m, 0.125, 2.45, 0.08, 0.015, 5.1, Color("e6e2d4"))
+		# Mini-arco abierto (postes + travesaño + marco trasero).
+		for sz_g: float in [1.60, 3.30]:
+			g.vara(Vector3(sx_m, 0.10, sz_g), Vector3(sx_m, 1.22, sz_g), 0.045, 0.045, Color("f0ede4"), 6)
+		g.vara(Vector3(sx_m, 1.22, 1.60), Vector3(sx_m, 1.22, 3.30), 0.045, 0.045, Color("f0ede4"), 6)
+		var dx_b := -0.45 if sx_m < 3.0 else 0.45
+		for sz_g: float in [1.60, 3.30]:
+			g.vara(Vector3(sx_m, 1.22, sz_g), Vector3(sx_m + dx_b, 0.10, sz_g), 0.03, 0.03, ACERO, 4)
+	# Mástil con bandera chilena sobre pedestal en zona de formación.
+	caja(-2.6, 0.22, 5.1, 0.95, 0.28, 0.95, PIEDRA)
+	g.vara(Vector3(-2.6, 0.34, 5.1), Vector3(-2.6, 6.4, 5.1), 0.065, 0.035, Color("cfd2d4"), 6)
+	g.vara(Vector3(-2.6, 6.4, 5.1), Vector3(-2.6, 6.56, 5.1), 0.09, 0.03, amarillo_esc, 6)
+	caja(-2.24, 5.95, 5.1, 0.65, 0.44, 0.04, Color("254a78"))
+	caja(-1.54, 5.95, 5.1, 0.75, 0.44, 0.04, Color("f2f0e8"))
+	caja(-1.86, 5.51, 5.1, 1.4, 0.44, 0.04, Color("a6342c"))
+	# Bancas escolares y jardineras.
+	if nivel >= 4:
+		_banca_real(Vector2(-2.7, 1.2), 0.08, PI * 0.5, 1.5)
+		_banca_real(Vector2(-2.7, 3.4), 0.08, PI * 0.5, 1.5)
+		jardin(8.6, 5.6, 505)
+		jardin(8.6, 0.3, 509)
+	# Cerco perimetral escolar con portón principal (-7.0) y portón secundario (1.5).
+	_tramo_cerco_escolar(-9.8, -8.25, z - 0.15)
+	_tramo_cerco_escolar(-5.75, 0.55, z - 0.15)
+	_tramo_cerco_escolar(2.45, 9.8, z - 0.15)
+	# Costados laterales del patio este.
+	caja(9.8, 0.25, 2.4, 0.18, 0.50, 8.6, BASE)
+	for zi in 12:
+		var pz_e := lerpf(-1.6, 6.6, float(zi) / 11.0)
+		caja(9.8, 0.96, pz_e, 0.05, 1.05, 0.05, HIERRO)
+	caja(9.8, 1.45, 2.4, 0.06, 0.06, 8.6, HIERRO)
+	# 2 faroles de patio + 1 farol lateral de acceso (sin tapar la puerta).
+	for fp: Vector2 in [Vector2(0.5, -0.6), Vector2(6.5, -0.6), Vector2(-4.9, 6.0)]:
+		g.vara(Vector3(fp.x, 0.08, fp.y), Vector3(fp.x, 3.95 if fp.y < 0.0 else 3.25, fp.y), 0.07, 0.05, HIERRO, 6)
+		caja(fp.x, 4.02 if fp.y < 0.0 else 3.32, fp.y, 0.28, 0.24, 0.28, ACERO)
+
+func _tramo_cerco_escolar(xa: float, xb: float, zc: float) -> void:
+	var largo := xb - xa
+	if largo < 0.4:
+		return
+	var cx := (xa + xb) * 0.5
+	caja(cx, 0.22, zc, largo, 0.44, 0.18, BASE)
+	var n_b := maxi(2, int(round(largo / 0.34)))
+	for i in n_b:
+		var px := lerpf(xa + 0.08, xb - 0.08, float(i) / maxf(1.0, float(n_b - 1)))
+		caja(px, 0.92, zc, 0.045, 1.02, 0.045, HIERRO)
+	caja(cx, 1.40, zc, largo, 0.06, 0.06, HIERRO)
+	caja(cx, 0.62, zc, largo, 0.05, 0.05, HIERRO)
+	for sx: float in [xa, xb]:
+		caja(sx, 0.78, zc, 0.16, 1.56, 0.16, Color("2e4f6e"))
+
+## P06: Plaza de Armas — césped natural, senderos en cruz y anillo, fuente octogonal con shader agua,
+## bancas reales con patas/respaldo, 4 alcorques con árboles Vivero y 4 faroles ornamentales.
 func _gen_p06(w: float, d: float, _z: float, _nivel: int) -> void:
-	caja(0, .06, 0, w, .12, d, Color(.45, .49, .29, .0))
+	# Solera perimetral de piedra y base césped oliva (alfa 0.0 -> textura natural mate).
+	caja(0, .055, 0, w, .11, d, Color(.38, .44, .25, .0))
+	for sz: float in [-d * 0.495, d * 0.495]:
+		caja(0, .08, sz, w, .16, .20, PIEDRA)
+	for sx: float in [-w * 0.495, w * 0.495]:
+		caja(sx, .08, 0, .20, .16, d, PIEDRA)
 	# Senderos perimetrales y cruz central en baldosa sobria.
-	for sz: float in [-w * .44, 0.0, w * .44]:
-		caja(0, .125, sz, w, .08, 2.1, Color(.58, .56, .50, .7))
-	for sx: float in [-w * .44, 0.0, w * .44]:
-		caja(sx, .125, 0, 2.1, .08, d, Color(.58, .56, .50, .7))
-	# Glorieta/rotonda central con pileta octagonal de agua pizarra natural.
-	g.vara(Vector3(0, .12, 0), Vector3(0, .19, 0), 4.6, 4.6, Color(.62, .59, .53, .7), 8)
-	g.vara(Vector3(0, .18, 0), Vector3(0, .62, 0), 2.35, 2.45, PIEDRA, 8)
-	for i in 8:
-		var a0 := TAU * float(i) / 8.0
-		var a1 := TAU * float(i + 1) / 8.0
-		g.cara(Vector3(0, .58, 0), Vector3(cos(a0) * 2.28, .58, sin(a0) * 2.28), Vector3(cos(a1) * 2.28, .58, sin(a1) * 2.28), Vector3(cos(a1) * 2.28, .58, sin(a1) * 2.28), Color(.25, .42, .46, .6), Vector3.UP)
-		g.cara(Vector3(0, 1.82, 0), Vector3(cos(a0) * 0.72, 1.82, sin(a0) * 0.72), Vector3(cos(a1) * 0.72, 1.82, sin(a1) * 0.72), Vector3(cos(a1) * 0.72, 1.82, sin(a1) * 0.72), Color(.32, .50, .54, .6), Vector3.UP)
-	g.vara(Vector3(0, .58, 0), Vector3(0, 1.65, 0), .35, .24, PIEDRA, 8)
-	g.vara(Vector3(0, 1.62, 0), Vector3(0, 1.85, 0), .85, .75, PIEDRA, 8)
-	g.vara(Vector3(0, 1.82, 0), Vector3(0, 2.65, 0), .12, .04, Color(.64, .74, .76, .6), 6)
+	for sz: float in [-d * .455, 0.0, d * .455]:
+		caja(0, .125, sz, w - .2, .07, 1.9, Color(.60, .57, .51, .7))
+	for sx: float in [-w * .455, 0.0, w * .455]:
+		caja(sx, .125, 0, 1.9, .07, d - .2, Color(.60, .57, .51, .7))
+	# Rotonda central octogonal con ribete de piedra.
+	g.vara(Vector3(0, .11, 0), Vector3(0, .18, 0), 4.55, 4.55, Color(.62, .59, .53, .7), 12)
+	g.vara(Vector3(0, .17, 0), Vector3(0, .21, 0), 4.72, 4.72, PIEDRA, 12)
+	# Fuente octogonal esculpida de 2 niveles (SIN caras alpha=0.6; el agua usa agua.gdshader en instancia()).
+	g.vara(Vector3(0, .18, 0), Vector3(0, .66, 0), 2.38, 2.48, PIEDRA, 12)
+	g.vara(Vector3(0, .64, 0), Vector3(0, .70, 0), 2.52, 2.52, Color(.66, .63, .57, .7), 12)
+	g.vara(Vector3(0, .20, 0), Vector3(0, .54, 0), 2.15, 2.15, PIEDRA.darkened(.28), 12)
+	g.vara(Vector3(0, .48, 0), Vector3(0, 1.62, 0), 0.36, 0.24, PIEDRA, 10)
+	g.vara(Vector3(0, 1.58, 0), Vector3(0, 1.80, 0), 0.84, 0.78, PIEDRA, 10)
+	g.vara(Vector3(0, 1.76, 0), Vector3(0, 1.88, 0), 0.22, 0.14, Color(.58, .55, .49, .7), 8)
 	# 4 alcorques de piedra con tierra oscura (los árboles reales Vivero se instancian en instancia()).
-	for sx: float in [-5.1, 5.1]:
-		for sz: float in [-5.1, 5.1]:
-			caja(sx, .16, sz, 1.55, .14, 1.55, PIEDRA)
-			caja(sx, .19, sz, 1.18, .12, 1.18, Color(.34, .28, .20, .9))
-			jardin(sx - 1.2, sz + 1.1, int(absf(sx * 7 + sz * 13)))
-	# 4 bancas y 4 faroles mirando a la pileta.
+	for sx: float in [-5.4, 5.4]:
+		for sz: float in [-5.4, 5.4]:
+			caja(sx, .16, sz, 1.62, .16, 1.62, PIEDRA)
+			caja(sx, .20, sz, 1.24, .12, 1.24, Color(.34, .28, .20, .9))
+			jardin(sx - 1.15, sz + 1.05, int(absf(sx * 7 + sz * 13)))
+	# 4 bancas reales mirando a la fuente + 4 faroles ornamentales (cabezas emisivas gestionadas en mobiliario.gd).
 	for ang_i in 4:
 		var ang := PI * .25 + float(ang_i) * PI * .5
-		var pos_b := Vector2(cos(ang), sin(ang)) * 3.8
-		var pos_f := Vector2(cos(ang + .38), sin(ang + .38)) * 6.8
-		caja(pos_b.x, .52, pos_b.y, 1.4, .12, .55, MADERA)
-		g.vara(Vector3(pos_f.x, .12, pos_f.y), Vector3(pos_f.x, 3.8, pos_f.y), .08, .06, HIERRO, 6)
-		caja(pos_f.x, 3.92, pos_f.y, .32, .34, .32, Color("e6c88a"))
+		var pos_b := Vector2(cos(ang), sin(ang)) * 3.55
+		_banca_real(pos_b, 0.14, -ang - PI * 0.5, 1.55)
+	for sx_f: float in [-3.9, 3.9]:
+		for sz_f: float in [-3.9, 3.9]:
+			g.vara(Vector3(sx_f, 0.12, sz_f), Vector3(sx_f, 0.72, sz_f), 0.14, 0.10, HIERRO, 6)
+			g.vara(Vector3(sx_f, 0.72, sz_f), Vector3(sx_f, 3.60, sz_f), 0.065, 0.055, HIERRO, 6)
+			caja(sx_f, 3.92, sz_f, 0.34, 0.07, 0.34, HIERRO)
+			for cx_f: float in [-0.11, 0.11]:
+				for cz_f: float in [-0.11, 0.11]:
+					caja(sx_f + cx_f, 3.74, sz_f + cz_f, 0.03, 0.32, 0.03, HIERRO)
+			caja(sx_f, 3.72, sz_f, 0.18, 0.24, 0.18, Color("d8d0bc"))
 
-## P07: Multicancha Deportiva — cancha pizarra, arcos, aros, graderías y 4 torres de luz.
-func _gen_p07(w: float, d: float, z: float, _nivel: int) -> void:
-	caja(0, .06, 0, w, .12, d, CONCRETO_PAD)
-	caja(0, .13, -.8, w - 2.6, .06, d - 3.6, Color("3b5c63"))
-	# Demarcación sobria.
-	caja(0, .168, -.8, .12, .02, d - 3.8, Color("cfcbb8"))
-	for sx: float in [-w * .5 + 1.35, w * .5 - 1.35]:
-		caja(sx, .168, -.8, .12, .02, d - 3.8, Color("cfcbb8"))
-		# Arco de baby fútbol + tablero de básquetbol.
-		caja(sx, .95, -.8, .14, 1.75, 2.6, Color("cfcbb8"))
-		caja(sx, 2.85, -.8, .14, .95, 1.45, Color("cfcbb8"))
-		g.vara(Vector3(sx, .16, -.8), Vector3(sx, 2.9, -.8), .08, .08, ACERO, 6)
-	for sz: float in [-.8 - (d - 3.8) * .5, -.8 + (d - 3.8) * .5]:
-		caja(0, .168, sz, w - 2.6, .02, .12, Color("cfcbb8"))
-	# Gradería de 3 niveles en el lado sur (+Z).
-	for gi in 3:
-		caja(0, .38 + gi * .38, z - .8 - gi * .52, 10.5, .36, .48, Color(.56, .52, .46, .7))
+## P07: Multicancha Deportiva de barrio chileno — superficie plana demarcada, arcos tubulares abiertos,
+## tableros y aros de básquetbol con soporte independiente, cierre de malla perimetral y 4 torres.
+func _gen_p07(w: float, d: float, _z: float, _nivel: int) -> void:
+	# Losa de hormigón con margen de seguridad alrededor de la cancha.
+	caja(0, .055, 0, w, .11, d, CONCRETO_PAD)
+	# Superficie deportiva plana (14.6 x 8.6 m) centrada en z = -0.30.
+	var cw := 14.6
+	var cd := 8.6
+	var cz := -0.30
+	var yc := 0.128
+	caja(0, 0.115, cz, cw, 0.024, cd, Color("355762"))
+	# Áreas de color contrastante en los extremos.
+	for sx: int in [-1, 1]:
+		caja(float(sx) * (cw * 0.5 - 1.55), 0.119, cz, 3.1, 0.018, 3.6, Color("486259"))
+	# Demarcación blanca proporcionada (sin atravesar el cierre perimetral).
+	var col_lin := Color("ebe7dc")
+	caja(0, yc, cz, 0.09, 0.014, cd - 0.1, col_lin) # Línea media
+	for sz_l: float in [cz - cd * 0.5, cz + cd * 0.5]:
+		caja(0, yc, sz_l, cw, 0.014, 0.09, col_lin)
+	for sx_l: float in [-cw * 0.5, cw * 0.5]:
+		caja(sx_l, yc, cz, 0.09, 0.014, cd, col_lin)
+	# Círculo central (16 segmentos).
+	for i in 16:
+		var a0 := TAU * float(i) / 16.0
+		var a1 := TAU * float(i + 1) / 16.0
+		var p0 := Vector2(cos(a0) * 1.45, cz + sin(a0) * 1.45)
+		var p1 := Vector2(cos(a1) * 1.45, cz + sin(a1) * 1.45)
+		var mid := (p0 + p1) * 0.5
+		_caja_rot(Vector3(mid.x, yc, mid.y), Vector3(p0.distance_to(p1) + 0.04, 0.014, 0.08), -(p1 - p0).angle(), col_lin)
+	# Líneas de áreas penales/llaves y arcos de baby-fútbol abiertos + tableros/aros de básquetbol.
+	for sx: int in [-1, 1]:
+		var s := float(sx)
+		var x_fin := s * (cw * 0.5)
+		var x_area := x_fin - s * 3.1
+		caja(x_area, yc, cz, 0.08, 0.014, 3.6, col_lin)
+		for sz_a: float in [cz - 1.8, cz + 1.8]:
+			caja((x_fin + x_area) * 0.5, yc, sz_a, 3.1, 0.014, 0.08, col_lin)
+		# Arco de baby-fútbol tubular ABIERTO (sin bloque sólido).
+		var x_gol := x_fin + s * 0.12
+		var x_red := x_fin + s * 0.85
+		for sz_p: float in [cz - 1.35, cz + 1.35]:
+			g.vara(Vector3(x_gol, 0.12, sz_p), Vector3(x_gol, 1.98, sz_p), 0.05, 0.05, col_lin, 6)
+			g.vara(Vector3(x_gol, 1.98, sz_p), Vector3(x_red, 1.80, sz_p), 0.032, 0.032, ACERO, 5)
+			g.vara(Vector3(x_red, 0.12, sz_p), Vector3(x_red, 1.80, sz_p), 0.032, 0.032, ACERO, 5)
+		g.vara(Vector3(x_gol, 1.98, cz - 1.35), Vector3(x_gol, 1.98, cz + 1.35), 0.05, 0.05, col_lin, 6)
+		g.vara(Vector3(x_red, 1.80, cz - 1.35), Vector3(x_red, 1.80, cz + 1.35), 0.032, 0.032, ACERO, 5)
+		# Varillas finas simulando malla trasera del arco.
+		for mi in 5:
+			var mz := lerpf(cz - 1.15, cz + 1.15, float(mi) / 4.0)
+			g.vara(Vector3(x_red, 0.14, mz), Vector3(x_red, 1.78, mz), 0.012, 0.012, Color("d4d6d2"), 4)
+		# Tablero y aro de básquetbol con soporte independiente detrás del arco.
+		var x_sop := x_fin + s * 1.15
+		var x_tab := x_fin + s * 0.25
+		g.vara(Vector3(x_sop, 0.11, cz), Vector3(x_sop, 3.35, cz), 0.075, 0.065, ACERO, 6)
+		g.vara(Vector3(x_sop, 3.35, cz), Vector3(x_tab, 3.35, cz), 0.055, 0.055, ACERO, 5)
+		caja(x_tab, 3.35, cz, 0.08, 1.02, 1.68, Color("f0efe9"))
+		caja(x_tab - s * 0.045, 3.12, cz, 0.02, 0.42, 0.56, Color("c4472c"))
+		caja(x_tab - s * 0.052, 3.12, cz, 0.015, 0.34, 0.48, Color("f0efe9"))
+		# Aro naranja octogonal + red blanca.
+		var x_aro := x_tab - s * 0.30
+		var y_aro := 2.94
+		for ri in 8:
+			var ra0 := TAU * float(ri) / 8.0
+			var ra1 := TAU * float(ri + 1) / 8.0
+			var rp0 := Vector3(x_aro + cos(ra0) * 0.22, y_aro, cz + sin(ra0) * 0.22)
+			var rp1 := Vector3(x_aro + cos(ra1) * 0.22, y_aro, cz + sin(ra1) * 0.22)
+			g.vara(rp0, rp1, 0.022, 0.022, Color("d45d2a"), 5)
+			if ri % 2 == 0:
+				g.vara(rp0, Vector3(x_aro + cos(ra0) * 0.13, y_aro - 0.34, cz + sin(ra0) * 0.13), 0.012, 0.012, col_lin, 4)
+	# Cerco perimetral de protección (postes + travesaños + mallas finas) con portón frontal x=0.
+	var z_n := -5.85
+	var z_s := 5.85
+	var x_o := -8.85
+	var x_e := 8.85
+	_cerco_cancha_linea(Vector2(x_o, z_n), Vector2(x_e, z_n), 2.8)
+	_cerco_cancha_linea(Vector2(x_o, z_s), Vector2(-1.25, z_s), 2.4)
+	_cerco_cancha_linea(Vector2(1.25, z_s), Vector2(x_e, z_s), 2.4)
+	_cerco_cancha_linea(Vector2(x_o, z_n), Vector2(x_o, z_s), 3.4)
+	_cerco_cancha_linea(Vector2(x_e, z_n), Vector2(x_e, z_s), 3.4)
+	# Graderías compactas fuera de la línea lateral sur (a ambos lados del portón de acceso).
+	for sx_g: float in [-4.9, 4.9]:
+		for gi in 2:
+			caja(sx_g, 0.32 + float(gi) * 0.34, 4.82 + float(gi) * 0.44, 5.2, 0.30, 0.40, Color(.56, .52, .46, .7))
 	# 4 torres altas de iluminación.
-	for sx: float in [-w * .48, w * .48]:
-		for sz: float in [-z * .92, z * .56]:
-			g.vara(Vector3(sx, .12, sz), Vector3(sx, 7.2, sz), .10, .07, ACERO, 6)
-			caja(sx, 7.25, sz, .72, .26, .42, Color("d4d6d2"))
+	for sx_t: float in [-8.4, 8.4]:
+		for sz_t: float in [-5.4, 5.4]:
+			g.vara(Vector3(sx_t, .11, sz_t), Vector3(sx_t, 6.7, sz_t), .095, .065, ACERO, 6)
+			caja(sx_t, 6.78, sz_t, .68, .22, .38, ACERO)
+
+func _cerco_cancha_linea(a: Vector2, b: Vector2, alto: float) -> void:
+	var largo := a.distance_to(b)
+	var dir := (b - a).normalized()
+	var n_postes := maxi(2, int(ceil(largo / 2.9)) + 1)
+	for i in n_postes:
+		var pt := a.lerp(b, float(i) / maxf(1.0, float(n_postes - 1)))
+		g.vara(Vector3(pt.x, 0.11, pt.y), Vector3(pt.x, alto, pt.y), 0.048, 0.045, ACERO, 5)
+	for hy: float in [0.45, alto * 0.55, alto]:
+		g.vara(Vector3(a.x, hy, a.y), Vector3(b.x, hy, b.y), 0.025, 0.025, ACERO, 4)
+	# Varillas finas verticales dando lectura real de malla olímpica sin bloquear visibilidad.
+	var n_v := maxi(3, int(round(largo / 0.85)))
+	for i in range(1, n_v):
+		var pt := a + dir * (largo * float(i) / float(n_v))
+		g.vara(Vector3(pt.x, 0.14, pt.y), Vector3(pt.x, alto - 0.05, pt.y), 0.014, 0.014, Color("4a5458"), 4)
 
 ## P08: Biblioteca Cultural — pabellón madera/vidrio, techo a un agua y quiebravistas.
 func _gen_p08(w: float, d: float, z: float, muro: Color, cubierta: Color, nivel: int) -> void:
@@ -1132,26 +1361,61 @@ func _gen_p09(w: float, d: float, z: float, muro: Color, cubierta: Color, nivel:
 	if nivel == 5:
 		caja(0, .14, z + .2, w * .72, .28, 2.2, PIEDRA)
 
-## P10: Estacionamiento Público — 6 plazas demarcadas, caseta de peaje, barrera y postes.
+## P10: Estacionamiento Público — entrada/salida diferenciadas, carril amplio de maniobra,
+## 6 plazas demarcadas, caseta de control en islote central, acceso peatonal y 4 postes LED.
 func _gen_p10(w: float, d: float, z: float, _nivel: int) -> void:
-	caja(0, .04, 0, w, .08, d, ASFALTO_PAD)
-	# 5 plazas frontales + 1 interior demarcadas con tope ocre.
-	for lx: float in [-6.0, -3.0, 0.0, 3.0, 6.0]:
-		caja(lx, .09, z - 2.5, 2.1, .09, .16, Color("a6893a"))
+	var col_lin := Color("ddd8ca")
+	var col_tope := Color("b89538")
+	var col_azul := Color("2e5e8a")
+	caja(0, .04, 0, w - 0.1, .08, d - 0.1, ASFALTO_PAD)
+	# Solera perimetral baja en los tres costados cerrados + borde lateral frontal.
+	caja(0, .12, -z + 0.16, w, .16, .28, BASE)
+	for sx_b: float in [-w * .49, w * .49]:
+		caja(sx_b, .12, 0, .28, .16, d, BASE)
+		caja(sx_b, .44, -0.4, .09, .54, d - 2.6, HIERRO)
+	# Sendero peatonal lateral seguro (x = +8.1).
+	caja(8.1, .10, 1.0, 1.35, .12, d - 2.2, CONCRETO_PAD)
+	# 6 plazas alineadas con el descriptor (lx in [-7.0..7.0], ly = -4.2).
+	var plazas_x: Array[float] = [-7.0, -4.2, -1.4, 1.4, 4.2, 7.0]
+	for pi in plazas_x.size():
+		var lx := plazas_x[pi]
+		var z_pl := -4.2
+		var c_tope := col_azul if pi == 5 else col_tope
+		caja(lx, .105, z_pl - 2.1, 2.0, .09, .18, c_tope)
+		if pi == 5:
+			caja(lx, .088, z_pl, 2.35, .016, 4.6, Color("2e5e8a"))
+			caja(lx, .092, z_pl, 0.95, .016, 0.95, col_lin)
 		for sl: int in [-1, 1]:
-			caja(lx + sl * 1.38, .088, z - 0.5, .10, .02, 4.3, Color("c6c2b4"))
-	caja(0, .09, -2.5, 2.1, .09, .16, Color("a6893a"))
-	# Caseta de control y barrera de acceso.
-	caja(-w * .36, 1.25, -z + 2.8, 2.3, 2.35, 2.3, Color("d2cec2"))
-	caja(-w * .36, 2.48, -z + 2.8, 2.7, .18, 2.7, Color("344d63"))
-	caja(-w * .36, 1.45, -z + 3.98, 1.5, .95, .06, VIDRIO)
-	caja(-w * .36 + 1.4, .55, -z + 3.9, .32, 1.0, .32, Color("a6893a"))
-	g.vara(Vector3(-w * .36 + 1.4, .95, -z + 3.9), Vector3(1.2, .95, -z + 3.9), .055, .055, Color("8e3632"), 5)
-	# Baranda perimetral baja y 2 postes de luz.
-	for lx: float in [-w * .47, w * .47]:
-		caja(lx, .32, 0, .14, .56, d - 1.0, HIERRO)
-		g.vara(Vector3(lx, .08, -2.0), Vector3(lx, 5.2, -2.0), .08, .06, ACERO, 6)
-		caja(lx, 5.25, -2.0, .62, .18, .38, Color("e6c88a"))
+			caja(lx + float(sl) * 1.36, .090, z_pl + 0.1, .09, .018, 4.9, col_lin)
+	# Línea de cierre al fondo y separación de entrada/salida.
+	caja(0, .090, -6.55, 16.8, .018, .09, col_lin)
+	# Flechas direccionales pintadas en acceso de entrada (x=-5.6) y salida (x=+5.6).
+	for f_info: Array in [[-5.6, -1.0, Color("6ca868")], [5.6, 1.0, col_lin]]:
+		var fx: float = float(f_info[0])
+		var fdir: float = float(f_info[1])
+		var fcol: Color = f_info[2]
+		caja(fx, .090, 4.7, 0.34, .016, 1.85, fcol)
+		var pz_tip := 4.7 + fdir * 1.35
+		var pz_base := 4.7 + fdir * 0.72
+		g.cara(Vector3(fx - 0.65, .098, pz_base), Vector3(fx + 0.65, .098, pz_base), Vector3(fx, .098, pz_tip), Vector3(fx, .098, pz_tip), fcol, Vector3.UP)
+	# Islote central con caseta de control (x=-1.6, z=4.6) y barrera en carril de entrada.
+	caja(-1.6, .11, 4.6, 2.8, .14, 3.6, CONCRETO_PAD)
+	caja(-1.6, 1.24, 4.6, 2.2, 2.18, 2.6, Color("d4d0c4"))
+	caja(-1.6, 2.40, 4.6, 2.55, .18, 2.95, Color("2e4f6e"))
+	caja(-1.6, 1.48, 5.92, 1.55, .86, .06, VIDRIO)
+	caja(-1.6, 1.48, 3.28, 1.55, .86, .06, VIDRIO)
+	# Barrera vehicular hacia el carril de entrada (-3.0 -> -6.4).
+	caja(-3.05, .56, 4.6, .28, 1.02, .28, col_tope)
+	g.vara(Vector3(-3.05, .98, 4.6), Vector3(-6.45, .98, 4.6), .055, .055, Color("9c352d"), 6)
+	# Señal azul 'P' en entrada.
+	g.vara(Vector3(-7.75, .08, 6.2), Vector3(-7.75, 2.75, 6.2), .055, .055, ACERO, 6)
+	caja(-7.75, 2.65, 6.2, .78, .78, .08, col_azul)
+	caja(-7.75, 2.65, 6.25, .62, .62, .02, col_lin)
+	caja(-7.75, 2.65, 6.27, .48, .48, .02, col_azul)
+	# 4 postes de iluminación perimetrales (conectados al pool SpotLight3D en A4).
+	for lp: Vector2 in [Vector2(-8.4, -6.3), Vector2(8.4, -6.3), Vector2(-8.4, 2.2), Vector2(8.4, 2.2)]:
+		g.vara(Vector3(lp.x, .08, lp.y), Vector3(lp.x, 5.25, lp.y), .085, .06, ACERO, 6)
+		caja(lp.x, 5.32, lp.y, .58, .18, .36, ACERO)
 
 func instancia(o: Dictionary) -> MeshInstance3D:
 	var nodo := MeshInstance3D.new()
@@ -1160,18 +1424,24 @@ func instancia(o: Dictionary) -> MeshInstance3D:
 	var var_o: int = int(o.get("variante", int(o.id) % 6))
 	nodo.mesh = modelo(o.tipo, o.etapa, var_o)
 	nodo.material_override = material
-	if o.tipo == "P06" and int(o.etapa) >= 4 and not _vivero_mallas.is_empty():
-		var idx_t := 0
-		for sx: float in [-5.1, 5.1]:
-			for sz: float in [-5.1, 5.1]:
-				var arb := MeshInstance3D.new()
-				arb.mesh = _vivero_mallas[idx_t % _vivero_mallas.size()]
-				arb.material_override = _mat_vegetacion
-				arb.position = Vector3(sx, 0.14, sz)
-				arb.rotation.y = float(idx_t) * 1.35 + float(var_o) * 0.7
-				arb.scale = Vector3.ONE * (0.72 + float(idx_t % 2) * 0.08)
-				nodo.add_child(arb)
-				idx_t += 1
+	if o.tipo == "P06" and int(o.etapa) >= 4:
+		var agua_mi := MeshInstance3D.new()
+		agua_mi.mesh = _obtener_malla_agua_p06()
+		agua_mi.material_override = _mat_agua
+		agua_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		nodo.add_child(agua_mi)
+		if not _vivero_mallas.is_empty():
+			var idx_t := 0
+			for sx: float in [-5.4, 5.4]:
+				for sz: float in [-5.4, 5.4]:
+					var arb := MeshInstance3D.new()
+					arb.mesh = _vivero_mallas[idx_t % _vivero_mallas.size()]
+					arb.material_override = _mat_vegetacion
+					arb.position = Vector3(sx, 0.14, sz)
+					arb.rotation.y = float(idx_t) * 1.35 + float(var_o) * 0.7
+					arb.scale = Vector3.ONE * (0.72 + float(idx_t % 2) * 0.08)
+					nodo.add_child(arb)
+					idx_t += 1
 	if o.etapa >= 4 and o.tipo in ["C01", "C02", "C03", "C04", "C05", "C06", "C07", "C08", "P01", "P02", "P03", "P04", "P05", "P08", "P10"]:
 		var textos := {
 			"C01": "J U N C O", "C02": "PANADERÍA", "C03": "SUPERMERCADO", "C04": "SERVICENTRO",
@@ -1181,17 +1451,33 @@ func instancia(o: Dictionary) -> MeshInstance3D:
 		}
 		var alturas_lbl := {
 			"C01": 3.42, "C02": 3.40, "C03": 4.25, "C04": 4.68, "C05": 3.74, "C06": 3.95, "C07": 3.56, "C08": 4.88,
-			"P01": 3.42, "P02": 3.42, "P03": 4.02, "P04": 3.46, "P05": 3.52, "P08": 5.32, "P10": 2.52
+			"P01": 3.42, "P02": 3.42, "P03": 4.02, "P04": 3.46, "P05": 3.35, "P08": 5.32, "P10": 2.40
+		}
+		var pos_lbl_custom := {
+			"P05": Vector3(-7.0, 3.36, 6.04),
+			"P10": Vector3(-1.6, 2.40, 6.13),
 		}
 		var z_off := {
 			"C01": 1.56, "C02": -0.78, "C03": -0.20, "C04": -1.05, "C05": 0.28, "C06": -0.52, "C07": -0.35, "C08": 0.52,
-			"P01": 2.545, "P02": 1.87, "P03": 0.02, "P04": 2.72, "P05": -1.55, "P08": -0.20, "P10": -2.75
+			"P01": 2.545, "P02": 1.87, "P03": 0.02, "P04": 2.72, "P05": -1.24, "P08": -0.20, "P10": -0.92
 		}
 		var cartel := Label3D.new()
 		cartel.text = str(textos[o.tipo])
 		cartel.double_sided = false
-		cartel.font_size = 54
-		cartel.pixel_size = .012
-		cartel.position = Vector3(0, float(alturas_lbl[o.tipo]), o.tam.y * .5 + float(z_off[o.tipo]))
+		cartel.font_size = 44 if o.tipo in ["P05", "P10"] else 54
+		cartel.pixel_size = 0.0085 if o.tipo == "P10" else (0.011 if o.tipo == "P05" else 0.012)
+		if pos_lbl_custom.has(o.tipo):
+			cartel.position = pos_lbl_custom[o.tipo]
+		else:
+			cartel.position = Vector3(0, float(alturas_lbl[o.tipo]), o.tam.y * .5 + float(z_off[o.tipo]))
 		nodo.add_child(cartel)
+		if o.tipo == "P10":
+			var cartel_p := Label3D.new()
+			cartel_p.text = "P"
+			cartel_p.double_sided = true
+			cartel_p.font_size = 64
+			cartel_p.pixel_size = 0.0082
+			cartel_p.modulate = Color("f4f2ea")
+			cartel_p.position = Vector3(-7.75, 2.65, 6.29)
+			nodo.add_child(cartel_p)
 	return nodo

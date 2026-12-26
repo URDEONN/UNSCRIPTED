@@ -21,8 +21,10 @@ const TIERRA_OSC := Color(.34, .28, .20, .9)
 const TRONCO := Color(.33, .24, .17, .1)
 
 var material := ShaderMaterial.new()
+var _mat_agua := ShaderMaterial.new()
 var _mat_hojas := ShaderMaterial.new()
 var _mallas_arbol: Array[ArrayMesh] = []
+var _malla_agua_mob: ArrayMesh = null
 var _mat_foco_on := StandardMaterial3D.new()
 var _mat_foco_off := StandardMaterial3D.new()
 var _mallas: Dictionary = {}
@@ -35,6 +37,7 @@ var _noche_actual := false
 
 func _init() -> void:
 	material.shader = preload("res://rendering/shaders/arquitectura.gdshader")
+	_mat_agua.shader = preload("res://rendering/shaders/agua.gdshader")
 	var viv := Vivero.new()
 	_mat_hojas.shader = preload("res://rendering/shaders/vegetacion.gdshader")
 	_mat_hojas.set_shader_parameter("follaje", viv.textura())
@@ -76,10 +79,17 @@ func _malla(tipo: String) -> ArrayMesh:
 			g.vara(Vector3(0, 0, 0), Vector3(0, 0.92, 0), 0.24, 0.27, ACERO, 6)
 			_caja(g, 0, 0.96, 0, 0.52, 0.12, 0.52, VERDE)
 		"banca":
-			_caja(g, 0, 0.44, 0, 1.65, 0.08, 0.48, MADERA)
-			_caja(g, 0, 0.76, -0.22, 1.65, 0.34, 0.07, MADERA)
+			# Banca realista con patas de acero, apoyabrazos y listones separados de madera.
 			for sx: float in [-0.68, 0.68]:
-				_caja(g, sx, 0.24, 0, 0.09, 0.48, 0.46, ACERO)
+				_caja(g, sx, 0.22, 0.16, 0.075, 0.44, 0.085, ACERO)
+				_caja(g, sx, 0.42, -0.18, 0.075, 0.84, 0.085, ACERO)
+				_caja(g, sx, 0.40, 0.0, 0.065, 0.06, 0.42, ACERO)
+				_caja(g, sx, 0.62, 0.01, 0.055, 0.05, 0.44, ACERO)
+				_caja(g, sx, 0.52, 0.18, 0.055, 0.20, 0.055, ACERO)
+			for sz_b: float in [-0.12, 0.0, 0.12]:
+				_caja(g, 0, 0.46, sz_b, 1.65, 0.05, 0.095, MADERA)
+			for sy_b: float in [0.64, 0.80]:
+				_caja(g, 0, sy_b, -0.22, 1.65, 0.11, 0.048, MADERA)
 		"paradero":
 			_caja(g, 0, 0.06, 0, 3.6, 0.12, 1.6, HORMIGON)
 			for sx: float in [-1.6, 1.6]:
@@ -137,12 +147,12 @@ func _malla(tipo: String) -> ArrayMesh:
 			_caja(g, 0, 0.48, 0, 2.8, 0.34, 0.22, HORMIGON)
 			_caja(g, 0, 0.68, 0, 2.8, 0.16, 0.18, AMARILLO)
 		"fuente_agua":
-			g.vara(Vector3(0, 0, 0), Vector3(0, 0.46, 0), 1.45, 1.55, HORMIGON, 8)
-			_disco(g, Vector3(0, 0.44, 0), 1.40, Color(.25, .42, .46, .6), 8)
-			g.vara(Vector3(0, 0.44, 0), Vector3(0, 1.25, 0), 0.26, 0.20, HORMIGON, 8)
+			# Solo estructura de piedra; la superficie de agua se renderiza con agua.gdshader.
+			g.vara(Vector3(0, 0, 0), Vector3(0, 0.48, 0), 1.45, 1.55, HORMIGON, 10)
+			g.vara(Vector3(0, 0.46, 0), Vector3(0, 0.52, 0), 1.58, 1.58, HORMIGON.lightened(.08), 10)
+			g.vara(Vector3(0, 0.08, 0), Vector3(0, 0.42, 0), 1.32, 1.32, HORMIGON.darkened(.26), 10)
+			g.vara(Vector3(0, 0.42, 0), Vector3(0, 1.24, 0), 0.26, 0.19, HORMIGON, 8)
 			g.vara(Vector3(0, 1.20, 0), Vector3(0, 1.42, 0), 0.62, 0.56, HORMIGON, 8)
-			_disco(g, Vector3(0, 1.40, 0), 0.54, Color(.32, .50, .54, .6), 8)
-			g.vara(Vector3(0, 1.40, 0), Vector3(0, 1.98, 0), 0.08, 0.03, Color(.64, .74, .76, .6), 6)
 		"juegos_plaza":
 			_caja(g, -0.8, 0.04, 0.0, 3.8, 0.08, 2.6, Color(.64, .58, .44, .9))
 			for sx: float in [-2.2, -0.2]:
@@ -190,6 +200,20 @@ func _malla(tipo: String) -> ArrayMesh:
 				g.vara(Vector3(bx, 0.78, -0.32), Vector3(bx, 0.78, 0.32), 0.035, 0.035, ACERO, 5)
 	_mallas[tipo] = g.malla()
 	return _mallas[tipo]
+
+func _obtener_malla_agua_mob() -> ArrayMesh:
+	if _malla_agua_mob != null:
+		return _malla_agua_mob
+	var ga := Geo.new()
+	var col_a := Color.WHITE
+	for i in 10:
+		var a0 := TAU * float(i) / 10.0
+		var a1 := TAU * float(i + 1) / 10.0
+		ga.cara(Vector3(0, 0.45, 0), Vector3(cos(a0) * 1.38, 0.45, sin(a0) * 1.38), Vector3(cos(a1) * 1.38, 0.45, sin(a1) * 1.38), Vector3(cos(a1) * 1.38, 0.45, sin(a1) * 1.38), col_a, Vector3.UP)
+		ga.cara(Vector3(0, 1.40, 0), Vector3(cos(a0) * 0.53, 1.40, sin(a0) * 0.53), Vector3(cos(a1) * 0.53, 1.40, sin(a1) * 0.53), Vector3(cos(a1) * 0.53, 1.40, sin(a1) * 0.53), col_a, Vector3.UP)
+	ga.vara(Vector3(0, 1.38, 0), Vector3(0, 2.02, 0), 0.075, 0.03, col_a, 6)
+	_malla_agua_mob = ga.malla()
+	return _malla_agua_mob
 
 func _disco(g: Geo, centro: Vector3, radio: float, col: Color, lados: int) -> void:
 	for i in lados:
@@ -242,6 +266,21 @@ func reconstruir(ciudad: Ciudad) -> void:
 		mmi.material_override = material
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if t in ["bolardo", "basurero", "hidrante"] else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		add_child(mmi)
+		if t == "fuente_agua":
+			var mm_ag := MultiMesh.new()
+			mm_ag.transform_format = MultiMesh.TRANSFORM_3D
+			mm_ag.mesh = _obtener_malla_agua_mob()
+			mm_ag.instance_count = lista.size()
+			for i in lista.size():
+				var item_ag: Dictionary = lista[i]
+				var pag: Vector2 = item_ag.p
+				var hag := ciudad.altura(pag)
+				mm_ag.set_instance_transform(i, Transform3D(Basis(Vector3.UP, -float(item_ag.get("giro", 0.0))), Vector3(pag.x, hag, pag.y)))
+			var mmi_ag := MultiMeshInstance3D.new()
+			mmi_ag.multimesh = mm_ag
+			mmi_ag.material_override = _mat_agua
+			mmi_ag.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(mmi_ag)
 		if t == "arbol_urbano" and not _mallas_arbol.is_empty():
 			for var_i in _mallas_arbol.size():
 				var sub: Array = []
@@ -289,6 +328,12 @@ func crear_preview(tipo: String) -> Node3D:
 	mi.mesh = _malla(tipo)
 	mi.material_override = material
 	root_m.add_child(mi)
+	if tipo == "fuente_agua":
+		var agua_p := MeshInstance3D.new()
+		agua_p.mesh = _obtener_malla_agua_mob()
+		agua_p.material_override = _mat_agua
+		agua_p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root_m.add_child(agua_p)
 	if tipo == "arbol_urbano" and not _mallas_arbol.is_empty():
 		var arb := MeshInstance3D.new()
 		arb.mesh = _mallas_arbol[0]
