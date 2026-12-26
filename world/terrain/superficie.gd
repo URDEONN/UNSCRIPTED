@@ -195,7 +195,7 @@ func _rasterizar_trazo(trazo: Dictionary) -> bool:
 	var dureza: float = clampf(float(trazo.get("dureza", 0.85)), 0.0, 1.0)
 	var poli: PackedVector2Array = trazo.get("puntos", PackedVector2Array())
 	var recortes: Array = trazo.get("recortes", [])
-	var feather: float = lerpf(2.0, 0.30, dureza)
+	var feather: float = lerpf(2.0, 0.62, dureza)
 	var pad := feather + 0.6
 	var box_min := Vector2.ZERO
 	var box_max := Vector2.ZERO

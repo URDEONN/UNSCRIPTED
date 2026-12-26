@@ -82,7 +82,7 @@ func instalar(e: Node) -> void:
 		["rehacer","Rehacer · Ctrl + Y",e.historia.bind(true)],
 		["ajuste","Ajuste magnético · G",e.alternar],
 		["","Información de la ciudad y de la herramienta",_detalles],
-		["","Rotar 15° · R (Mayús 5°)",_rotar],["","Cancelar · Esc",e.cancelar],
+		["","Rotar ±15° · R / Mayús + R",_rotar],["","Cancelar · Esc",e.cancelar],
 		["cerrar","Cerrar construcción · B",e.abrir]]:
 		var b: Button = e.boton(auxiliar,"",item[2])
 		b.add_theme_font_size_override("font_size",16)

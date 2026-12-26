@@ -122,7 +122,8 @@ func _ejecutar() -> void:
 	print("METRICA_P01 fase=%s hijos_ini=%d hijos_fin=%d delta=%d sen_ini=%d sen_fin=%d draws=%d" % [_fase, hijos_ini, hijos_fin, hijos_fin - hijos_ini, sen_ini, sen_fin, draws_p01])
 	await _foto(juego, out_dir, "01_p01_senales_cursor.png", Vector3(-12.0, 1.0, yb + 2.0), 34.0, 36.0, -14.0)
 	ed.cancelar()
-	ed.cancelar()
+	if not ed.visible:
+		ed.abrir()
 
 	# 2 y 3. P1-03: P10 en terreno plano/bajo y P10 en pendiente.
 	_edif_forzado(c, "P10", Vector2(-38.0, yb - 16.5), vid_larga, 0.0, 0)
@@ -137,6 +138,8 @@ func _ejecutar() -> void:
 	await _foto(juego, out_dir, "03_p03_p10_pendiente.png", Vector3(36.0, 1.0, yb - 12.0), 26.0, 32.0, 22.0)
 
 	# 4. P0-04: Rendimiento comparativo de selección de vías (sin selección, corta, larga, vía 0).
+	if not ed.visible:
+		ed.abrir()
 	ed.elegir(0)
 	ed.seleccion = -1
 	ed.sel_entidad.clear()
@@ -216,9 +219,18 @@ func _ejecutar() -> void:
 	if "_modo_cable" in ed:
 		ed._modo_cable = ""
 
-	# 8. P1-09 UI de Veredas en VÍAS / calle seleccionada.
-	ed.elegir(1)
-	await _foto(juego, out_dir, "08_p09_ui_veredas.png", Vector3(0.0, 1.0, yb + 6.0), 34.0, 36.0, -14.0)
+	# 8. P1-09 UI de Veredas en calle seleccionada (subbarra visible + preview 3D en vivo).
+	if not ed.visible:
+		ed.abrir()
+	ed.elegir(0)
+	ed.seleccion = vid_larga
+	ed.elegir(0)
+	if ed.has_method("_abrir_editor_veredas"):
+		ed._abrir_editor_veredas()
+		ed.vereda_tmp_cfg = {"lado": "ambos", "ancho": 2.0, "material": "baldosa", "franja_verde": true}
+		ed._actualizar_preview_vereda()
+		ed._poblar_subbarra_vereda(true)
+	await _foto(juego, out_dir, "08_p09_ui_veredas.png", Vector3(0.0, 1.0, yb + 4.0), 34.0, 36.0, -14.0)
 
 	print("CAPTURAS_V21_OK fase=", _fase)
 	quit(0)

@@ -228,7 +228,7 @@ func _controles() -> void:
 		_cambiar(p.escala,"escala")
 		elegir(3))
 	titulo = _nota("Elige una acción para cambiar su tecla.")
-	_nota("B  Construcción    ·    1–6  Categoría    ·    G  Ajuste    ·    M  Cuadrícula\nR  Girar o restaurar cámara    ·    Mayús + R  Giro fino    ·    Supr  Demoler\nEspacio  Pausa    ·    Tab  Seguir vehículo    ·    Esc  Cancelar o abrir menú\nF1  Monitor    ·    F2  Interfaz    ·    F3  Semilla    ·    F4  Resolución    ·    F5  Captura\nF6  Luz    ·    F7  Red    ·    Ctrl + F7  Exportar    ·    F8  Laboratorio    ·    F9  Cuadrado\nCtrl + S  Guardar    ·    Ctrl + Mayús + S  Guardar como    ·    Ctrl + O  Cargar\nCtrl + Z / Y  Deshacer / rehacer    ·    Rueda  Zoom    ·    Botón central  Mover")
+	_nota("B  Construcción    ·    1–6  Categoría    ·    G  Ajuste    ·    M  Cuadrícula\nR  Girar +15° (o restaurar cámara)    ·    Mayús + R  Girar -15°    ·    Supr  Demoler\nEspacio  Pausa    ·    Tab  Seguir vehículo    ·    Esc  Cancelar o abrir menú\nF1  Monitor    ·    F2  Interfaz    ·    F3  Semilla    ·    F4  Resolución    ·    F5  Captura\nF6  Luz    ·    F7  Red    ·    Ctrl + F7  Exportar    ·    F8  Laboratorio    ·    F9  Cuadrado\nCtrl + S  Guardar    ·    Ctrl + Mayús + S  Guardar como    ·    Ctrl + O  Cargar\nCtrl + Z / Y  Deshacer / rehacer    ·    Rueda  Zoom    ·    Botón central  Mover")
 
 func _input(e: InputEvent) -> void:
 	if accion.is_empty() or not is_visible_in_tree() or not e is InputEventKey or not e.pressed or e.echo:

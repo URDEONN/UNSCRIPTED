@@ -1,0 +1,81 @@
+shader_type spatial;
+render_mode diffuse_lambert, specular_disabled;
+
+varying vec3 mundo_v;
+varying float mat_id_v;
+
+float hash21(vec2 p) {
+	vec3 a = fract(p.xyx * vec3(0.1031, 0.1030, 0.0973));
+	a += dot(a, a.yzx + 33.33);
+	return fract((a.x + a.y) * a.z);
+}
+
+float ruido(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(
+		mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
+		mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x),
+		f.y
+	);
+}
+
+void vertex() {
+	mundo_v = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	mat_id_v = COLOR.a;
+}
+
+void fragment() {
+	// Coordenadas de mundo XZ consistentes en ambos lados de la calle (sin oscurecimiento por local.y).
+	vec2 xz = mundo_v.xz;
+	vec2 p = floor(xz * 5.0) / 5.0;
+	float grano = hash21(floor(xz * 10.0));
+	float mancha = ruido(p * 1.15) - 0.5;
+	float escala = 1.0 - smoothstep(0.10, 0.42, length(fwidth(xz)));
+	int mid = int(round(mat_id_v * 10.0));
+	vec3 col = COLOR.rgb;
+	ROUGHNESS = 0.92;
+	EMISSION = vec3(0.0);
+
+	if (mid == 1) {
+		// Hormigón urbano con juntas cada 1.5 m.
+		vec2 losa = fract(xz / 1.5);
+		float junta = step(0.95, max(losa.x, losa.y)) * escala;
+		float tono = (hash21(floor(xz / 1.5)) - 0.5) * 0.04;
+		col *= (0.97 + 0.07 * grano + 0.05 * mancha + tono - 0.11 * junta);
+	} else if (mid == 2) {
+		// Adoquín gris/cálido en traba.
+		vec2 q = xz * vec2(2.6, 3.4);
+		q.x += 0.5 * mod(floor(q.y), 2.0);
+		float junta = (1.0 - step(0.09, min(fract(q.x), fract(q.y)))) * escala;
+		float var_b = hash21(floor(q));
+		col = mix(vec3(0.47, 0.44, 0.39), vec3(0.56, 0.52, 0.46), var_b);
+		col *= (0.95 + 0.07 * grano - 0.22 * junta);
+	} else if (mid == 3) {
+		// Baldosa chilena de acera (cuadros 0.45 m con relieve sutil).
+		vec2 b = fract(xz / 0.45);
+		float junta = step(0.91, max(b.x, b.y)) * escala;
+		float damero = mod(floor(xz.x / 0.45) + floor(xz.y / 0.45), 2.0);
+		col = mix(vec3(0.68, 0.65, 0.58), vec3(0.61, 0.58, 0.52), damero * 0.45);
+		col *= (0.96 + 0.06 * grano + 0.04 * mancha - 0.14 * junta);
+	} else if (mid == 4) {
+		// Tierra compactada / maicillo.
+		float grava = ruido(p * 2.8) + 0.35 * grano;
+		col = vec3(0.58, 0.51, 0.38) * (0.90 + 0.14 * grava + 0.05 * mancha);
+	} else if (mid == 5) {
+		// Solera y faldón exterior.
+		col *= (0.94 + 0.07 * grano + 0.04 * mancha);
+	} else if (mid == 6) {
+		// Rampa / rebaje vehicular accesible (tono cemento suave sin amarillo chillón).
+		vec2 r_j = fract(xz / 1.2);
+		float junta = step(0.95, max(r_j.x, r_j.y)) * escala;
+		col *= (0.96 + 0.06 * grano - 0.09 * junta);
+	} else if (mid == 7) {
+		// Franja verde lateral.
+		col = mix(vec3(0.38, 0.45, 0.25), vec3(0.45, 0.51, 0.29), clamp(mancha + 0.5, 0.0, 1.0));
+		col *= (0.95 + 0.08 * grano);
+	}
+
+	ALBEDO = pow(clamp(col, vec3(0.01), vec3(1.0)), vec3(2.2));
+}

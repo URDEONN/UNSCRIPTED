@@ -1065,9 +1065,9 @@ func _obtener_malla_agua_p06() -> ArrayMesh:
 		return _malla_agua_p06
 	var ga := Geo.new()
 	var col_a := Color(1.0, 1.0, 1.0, 1.0)
-	for i in 12:
-		var a0 := TAU * float(i) / 12.0
-		var a1 := TAU * float(i + 1) / 12.0
+	for i in 20:
+		var a0 := TAU * float(i) / 20.0
+		var a1 := TAU * float(i + 1) / 20.0
 		ga.cara(Vector3(0.0, 0.56, 0.0), Vector3(cos(a0) * 2.18, 0.56, sin(a0) * 2.18), Vector3(cos(a1) * 2.18, 0.56, sin(a1) * 2.18), Vector3(cos(a1) * 2.18, 0.56, sin(a1) * 2.18), col_a, Vector3.UP)
 		ga.cara(Vector3(0.0, 1.74, 0.0), Vector3(cos(a0) * 0.70, 1.74, sin(a0) * 0.70), Vector3(cos(a1) * 0.70, 1.74, sin(a1) * 0.70), Vector3(cos(a1) * 0.70, 1.74, sin(a1) * 0.70), col_a, Vector3.UP)
 	# Chorro central vertical y arcos de agua hacia la taza inferior.
@@ -1204,8 +1204,8 @@ func _gen_p06(w: float, d: float, _z: float, _nivel: int) -> void:
 	g.vara(Vector3(0, .11, 0), Vector3(0, .18, 0), 4.55, 4.55, Color(.62, .59, .53, .7), 12)
 	g.vara(Vector3(0, .17, 0), Vector3(0, .21, 0), 4.72, 4.72, PIEDRA, 12)
 	# Fuente octogonal esculpida de 2 niveles (SIN caras alpha=0.6; el agua usa agua.gdshader en instancia()).
-	g.vara(Vector3(0, .18, 0), Vector3(0, .66, 0), 2.38, 2.48, PIEDRA, 12)
-	g.vara(Vector3(0, .64, 0), Vector3(0, .70, 0), 2.52, 2.52, Color(.66, .63, .57, .7), 12)
+	g.vara(Vector3(0, .18, 0), Vector3(0, .66, 0), 2.38, 2.48, PIEDRA, 20)
+	g.vara(Vector3(0, .64, 0), Vector3(0, .70, 0), 2.52, 2.52, Color(.66, .63, .57, .7), 20)
 	g.vara(Vector3(0, .20, 0), Vector3(0, .54, 0), 2.15, 2.15, PIEDRA.darkened(.28), 12)
 	g.vara(Vector3(0, .48, 0), Vector3(0, 1.62, 0), 0.36, 0.24, PIEDRA, 10)
 	g.vara(Vector3(0, 1.58, 0), Vector3(0, 1.80, 0), 0.84, 0.78, PIEDRA, 10)
@@ -1376,7 +1376,7 @@ func _gen_p09(w: float, d: float, z: float, muro: Color, cubierta: Color, nivel:
 	g.vara(Vector3(0, 12.5, z - 2.5), Vector3(0, 13.7, z - 2.5), .07, .07, MARCO, 5)
 	g.vara(Vector3(-.45, 13.25, z - 2.5), Vector3(.45, 13.25, z - 2.5), .06, .06, MARCO, 5)
 	# Rosetón frontal y vitrales laterales.
-	g.vara(Vector3(0, 4.35, z - .92), Vector3(0, 4.35, z - .72), .92, .92, Color("3e566e"), 10)
+	g.vara(Vector3(0, 4.35, z - .92), Vector3(0, 4.35, z - .72), .92, .92, Color("3e566e"), 16)
 	for i in 4:
 		var vz := lerpf(-z + 2.8, z - 5.2, float(i) / 3.0)
 		for sx: int in [-1, 1]:

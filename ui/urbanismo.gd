@@ -60,6 +60,12 @@ var _nodo_cable_a := -1
 var _cable_hover_id := -1
 var _preview_cable_mesh := MeshInstance3D.new()
 var _preview_cable_mat := StandardMaterial3D.new()
+var vereda_lado_def := "ambos"
+var vereda_ancho_def := 1.5
+var vereda_mat_def := "hormigon"
+var vereda_editando := false
+var vereda_tmp_cfg: Dictionary = {}
+var _preview_vereda_mesh := MeshInstance3D.new()
 var paso_postes := 18.0
 var _arrastre_postes := false
 var _arrastre_ini := Vector2.INF
@@ -212,6 +218,10 @@ func montar(rural: Node) -> void:
 	_preview_cable_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_preview_cable_mesh.hide()
 	grupo.add_child(_preview_cable_mesh)
+	_preview_vereda_mesh.material_override = veredas.material
+	_preview_vereda_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_preview_vereda_mesh.hide()
+	grupo.add_child(_preview_vereda_mesh)
 	grupo.add_child(pavimentos)
 	grupo.add_child(marcas)
 	grupo.add_child(guias)
@@ -330,6 +340,9 @@ func reiniciar(preparada: Ciudad = null,anteriores: Obras = null) -> void:
 	_nodo_cable_a = -1
 	_cable_hover_id = -1
 	_preview_cable_mesh.hide()
+	vereda_editando = false
+	vereda_tmp_cfg.clear()
+	_preview_vereda_mesh.hide()
 	senaletica.limpiar()
 	veredas.limpiar()
 	mobiliario.limpiar()
@@ -634,6 +647,7 @@ func limpiar() -> void:
 	fantasma.hide()
 	_preview_cable_mesh.hide()
 	_cable_hover_id = -1
+	_preview_vereda_mesh.hide()
 	_sel_mesh_clave = ""
 	_dem_hover_clave = ""
 	_limpiar_fantasma_extra()
@@ -678,6 +692,8 @@ func _selector() -> void:
 		boton(panel,"Cancelar",elegir.bind(0))
 		_prever_conversion()
 	else:
+		if tipo == "Calle":
+			_poblar_subbarra_vereda(false)
 		detalle.text = "Inicio → control → final   ·   Mayús ajusta el ángulo" if curva else "Inicio → final   ·   Mayús ajusta el ángulo"
 		marcas.hide()
 		cursor = Vector2.INF
@@ -762,6 +778,10 @@ func _descripcion(v: Dictionary) -> String:
 func elegir(i: int) -> void:
 	limpiar()
 	modo = i
+	if i != 0:
+		vereda_editando = false
+		vereda_tmp_cfg.clear()
+		_preview_vereda_mesh.hide()
 	actualizar_reticula()
 	giro = 0
 	conversion = false
@@ -795,7 +815,7 @@ func elegir(i: int) -> void:
 		if i == 5 and idx_g == 2 and Ciudad.MODELOS.has("P11") and "P11" not in tipos:
 			tipos.append("P11")
 		tipo = tipos[0]
-		detalle.text = "R para girar   ·   G para ajuste   ·   12 tipologías con garaje lateral" if i==3 else "R para girar   ·   G para ajuste   ·   Se requiere un acceso a la calle"
+		detalle.text = "R / Mayús+R para girar ±15°   ·   G para ajuste   ·   12 tipologías con garaje lateral" if i==3 else "R / Mayús+R para girar ±15°   ·   G para ajuste   ·   Se requiere un acceso a la calle"
 		for gi in grupos_cat.size():
 			var gb := boton(subbarra,str(grupos_cat[gi][0]),func() -> void:
 				if i==3: sub_casas = gi
@@ -854,7 +874,7 @@ func elegir(i: int) -> void:
 			var b := ficha(str(NOMBRES_EXTRA.get(pk,pv)),pk,func() -> void:
 				tipo_suelo = pv
 				_elegir_extra(pk))
-			b.descripcion = "Arrastra sobre el terreno para quitar pavimento" if pv=="quitar" else "Pinta %s · R girar cuadrado · G ajustar a parcelas/edificios"%str(NOMBRES_EXTRA.get(pk,pv)).to_lower()
+			b.descripcion = "Arrastra sobre el terreno para quitar pavimento" if pv=="quitar" else "Pinta %s · R / Mayús+R girar cuadrado ±15° · G ajustar a parcelas/edificios"%str(NOMBRES_EXTRA.get(pk,pv)).to_lower()
 		_elegir_extra(extra_clave)
 	elif i==TRAFICO:
 		var g_items: Array = GRUPOS_TRAFICO[sub_trafico][1]
@@ -887,7 +907,7 @@ func elegir(i: int) -> void:
 			gb.set_pressed_no_signal(gi==sub_urbano)
 		for mk: String in m_items:
 			var b := ficha(str(NOMBRES_EXTRA.get(mk,mk)),mk,_elegir_extra.bind(mk))
-			b.descripcion = "Colocar en vereda o plaza · R para girar"
+			b.descripcion = "Colocar en vereda o plaza · R / Mayús+R girar ±15°"
 		if extra_clave == "mob_arbol_urbano":
 			_poblar_controles_arbol()
 		elif sub_urbano == 0:
@@ -914,12 +934,17 @@ func elegir(i: int) -> void:
 			if ciudad.vias[seleccion].perfil in ["par","unica"]:
 				boton(panel,"Invertir sentido",convertir.bind(true))
 			boton(panel,"Inspeccionar",inspeccionar)
-			boton(panel,"Vereda: alternar",_alternar_vereda_via)
+			var b_ver := boton(panel,"Veredas",_abrir_editor_veredas)
+			b_ver.toggle_mode = true
+			b_ver.set_pressed_no_signal(vereda_editando)
 			boton(panel,"Pasos peatonales",_alternar_cebras_via)
 			boton(panel,"Equipar vía",_equipar_via_sel)
 			boton(panel,"Semáforo en cruce",_semaforo_via_sel)
 			cierre = boton(panel,"Cerrar al tráfico",cerrar_via)
 			boton(panel,"Demoler selección",borrar)
+			if vereda_editando:
+				_poblar_subbarra_vereda(true)
+				_actualizar_preview_vereda()
 		else:
 			boton(panel,"Terminar obra",terminar)
 			boton(panel,"Demoler selección",borrar)
@@ -942,8 +967,7 @@ func _radio_tala(radio: int) -> void:
 func _prever_tala(p: Vector2,g: Geo) -> void:
 	var puntos: Array = juego.bosque.seleccionar(p,radio_tala)
 	var radio := maxf(2.5,radio_tala)
-	for i in 48:
-		linea(g,p+Vector2.from_angle(TAU*i/48.)*radio,p+Vector2.from_angle(TAU*(i+1)/48.)*radio,.075)
+	_circulo_suave(g,p,radio,.075)
 	for q: Vector2 in puntos:
 		for d: Vector2 in [Vector2(.65,.65),Vector2(.65,-.65)]:
 			linea(g,q-d,q+d,.16)
@@ -1124,8 +1148,7 @@ func _actualizar_arrastre_postes(pm: Vector2) -> void:
 		if prev_p.is_finite():
 			linea(g, prev_p, pos_m, 0.12)
 		prev_p = pos_m
-		for si in 12:
-			linea(g, pos_m + Vector2.from_angle(TAU * si / 12.0) * 0.85, pos_m + Vector2.from_angle(TAU * (si + 1) / 12.0) * 0.85, 0.09)
+		_circulo_suave(g, pos_m, 0.85, 0.09)
 		if ok_c:
 			n_ok += 1
 			validos_pos.append(ms)
@@ -1233,20 +1256,20 @@ func _elegir_extra(clave: String, refrescar_ui := true) -> void:
 	if clave.begins_with("ctrl_"):
 		detalle.text = "%s · haz clic sobre una intersección"%str(NOMBRES_EXTRA.get(clave,clave))
 	elif clave.begins_with("sig_"):
-		detalle.text = "%s · haz clic junto a una vía · R girar"%str(NOMBRES_EXTRA.get(clave,clave))
+		detalle.text = "%s · haz clic junto a una vía · R / Mayús+R girar ±15°"%str(NOMBRES_EXTRA.get(clave,clave))
 	elif clave.begins_with("pav_"):
 		detalle.text = "Pavimento %s · %s %d m · clic o arrastra sobre el suelo"%[str(NOMBRES_EXTRA.get(clave,clave)), forma_suelo, int(round(radio_suelo * 2.0))]
 	elif clave == "mob_arbol_urbano":
-		detalle.text = "Árbol %s · %s · %s · %.2f× · Sem #%d · R girar"%[Vivero.nombre_especie(arbol_especie), arbol_copa, arbol_edad, arbol_tamano, arbol_semilla]
+		detalle.text = "Árbol %s · %s · %s · %.2f× · Sem #%d · R / Mayús+R girar ±15°"%[Vivero.nombre_especie(arbol_especie), arbol_copa, arbol_edad, arbol_tamano, arbol_semilla]
 	else:
-		detalle.text = "%s · haz clic en vereda/plaza · R girar"%str(NOMBRES_EXTRA.get(clave,clave))
+		detalle.text = "%s · haz clic en vereda/plaza · R / Mayús+R girar ±15°"%str(NOMBRES_EXTRA.get(clave,clave))
 	indicar()
 
 func modelo(codigo: String) -> void:
 	limpiar()
 	tipo = codigo
 	if ciudad.MODELOS.has(codigo):
-		detalle.text = "%s   ·   %d m²   ·   R para girar   ·   G para ajuste"%[ciudad.CLASES[codigo],ciudad.AREAS[codigo]]
+		detalle.text = "%s   ·   %d m²   ·   R / Mayús+R girar ±15°   ·   G para ajuste"%[ciudad.CLASES[codigo],ciudad.AREAS[codigo]]
 	indicar()
 
 func dimension(m: int) -> void:
@@ -1533,8 +1556,7 @@ func _dibujar_resaltado_entidad(g: Geo, ent: Dictionary) -> void:
 			return
 	var pe: Vector2 = ent.get("p", Vector2.ZERO)
 	var rad := 1.8 if cl == "control" else 1.25
-	for i in 24:
-		linea(g, pe + Vector2.from_angle(TAU * i / 24.0) * rad, pe + Vector2.from_angle(TAU * (i + 1) / 24.0) * rad, 0.11)
+	_circulo_suave(g, pe, rad, 0.11)
 
 func _ejecutar_borrado_entidad(ent: Dictionary, confirmado := false) -> bool:
 	var err := _validar_eliminacion_entidad(ent)
@@ -1695,10 +1717,11 @@ func entrada(e: InputEvent) -> bool:
 		elif e.keycode==KEY_M:
 			cuadricula()
 		elif e.keycode==KEY_R and modo in [2,3,4,5,TRAFICO,URBANO,SUELO]:
+			var delta_r := deg_to_rad(-15.0 if e.shift_pressed else 15.0)
 			if modo == SUELO:
-				giro_suelo += deg_to_rad(5 if e.shift_pressed else 15)
+				giro_suelo += delta_r
 			else:
-				giro += deg_to_rad(5 if e.shift_pressed else 15)
+				giro += delta_r
 			cursor = Vector2.INF
 		elif e.keycode==KEY_ENTER and modo==SUELO and forma_suelo=="poligono" and poli_suelo.size()>=3:
 			_cerrar_poligono_suelo()
@@ -1821,6 +1844,8 @@ func cancelar() -> void:
 		mostrar_hasta = Time.get_ticks_msec() + 1800
 		if modo == URBANO:
 			elegir(URBANO)
+	elif vereda_editando:
+		_cancelar_editor_veredas()
 	elif not _pendiente_confirmar_borrado.is_empty():
 		_pendiente_confirmar_borrado.clear()
 		resultado = "Eliminación cancelada"
@@ -2006,6 +2031,13 @@ func confirmar(p: Vector2) -> void:
 			modelo(previo)
 			giro = angulo
 		if modo==1:
+			if ciudad.vias.has(seleccion) and str(ciudad.vias[seleccion].tipo) == "Calle":
+				_aplicar_vereda_en_via(seleccion, {
+					"lado": vereda_lado_def,
+					"ancho": 0.0 if vereda_lado_def == "ninguno" else vereda_ancho_def,
+					"franja_verde": (vereda_lado_def == "ambos"),
+					"material": vereda_mat_def,
+				}, false)
 			inicio = ciudad.vias[seleccion].curva.sample_baked(ciudad.vias[seleccion].largo)
 			if ciudad.red.avisos.has(seleccion):
 				resultado = ciudad.red.avisos[seleccion]
@@ -2087,9 +2119,120 @@ func _alternar_vereda_via() -> void:
 	var cur: String = str(v.get("acera_cfg",Ciudad.acera_defecto(v.tipo,v.perfil)).get("lado","ambos"))
 	var orden := ["ambos","derecha","izquierda","ninguno"]
 	var sig: String = orden[(orden.find(cur)+1)%orden.size()]
-	ciudad.configurar_acera(seleccion,{lado=sig,ancho=Ciudad.ACERA,franja_verde=(sig=="ambos")})
-	resultado = "Vereda vía #%d → %s"%[seleccion,sig]
-	mostrar_hasta = Time.get_ticks_msec()+2500
+	var mat_c: String = str(v.get("acera_cfg", {}).get("material", vereda_mat_def))
+	_aplicar_vereda_en_via(seleccion, {"lado": sig, "ancho": Ciudad.ACERA, "franja_verde": (sig == "ambos"), "material": mat_c}, true)
+
+func _abrir_editor_veredas() -> void:
+	if seleccion <= 0 or not ciudad.vias.has(seleccion):
+		return
+	if vereda_editando:
+		_cancelar_editor_veredas()
+		return
+	var v: Dictionary = ciudad.vias[seleccion]
+	var cfg_act: Dictionary = v.get("acera_cfg", Ciudad.acera_defecto(v.tipo, v.perfil))
+	vereda_tmp_cfg = {
+		"lado": str(cfg_act.get("lado", "ambos")),
+		"ancho": float(cfg_act.get("ancho", Ciudad.ACERA)) if float(cfg_act.get("ancho", Ciudad.ACERA)) > 0.05 else 1.5,
+		"franja_verde": bool(cfg_act.get("franja_verde", false)),
+		"material": str(cfg_act.get("material", vereda_mat_def)),
+	}
+	vereda_editando = true
+	elegir(0)
+
+func _cancelar_editor_veredas() -> void:
+	vereda_editando = false
+	vereda_tmp_cfg.clear()
+	_preview_vereda_mesh.hide()
+	if modo == 0:
+		elegir(0)
+
+func _actualizar_preview_vereda() -> void:
+	if not vereda_editando or seleccion <= 0 or not ciudad.vias.has(seleccion):
+		_preview_vereda_mesh.hide()
+		return
+	var m_pv := veredas.crear_preview_via(ciudad, ciudad.vias[seleccion], vereda_tmp_cfg)
+	if m_pv:
+		_preview_vereda_mesh.mesh = m_pv
+		_preview_vereda_mesh.show()
+	else:
+		_preview_vereda_mesh.hide()
+
+func _aplicar_vereda_en_via(vid: int, cfg: Dictionary, mostrar_aviso := true) -> void:
+	if vid <= 0 or not ciudad.vias.has(vid):
+		return
+	var lado_c := str(cfg.get("lado", "ambos"))
+	var ancho_c := 0.0 if lado_c == "ninguno" else float(cfg.get("ancho", 1.5))
+	var mat_c := str(cfg.get("material", "hormigon"))
+	var franja_c := bool(cfg.get("franja_verde", lado_c == "ambos"))
+	ciudad.configurar_acera(vid, {"lado": lado_c, "ancho": ancho_c, "franja_verde": franja_c})
+	ciudad.vias[vid].acera_cfg["material"] = mat_c
+	veredas.limpiar()
+	veredas.reconstruir(ciudad)
+	_sig_vias_capas = ""
+	if mostrar_aviso:
+		resultado = "Vereda vía #%d → %s · %.1f m · %s" % [vid, lado_c, ancho_c, mat_c]
+		mostrar_hasta = Time.get_ticks_msec() + 2600
+
+func _poblar_subbarra_vereda(para_seleccion: bool) -> void:
+	for b in subbarra.get_children():
+		subbarra.remove_child(b)
+		b.queue_free()
+	var cfg_ref: Dictionary = vereda_tmp_cfg if para_seleccion else {"lado": vereda_lado_def, "ancho": vereda_ancho_def, "material": vereda_mat_def}
+	var lado_act := str(cfg_ref.get("lado", "ambos"))
+	var ancho_act := float(cfg_ref.get("ancho", 1.5))
+	var mat_act := str(cfg_ref.get("material", "hormigon"))
+	for par_l: Array in [["ambos", "Ambos"], ["izquierda", "Izq."], ["derecha", "Der."], ["ninguno", "Sin vereda"]]:
+		var lk := str(par_l[0])
+		var bl := boton(subbarra, str(par_l[1]), func() -> void:
+			if para_seleccion:
+				vereda_tmp_cfg["lado"] = lk
+				vereda_tmp_cfg["franja_verde"] = (lk == "ambos")
+				_actualizar_preview_vereda()
+			else:
+				vereda_lado_def = lk
+			_poblar_subbarra_vereda(para_seleccion))
+		bl.custom_minimum_size.y = 30
+		bl.add_theme_font_size_override("font_size", 13)
+		bl.toggle_mode = true
+		bl.set_pressed_no_signal(lado_act == lk)
+	for an_v: float in [1.5, 2.0, 2.5]:
+		var ba := boton(subbarra, "%.1f m" % an_v, func() -> void:
+			if para_seleccion:
+				vereda_tmp_cfg["ancho"] = an_v
+				_actualizar_preview_vereda()
+			else:
+				vereda_ancho_def = an_v
+			_poblar_subbarra_vereda(para_seleccion))
+		ba.custom_minimum_size.y = 30
+		ba.add_theme_font_size_override("font_size", 13)
+		ba.toggle_mode = true
+		ba.set_pressed_no_signal(is_equal_approx(ancho_act, an_v))
+	for par_m: Array in [["hormigon", "Hormigón"], ["adoquin", "Adoquín"], ["baldosa", "Baldosa"], ["tierra", "Tierra"]]:
+		var mk := str(par_m[0])
+		var bm := boton(subbarra, str(par_m[1]), func() -> void:
+			if para_seleccion:
+				vereda_tmp_cfg["material"] = mk
+				_actualizar_preview_vereda()
+			else:
+				vereda_mat_def = mk
+			_poblar_subbarra_vereda(para_seleccion))
+		bm.custom_minimum_size.y = 30
+		bm.add_theme_font_size_override("font_size", 13)
+		bm.toggle_mode = true
+		bm.set_pressed_no_signal(mat_act == mk)
+	if para_seleccion:
+		var b_ap := boton(subbarra, "Aplicar vereda", func() -> void:
+			_aplicar_vereda_en_via(seleccion, vereda_tmp_cfg, true)
+			vereda_editando = false
+			vereda_tmp_cfg.clear()
+			_preview_vereda_mesh.hide()
+			elegir(0))
+		b_ap.custom_minimum_size.y = 30
+		b_ap.add_theme_font_size_override("font_size", 13)
+		var b_ca := boton(subbarra, "Cancelar", _cancelar_editor_veredas)
+		b_ca.custom_minimum_size.y = 30
+		b_ca.add_theme_font_size_override("font_size", 13)
+		detalle.text = "Previsualizando vereda en vía #%d · %s · %.1f m · %s" % [seleccion, lado_act, ancho_act, mat_act]
 
 func _alternar_cebras_via() -> void:
 	if seleccion <= 0 or not ciudad.vias.has(seleccion):
@@ -2483,7 +2626,7 @@ func prever(p: Vector2) -> void:
 		var h: float = propuesta.maximo-propuesta.minimo
 		if h>1:
 			aviso = " · Nivelación"
-		detalle.text = "%s · R girar · Desnivel %.2f m%s"%[tipo,h,aviso]
+		detalle.text = "%s · R / Mayús+R girar ±15° · Desnivel %.2f m%s"%[tipo,h,aviso]
 		if modo!=2:
 			fantasma.mesh = fabrica.modelo(tipo,5,int(propuesta.get("variante",propuesta.id%6)))
 			fantasma.position = Vector3(propuesta.p.x,propuesta.cota,propuesta.p.y)
@@ -2602,8 +2745,7 @@ func _prever_extra(p: Vector2, g: Geo) -> void:
 				for nid_e: int in [int(cb_h.a_id), int(cb_h.b_id)]:
 					if red_electrica.nodos.has(nid_e):
 						var pe_n: Vector2 = red_electrica.nodos[nid_e].p
-						for si in 16:
-							linea(g, pe_n + Vector2.from_angle(TAU * si / 16.0) * 1.1, pe_n + Vector2.from_angle(TAU * (si + 1) / 16.0) * 1.1, 0.09)
+						_circulo_suave(g, pe_n, 1.1, 0.09)
 				tinta.albedo_color = Color("da7666")
 				detalle.text = "Desconectar cable #%d (#%d ↔ #%d) · clic confirmar · Esc cancelar" % [cid_h, int(cb_h.a_id), int(cb_h.b_id)]
 			else:
@@ -2615,8 +2757,7 @@ func _prever_extra(p: Vector2, g: Geo) -> void:
 				var nid_i := int(nid_v)
 				var pn: Vector2 = red_electrica.nodos[nid_i].p
 				var r_n := 1.45 if nid_i == _nodo_cable_a else 0.95
-				for si in 16:
-					linea(g, pn + Vector2.from_angle(TAU * si / 16.0) * r_n, pn + Vector2.from_angle(TAU * (si + 1) / 16.0) * r_n, 0.09 if nid_i == _nodo_cable_a else 0.06, Color("f0c665") if nid_i == _nodo_cable_a else Color("6bb695"))
+				_circulo_suave(g, pn, r_n, 0.09 if nid_i == _nodo_cable_a else 0.06, Color("f0c665") if nid_i == _nodo_cable_a else Color("6bb695"))
 			if _nodo_cable_a < 0 or not red_electrica.nodos.has(_nodo_cable_a):
 				tinta.albedo_color = Color("6bb695")
 				detalle.text = "Conectar cable · clic en poste o subestación origen (Esc cancela)"
@@ -2660,17 +2801,14 @@ func _prever_extra(p: Vector2, g: Geo) -> void:
 				var a_p := poli_suelo[vi]
 				var b_p := poli_suelo[vi + 1] if vi + 1 < poli_suelo.size() else centro_p
 				linea(g, a_p, b_p, 0.14)
-			for i in 16:
-				linea(g, centro_p + Vector2.from_angle(TAU * i / 16.0) * 0.45, centro_p + Vector2.from_angle(TAU * (i + 1) / 16.0) * 0.45, 0.10)
+			_circulo_suave(g, centro_p, 0.45, 0.10)
 			if poli_suelo.size() >= 3:
 				linea(g, centro_p, poli_suelo[0], 0.08, Color("d8d59a"))
 		elif forma_suelo in ["redondo", "relleno"]:
-			for i in 32:
-				linea(g, centro_p + Vector2.from_angle(TAU * i / 32.0) * r, centro_p + Vector2.from_angle(TAU * (i + 1) / 32.0) * r, 0.14)
+			_circulo_suave(g, centro_p, r, 0.14)
 			if dureza_suelo < 0.85:
 				var r_int := maxf(0.4, r - lerpf(1.6, 0.25, dureza_suelo) * 0.5)
-				for i in 24:
-					linea(g, centro_p + Vector2.from_angle(TAU * i / 24.0) * r_int, centro_p + Vector2.from_angle(TAU * (i + 1) / 24.0) * r_int, 0.07, Color("dfe5c8"))
+				_circulo_suave(g, centro_p, r_int, 0.07, Color("dfe5c8"))
 		else:
 			var a := centro_p + Vector2(-r, -r).rotated(ang_s)
 			var b := centro_p + Vector2(r, -r).rotated(ang_s)
@@ -2683,7 +2821,7 @@ func _prever_extra(p: Vector2, g: Geo) -> void:
 		tinta.albedo_color = Color("da7666") if tipo_suelo=="quitar" else Color("6bb695")
 		marcas.mesh = g.malla()
 		marcas.show()
-		detalle.text = "Pavimento %s · %s %d m · Dureza %.0f%% · R girar · G ajustar"%[str(NOMBRES_EXTRA.get(extra_clave,tipo_suelo)), forma_suelo, int(round(r * 2.0)), dureza_suelo * 100.0]
+		detalle.text = "Pavimento %s · %s %d m · Dureza %.0f%% · R / Mayús+R girar ±15° · G ajustar"%[str(NOMBRES_EXTRA.get(extra_clave,tipo_suelo)), forma_suelo, int(round(r * 2.0)), dureza_suelo * 100.0]
 		return
 	if extra_clave.begins_with("ctrl_"):
 		var mejor_d := 14.0
@@ -2700,12 +2838,10 @@ func _prever_extra(p: Vector2, g: Geo) -> void:
 			extra_pos = Vector2(mejor_n.x,mejor_n.y)
 			extra_valido = true
 			var brazos := Ciudad.brazos_cruce(ciudad.vias,ciudad.nodos,mejor_n)
-			for i in 32:
-				linea(g,extra_pos+Vector2.from_angle(TAU*i/32.)*4.2,extra_pos+Vector2.from_angle(TAU*(i+1)/32.)*4.2,.14)
+			_circulo_suave(g,extra_pos,4.2,.14)
 			detalle.text = "Cruce %s (%d brazos) → %s"%[str(mejor_n),brazos.size(),str(NOMBRES_EXTRA.get(extra_clave,extra_clave))]
 		else:
-			for i in 24:
-				linea(g,p+Vector2.from_angle(TAU*i/24.)*2.2,p+Vector2.from_angle(TAU*(i+1)/24.)*2.2,.10)
+			_circulo_suave(g,p,2.2,.10)
 			detalle.text = "Acerca el cursor a una intersección"
 		tinta.albedo_color = Color("6bb695") if extra_valido else Color("da7666")
 		marcas.mesh = g.malla()
@@ -2737,7 +2873,7 @@ func _prever_extra(p: Vector2, g: Geo) -> void:
 				extra_pos = p
 				extra_giro = giro
 				extra_valido = true if es_resalto else ciudad.punto_libre_de_calzadas(extra_pos,0.40)
-			detalle.text = "%s · vía #%d · G %s · R girar (15°)"%[str(NOMBRES_EXTRA.get(extra_clave,raw)),extra_via,"imán" if ajuste else "libre"]
+			detalle.text = "%s · vía #%d · G %s · R / Mayús+R girar ±15°"%[str(NOMBRES_EXTRA.get(extra_clave,raw)),extra_via,"imán" if ajuste else "libre"]
 			if not extra_valido:
 				detalle.text += " · Ocupa una calzada"
 			var pv_s := _asegurar_fantasma_extra(extra_clave, func() -> Node3D: return senaletica.crear_preview(raw))
@@ -2748,7 +2884,7 @@ func _prever_extra(p: Vector2, g: Geo) -> void:
 			extra_pos = p
 			extra_giro = giro
 			extra_valido = true if es_resalto else ciudad.punto_libre_de_calzadas(extra_pos,0.40)
-			detalle.text = "%s · modo libre · R girar (15°)"%str(NOMBRES_EXTRA.get(extra_clave,raw))
+			detalle.text = "%s · modo libre · R / Mayús+R girar ±15°"%str(NOMBRES_EXTRA.get(extra_clave,raw))
 			var pv_s2 := _asegurar_fantasma_extra(extra_clave, func() -> Node3D: return senaletica.crear_preview(raw))
 			if pv_s2:
 				pv_s2.position = Vector3(extra_pos.x,ciudad.altura(extra_pos),extra_pos.y)
@@ -2771,7 +2907,7 @@ func _prever_extra(p: Vector2, g: Geo) -> void:
 			extra_en_plaza = true
 			var err_pl := _validar_mobiliario_plaza(plaza_hit, extra_pos, g)
 			extra_valido = err_pl.is_empty()
-			detalle.text = str(NOMBRES_EXTRA.get(extra_clave, tm)) + (" · Plaza editable · Clic colocar · R girar" if extra_valido else " · " + err_pl)
+			detalle.text = str(NOMBRES_EXTRA.get(extra_clave, tm)) + (" · Plaza editable · Clic colocar · R / Mayús+R girar ±15°" if extra_valido else " · " + err_pl)
 		else:
 			if ajuste:
 				if ref.id>0 and ref.d<=14.0:
@@ -2814,15 +2950,14 @@ func _prever_extra(p: Vector2, g: Geo) -> void:
 			elif tm == "reja":
 				err_m = _validar_reja_segmento(extra_pos, Vector2.RIGHT.rotated(extra_giro), err_m)
 			extra_valido = err_m.is_empty()
-			detalle.text = str(NOMBRES_EXTRA.get(extra_clave,tm))+(" · Clic colocar · R girar (15°) · G %s"%("imán" if ajuste else "libre") if extra_valido else " · "+err_m)
+			detalle.text = str(NOMBRES_EXTRA.get(extra_clave,tm))+(" · Clic colocar · R / Mayús+R girar ±15° · G %s"%("imán" if ajuste else "libre") if extra_valido else " · "+err_m)
 		var cfg_arb := {"especie": arbol_especie, "copa": arbol_copa, "edad": arbol_edad, "tamano": arbol_tamano, "semilla": arbol_semilla} if tm == "arbol_urbano" else {}
 		var fk := extra_clave + ("|%s|%s|%s|%.2f|%d" % [arbol_especie, arbol_copa, arbol_edad, arbol_tamano, arbol_semilla] if tm == "arbol_urbano" else "")
 		var pv_m := _asegurar_fantasma_extra(fk, func() -> Node3D: return mobiliario.crear_preview(tm, cfg_arb))
 		if pv_m:
 			pv_m.position = Vector3(extra_pos.x,ciudad.altura(extra_pos),extra_pos.y)
 			pv_m.rotation.y = -extra_giro
-	for i in 24:
-		linea(g,extra_pos+Vector2.from_angle(TAU*i/24.)*1.0,extra_pos+Vector2.from_angle(TAU*(i+1)/24.)*1.0,.09)
+	_circulo_suave(g,extra_pos,1.0,.09)
 	tinta.albedo_color = Color("6bb695") if extra_valido else Color("da7666")
 	marcas.mesh = g.malla()
 	marcas.show()
@@ -2920,6 +3055,26 @@ func linea(g: Geo,a: Vector2,b: Vector2,r: float,color := Color.WHITE) -> void:
 	for p: Vector2 in [a-n,a+n,b+n,b-n]:
 		v.append(juego.mapa.lugar(p.x,p.y)+Vector3.UP*.07)
 	g.cara(v[0],v[1],v[2],v[3],color,Vector3.UP)
+
+## Anillo circular continuo con muestreo adaptativo según el radio (evita polígonos escalonados o huecos).
+func _circulo_suave(g: Geo, centro: Vector2, radio: float, grosor: float, color := Color.WHITE) -> void:
+	var r_base := maxf(0.25, radio)
+	var segs := clampi(ceili(TAU * r_base / 0.55), 24, 96)
+	var r_in := maxf(0.05, r_base - grosor * 0.5)
+	var r_out := r_base + grosor * 0.5
+	var p_in_prev := Vector3.ZERO
+	var p_out_prev := Vector3.ZERO
+	for i in segs + 1:
+		var ang := TAU * float(i) / float(segs)
+		var dir := Vector2.from_angle(ang)
+		var a2 := centro + dir * r_in
+		var b2 := centro + dir * r_out
+		var vi: Vector3 = juego.mapa.lugar(a2.x, a2.y) + Vector3.UP * 0.075
+		var vo: Vector3 = juego.mapa.lugar(b2.x, b2.y) + Vector3.UP * 0.075
+		if i > 0:
+			g.cara(p_in_prev, p_out_prev, vo, vi, color, Vector3.UP)
+		p_in_prev = vi
+		p_out_prev = vo
 
 func contorno(g: Geo,o: Dictionary) -> void:
 	for i in 4:

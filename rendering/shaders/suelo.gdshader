@@ -114,7 +114,7 @@ void fragment(){
 				float borde_org=(1.0-dureza_pav)*0.30*(barro-0.65+0.35*(matas-0.5));
 				w_eff=smoothstep(0.10,0.90,peso_pav+borde_org);
 			}else{
-				w_eff=smoothstep(0.32,0.68,peso_pav);
+				w_eff=smoothstep(0.36,0.64,peso_pav);
 			}
 			c=mix(c,c_pav,w_eff);
 		}
