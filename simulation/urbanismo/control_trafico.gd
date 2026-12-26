@@ -125,7 +125,8 @@ func evaluar_cruce(ciudad: Ciudad, veh_id: int, nodo: Vector2i, carril_id: Strin
 			pasos_verde += 1
 		return {detener = false, motivo = ""}
 	if tc == "pare":
-		if dist_linea > .35:
+		# Mantener el margen de la señal histórica, medido al parachoques.
+		if dist_linea > 2.2:
 			return {detener = true, motivo = "PARE"}
 		var st: Dictionary = paradas_pare.get(veh_id, {nodo = nodo, acumulado = 0.0, contado = false})
 		if st.nodo != nodo:
