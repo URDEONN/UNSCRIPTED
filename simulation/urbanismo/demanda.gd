@@ -190,8 +190,7 @@ func _revisar() -> void:
 			else:
 				proximos[pid] = reloj+rng.randf_range(.5,PERIODO*PERIODOS_EXTERIOR)
 		_depurar_cola()
-	else:
-		_mantenimiento()
+	# Las altas por fin de obra y los cambios de acceso emiten sus propias señales.
 
 func _mantenimiento() -> void:
 	var ids_obj: Array = ciudad.objetos.keys()
@@ -427,7 +426,7 @@ func _es_estacionable(did: int) -> bool:
 	if not _indice.has(did):
 		return false
 	var tipo: String = str(_indice[did].o.get("tipo",""))
-	return CatEdif.es_vivienda(tipo) or tipo=="P02"
+	return CatEdif.es_vivienda(tipo) or tipo in ["P02","P10"]
 
 func _encolar(oid: int,did: int,motivo: String,h: float) -> bool:
 	var tipo_ruta := 47 if motivo=="patrulla" else 0
@@ -569,7 +568,7 @@ func _construir_hitos(sol: Dictionary) -> Array[Dictionary]:
 			offsets=b.get("offsets",{}).duplicate(),
 			punto=b.punto,
 			cumplido=false,
-			estacionar=bool(sol.get("estacionar",false)) and (CatEdif.es_vivienda(d_tipo) or d_tipo=="P02"),
+			estacionar=bool(sol.get("estacionar",false)) and (CatEdif.es_vivienda(d_tipo) or d_tipo in ["P02","P10"]),
 		})
 	return hitos
 
@@ -656,11 +655,10 @@ func paso(dt: float,h := -1.) -> void:
 	_revisar()
 	var f := franja(hora)
 	var vencidos: Array = []
-	var claves: Array = proximos.keys()
-	claves.sort()
-	for oid: int in claves:
+	for oid: int in proximos:
 		if proximos[oid]<=reloj:
 			vencidos.append(oid)
+	vencidos.sort()
 	for oid: int in vencidos:
 		_decidir(oid,f)
 

@@ -3,6 +3,7 @@ extends RefCounted
 ## y estacionamiento policial de la Comisaría (P02).
 ## Sin dependencias de UI, render ni VFX. Totalmente determinista.
 
+const Borde = preload("res://simulation/vehicles/borde.gd")
 const Ciudad = preload("res://simulation/urbanismo/ciudad.gd")
 const Cat = preload("res://simulation/vehicles/catalogo_vehiculos.gd")
 const Dist = preload("res://simulation/vehicles/distribucion_vehiculos.gd")
@@ -58,8 +59,9 @@ func plazas_de(ciudad: Ciudad, edificio_id: int) -> Array[Dictionary]:
 	if ciudad.objetos.has(edificio_id):
 		var o: Dictionary = ciudad.objetos[edificio_id]
 		if int(o.get("etapa", 0)) >= 5 and o.get("error", "") == "":
-			r = Ciudad.plazas_edificio(o, ciudad.vias)
-	_plazas_por_edificio[edificio_id] = r
+			r = Borde.plazas(ciudad,o) if o.tipo=="R07" else Ciudad.plazas_edificio(o, ciudad.vias)
+	if not r.is_empty():
+		_plazas_por_edificio[edificio_id] = r
 	return r
 
 func es_compatible_con_plaza(tipo_vehiculo: int, plaza: Dictionary) -> bool:
@@ -135,6 +137,19 @@ func construir_maniobra_entrada(p_carril: Vector2, dir_carril: Vector2, plaza: D
 	var dir_dest: Vector2 = plaza.dir
 	var d := p_carril.distance_to(destino)
 	var asa := clampf(d * 0.42, 1.2, 3.2)
+	if plaza.has("maniobra"):
+		# P10 con dos portones. Avanzar por el pasillo y retroceder al cajón.
+		var eje: Vector2 = plaza.eje
+		var giro: float = clampf(plaza.lx+2.8,-5.5,5.5)
+		var fin: Vector2 = plaza.maniobra+eje*(giro-plaza.lx)
+		curva.add_point(p_carril,Vector2.ZERO,dir_carril.normalized()*3.)
+		curva.add_point(plaza.entrada,dir_dest*3.,-dir_dest*4.8)
+		if giro>0.:
+			curva.add_point(plaza.maniobra-eje*(plaza.lx+3.5),-eje*1.5,eje*1.2)
+		curva.add_point(fin,-eje*minf(2.6,(giro+5.6)*.45),-eje*1.2)
+		plaza.cambio = curva.get_baked_length()
+		curva.add_point(destino,dir_dest*3.5)
+		return curva
 	curva.add_point(p_carril, Vector2.ZERO, dir_carril.normalized() * asa)
 	curva.add_point(destino, -dir_dest.normalized() * asa, Vector2.ZERO)
 	return curva
@@ -147,6 +162,20 @@ func construir_maniobra_salida(plaza: Dictionary, p_salida: Vector2, dir_salida:
 	var dir_inicio: Vector2 = -plaza.dir
 	var d := origen.distance_to(p_salida)
 	var asa := clampf(d * 0.42, 1.2, 3.2)
+	if plaza.has("maniobra"):
+		var dir: Vector2 = plaza.dir
+		var tramo: Vector2 = plaza.salida-plaza.maniobra
+		curva.add_point(origen,Vector2.ZERO,dir*3.5)
+		if absf(tramo.dot(plaza.eje))>3.:
+			var centro: Vector2 = plaza.maniobra+plaza.eje*tramo.dot(plaza.eje)*.5
+			curva.add_point(centro,-plaza.eje*1.8,plaza.eje*1.8)
+		curva.add_point(plaza.salida,-dir*3.2,dir*3.)
+		curva.add_point(p_salida,-dir_salida.normalized()*3.)
+		return curva
+	if plaza.get("uso","")=="borde":
+		curva.add_point(origen, Vector2.ZERO, plaza.dir*asa)
+		curva.add_point(p_salida,-dir_salida.normalized()*asa)
+		return curva
 	curva.add_point(origen, Vector2.ZERO, dir_inicio.normalized() * asa)
 	curva.add_point(p_salida, dir_salida.normalized() * asa, Vector2.ZERO)
 	return curva

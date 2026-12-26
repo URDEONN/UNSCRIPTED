@@ -26,17 +26,23 @@ var zonas_ocupadas: Array[Dictionary] = []
 # Estado de demanda e hitos físicos (Fase 4D).
 var solicitud_id := -1
 var ambito := "paso"
+var linea := ""
 var motivo := ""
 var hitos: Array[Dictionary] = []
 var hitos_cumplidos := 0
 # Estado de estacionamiento (garajes residenciales y Comisaría P02).
 var fase_est := ""
+var permanencia := "temporal"
 var plaza_edificio := 0
 var plaza_idx := -1
 var id_plaza := ""
 var estancia_restante := 0.
 var curva_est: Curve2D = null
 var dist_est := 0.
+var plaza_datos := {}
+var cambio_marcha := -1.
+var reversa: bool:
+	get: return fase_est=="saliendo" and not plaza_datos.has("maniobra") and plaza_datos.get("uso","")!="borde"
 var punto_est := Vector2.ZERO
 var dir_est := Vector2.RIGHT
 var dist_reincorporacion := 0.
@@ -92,6 +98,11 @@ func configurar_hitos(lista_hitos: Array) -> void:
 			cumplido=bool(h.get("cumplido",false)),
 			estacionar=bool(h.get("estacionar",false)),
 		}
+		if item.rol=="parada":
+			item.paradero = int(h.get("paradero",-1))
+			item.offset = float(h.get("offset",0.))
+			item.restante = float(h.get("restante",h.get("duracion",0.)))
+			item.omitido = bool(h.get("omitido",false))
 		if item.cumplido:
 			hitos_cumplidos += 1
 		hitos.append(item)
@@ -105,12 +116,14 @@ func actualizar() -> void:
 		else:
 			var s := clampf(dist_est,0.,largo_e)
 			punto = curva_est.sample_baked(s)
-			var hw := maxf(0.15,minf(batalla*.5,minf(s,largo_e-s)))
-			var a := curva_est.sample_baked(maxf(0.,s-hw))
-			var b := curva_est.sample_baked(minf(largo_e,s+hw))
+			var retrocede := cambio_marcha>=0. and s>=cambio_marcha
+			var inicio := cambio_marcha if retrocede else 0.
+			var fin := cambio_marcha if cambio_marcha>=0. and not retrocede else largo_e
+			var a := curva_est.sample_baked(maxf(inicio,s-.35))
+			var b := curva_est.sample_baked(minf(fin,s+.35))
 			if a.distance_squared_to(b)>1e-5:
 				var tang := (b-a).normalized()
-				direccion = -tang if fase_est=="saliendo" else tang
+				direccion = -tang if reversa!=retrocede else tang
 		return
 	while indice>0 and distancia<tramos[indice].desde:
 		indice -= 1
@@ -138,22 +151,10 @@ func inmovilizar(pos: Vector2,dir: Vector2,carril: Dictionary) -> void:
 
 func pose(mapa: RefCounted) -> Transform3D:
 	if fase_est!="" and curva_est!=null:
-		if fase_est=="estacionado":
-			var p3: Vector3 = mapa.lugar(punto_est.x,punto_est.y)
-			var f3: Vector3 = mapa.lugar(punto_est.x+dir_est.x*batalla*.5,punto_est.y+dir_est.y*batalla*.5)-p3
-			if f3.length_squared()>1e-6:
-				return Transform3D(Basis.looking_at(f3.normalized(),Vector3.UP),p3)
-		var largo_e := curva_est.get_baked_length()
-		var s := clampf(dist_est,0.,largo_e)
-		var hw := maxf(0.15,minf(batalla*.5,minf(s,largo_e-s)))
-		var ae := curva_est.sample_baked(maxf(0.,s-hw))
-		var be := curva_est.sample_baked(minf(largo_e,s+hw))
-		var pe := curva_est.sample_baked(s)
-		var dire: Vector3 = mapa.lugar(be.x,be.y)-mapa.lugar(ae.x,ae.y)
-		if fase_est=="saliendo":
-			dire = -dire
-		if dire.length_squared()>1e-6:
-			return Transform3D(Basis.looking_at(dire.normalized(),Vector3.UP),mapa.lugar(pe.x,pe.y))
+		var p3: Vector3 = mapa.lugar(punto.x,punto.y)
+		var f3: Vector3 = mapa.lugar(punto.x+direccion.x*batalla*.5,punto.y+direccion.y*batalla*.5)-p3
+		if f3.length_squared()>1e-6:
+			return Transform3D(Basis.looking_at(f3.normalized(),Vector3.UP),p3)
 	var a := ruta.sample_baked(distancia-batalla*.5)
 	var b := ruta.sample_baked(distancia+batalla*.5)
 	var dir: Vector3 = mapa.lugar(b.x,b.y)-mapa.lugar(a.x,a.y)

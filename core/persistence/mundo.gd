@@ -32,7 +32,8 @@ func capturar(j: Node,id: String,nombre: String,creado: int) -> Dictionary:
 		suma_espera_reserva=t.suma_espera_reserva,
 		pasos_desvio=d.pasos,recuperacion=d.guardar_recuperacion(),
 		demanda=(d.demanda.exportar() if d.demanda!=null else {}),
-		estacionamiento=d.estacionamiento.guardar(),
+		estacionamiento=d.estacionamiento.guardar(),agenda=d.agenda.guardar(),
+		transporte=d.transporte.guardar(),
 		uso_carriles=d.uso_carriles.duplicate(),
 		controles_cruce=_guardar_controles(c),
 		senales=_guardar_senales(c),
@@ -79,10 +80,12 @@ func capturar(j: Node,id: String,nombre: String,creado: int) -> Dictionary:
 					v.urbano.solicitud_id = viaje.solicitud_id
 					v.urbano.ambito = viaje.ambito
 					v.urbano.motivo = viaje.motivo
+					v.urbano.linea = viaje.linea
 					v.urbano.hitos = viaje.hitos.duplicate(true)
 					v.urbano.hitos_cumplidos = viaje.hitos_cumplidos
 					if viaje.fase_est!="":
 						v.urbano.fase_est = viaje.fase_est
+						v.urbano.permanencia = viaje.permanencia
 						v.urbano.plaza_edificio = viaje.plaza_edificio
 						v.urbano.plaza_idx = viaje.plaza_idx
 						v.urbano.estancia_restante = viaje.estancia_restante
@@ -91,6 +94,8 @@ func capturar(j: Node,id: String,nombre: String,creado: int) -> Dictionary:
 						v.urbano.dist_reincorporacion = viaje.dist_reincorporacion
 						v.urbano.dist_est = viaje.dist_est
 						v.urbano.id_plaza = viaje.id_plaza
+						v.urbano.plaza_datos = viaje.plaza_datos.duplicate(true)
+						v.urbano.cambio_marcha = viaje.cambio_marcha
 						v.urbano.curva_est = []
 						for k in viaje.curva_est.point_count:
 							v.urbano.curva_est.append([viaje.curva_est.get_point_position(k),viaje.curva_est.get_point_in(k),viaje.curva_est.get_point_out(k)])
@@ -240,7 +245,7 @@ func _lote(c: Ciudad,dato: Dictionary) -> bool:
 	o.clase = "solar" if solar else "obra"
 	o.variante = int(dato.get("variante",o.id%6))
 	o.zona = str(dato.get("zona","Mixto"))
-	o.garaje = Ciudad.CatEdif.tiene_garaje(o.tipo) if not solar else false
+	o.garaje = not solar and o.tipo!="R07" and Ciudad.CatEdif.tiene_garaje(o.tipo)
 	o.uso = "Mixto" if solar else Ciudad.CLASES[o.tipo]
 	o.superficie = o.tam.x*o.tam.y if solar else Ciudad.AREAS[o.tipo]
 	o.pendiente = (o.maximo-o.minimo)/o.tam.length()
@@ -339,10 +344,12 @@ func _trafico(s: Dictionary,t: Transito,c: Ciudad) -> bool:
 			v.solicitud_id = int(r.get("solicitud_id",-1))
 			v.ambito = str(r.get("ambito","paso"))
 			v.motivo = str(r.get("motivo",""))
+			v.linea = str(r.get("linea",""))
 			if r.get("hitos") is Array:
 				v.configurar_hitos(r.hitos)
 		if r.has("fase_est") and str(r.fase_est)!="":
 			v.fase_est = str(r.fase_est)
+			v.permanencia = str(r.get("permanencia","temporal"))
 			v.plaza_edificio = int(r.get("plaza_edificio",0))
 			v.plaza_idx = int(r.get("plaza_idx",-1))
 			v.estancia_restante = float(r.get("estancia_restante",0.))
@@ -350,6 +357,10 @@ func _trafico(s: Dictionary,t: Transito,c: Ciudad) -> bool:
 			v.dir_est = r.get("dir_est",Vector2.RIGHT)
 			v.dist_reincorporacion = float(r.get("dist_reincorporacion",v.distancia))
 			v.dist_est = float(r.get("dist_est",0.))
+			if not r.get("plaza_datos",{}) is Dictionary or not numero(r.get("cambio_marcha",-1.),-1.,128.):
+				return false
+			v.plaza_datos = r.get("plaza_datos",{}).duplicate(true)
+			v.cambio_marcha = r.get("cambio_marcha",-1.)
 			var plaza_r := {punto=v.punto_est,dir=v.dir_est}
 			if v.fase_est not in ["entrando","estacionado","saliendo"] or not c.objetos.has(v.plaza_edificio) or v.plaza_idx<0:
 				return false
@@ -402,6 +413,10 @@ func _trafico(s: Dictionary,t: Transito,c: Ciudad) -> bool:
 			return false
 	if s.has("demanda") and s.demanda is Dictionary and not s.demanda.is_empty() and d.demanda!=null:
 		d.demanda.restaurar(s.demanda)
+	if not s.get("transporte",{}) is Dictionary or not d.transporte.cargar(s.get("transporte",{})):
+		return false
+	if not s.get("agenda",{}) is Dictionary or not d.agenda.cargar(s.get("agenda",{}),t.flota.size()):
+		return false
 	if s.has("estacionamiento") and s.estacionamiento is Dictionary:
 		d.estacionamiento.cargar(s.estacionamiento)
 	# Un viaje físico es la fuente de ocupación, también en partidas antiguas
@@ -416,7 +431,7 @@ func _trafico(s: Dictionary,t: Transito,c: Ciudad) -> bool:
 		if not d.estacionamiento.tomar(v.id_plaza,v.coche,v.fase_est):
 			return false
 		if v.fase_est!="estacionado":
-			d.huellas.reservar(v.coche,v.curva_est,v.fase_est=="saliendo",true,v.dist_est)
+			d.huellas.reservar(v.coche,v.curva_est,v.reversa,true,v.dist_est,v.cambio_marcha)
 	if s.has("uso_carriles") and s.uso_carriles is Dictionary:
 		d.uso_carriles = s.uso_carriles.duplicate()
 	t.ordenar()

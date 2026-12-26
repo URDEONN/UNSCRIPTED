@@ -314,7 +314,16 @@ func proponer(tipo: String,p: Vector2,giro: float,ajuste := true,tam := Vector2(
 		variante=variante_o,zona="Mixto"}
 	var lx_g := CatEdif.x_garaje_local(tipo, variante_o) if not parcela else tam.x*.5-2.3
 	o.entrada = o.acceso+Vector2(lx_g,0).rotated(giro)
-	o.garaje = CatEdif.tiene_garaje(tipo) if not parcela else false
+	o.garaje = not parcela and tipo!="R07" and CatEdif.tiene_garaje(tipo)
+	if not parcela:
+		var geo := geometria(o)
+		o.descriptor_ver = int(geo.get("version",1))
+		var accesos: Array = geo.get("accesos_vehiculares",[])
+		if not accesos.is_empty():
+			o.entrada = p+accesos[0].pos.rotated(giro)
+			o.garaje = true
+		elif tipo=="R07":
+			o.entrada = o.acceso
 	o.salida = vias[ref.id].curva.get_closest_point(o.entrada)
 	o.uso = "Mixto" if parcela else CLASES[tipo]
 	o.superficie = tam.x*tam.y if parcela else AREAS[tipo]
@@ -400,7 +409,10 @@ static func plazas_edificio(o: Dictionary, vias: Dictionary = {}) -> Array[Dicti
 		return r
 	var tipo: String = str(o.get("tipo",""))
 	var variante: int = int(o.get("variante",int(o.get("id",0))%6))
-	var locales: Array[Dictionary] = CatEdif.plazas_locales(tipo, variante)
+	if tipo=="R07":
+		return r # Las plazas del borde se consultan con los obstáculos de toda la ciudad.
+	var geo := geometria(o)
+	var locales: Array = geo.get("plazas",CatEdif.plazas_locales(tipo, variante))
 	if locales.is_empty():
 		return r
 	var p: Vector2 = o.p
@@ -412,24 +424,40 @@ static func plazas_edificio(o: Dictionary, vias: Dictionary = {}) -> Array[Dicti
 	for pl: Dictionary in locales:
 		var punto: Vector2 = p + Vector2(float(pl.lx), float(pl.ly)).rotated(giro)
 		var entrada_calzada: Vector2 = punto + dir_frente * 6.5
+		var accesos: Array = geo.get("accesos_vehiculares",[])
+		var interno := tipo=="P10" and accesos.size()>=2 and pl.has("maniobra_local")
+		if tipo=="P10" and not interno:
+			# Demarcaciones de la versión previa, a partir de los topes de rueda.
+			punto = p+Vector2(pl.lx,6.95 if r.size()<5 else -.05).rotated(giro)
 		if not via_d.is_empty() and via_d.has("curva"):
 			var curva: Curve2D = via_d.curva
-			entrada_calzada = curva.get_closest_point(punto)
+			entrada_calzada = curva.get_closest_point(p+accesos[0].pos.rotated(giro) if interno else punto)
 			var dist_eje: float = punto.distance_to(entrada_calzada)
 			var min_dist: float = calzada_media + 1.05
 			if dist_eje < min_dist and dist_eje > 0.01:
 				var hacia_casa: Vector2 = (punto - entrada_calzada).normalized()
 				var ajuste: float = minf(min_dist - dist_eje, 1.4)
 				punto = punto + hacia_casa * ajuste
-		r.append({
+		var idx := r.size()
+		var datos := {
+			"id_plaza": "%d:%d"%[o.id,idx], "plaza_idx": idx,
+			"ancho_max": float(pl.get("ancho",2.5)),
+			"uso": "publico" if tipo=="P10" else ("residencial" if CatEdif.es_vivienda(tipo) else "servicio"),
 			"edificio": int(o.id),
 			"tipo": tipo,
 			"punto": punto,
-			"dir": dir_est,
+			"dir": pl.dir_local.rotated(giro) if pl.has("dir_local") else dir_est,
 			"entrada_calzada": entrada_calzada,
 			"solo_policia": bool(pl.solo_policia),
 			"largo_max": float(pl.largo_max),
-		})
+		}
+		if interno:
+			datos.entrada = p+accesos[0].pos.rotated(giro)
+			datos.salida = p+accesos[1].pos.rotated(giro)
+			datos.maniobra = p+pl.maniobra_local.rotated(giro)
+			datos.eje = Vector2.RIGHT.rotated(giro)
+			datos.lx = pl.lx
+		r.append(datos)
 	return r
 
 static func acera_defecto(tipo: String, perfil := "doble") -> Dictionary:
@@ -660,6 +688,10 @@ static func geometria(o: Dictionary) -> Dictionary:
 		return d
 	if catalogo.has_method("geometria_local"):
 		return catalogo.call("geometria_local",o.tipo,int(o.get("variante",0)))
+	if o.tipo=="P10":
+		return {solidos=[{p=Vector2(-6.48,-4.2),tam=Vector2(2.3,2.3)},
+			{p=Vector2(-1.94,-3.1),tam=Vector2(6.3,.25)},
+			{p=Vector2(-8.46,0),tam=Vector2(.14,13.)},{p=Vector2(8.46,0),tam=Vector2(.14,13.)}]}
 	if o.tipo=="P06":
 		var zonas := []
 		for x in [-1,1]:

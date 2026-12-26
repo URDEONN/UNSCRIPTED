@@ -3,6 +3,7 @@ extends RefCounted
 const Transito = preload("res://simulation/vehicles/transito.gd")
 const Perfiles = preload("res://simulation/vehicles/perfiles_vehiculos.gd")
 const ControlTrafico = preload("res://simulation/urbanismo/control_trafico.gd")
+var _perfiles := {}
 var ciudad_ref: RefCounted = null
 var carriles := {}
 var carriles_por_via := {}
@@ -166,8 +167,10 @@ func compatible(id: String,tipo: int) -> bool:
 	var c: Dictionary = carriles[id]
 	if c.via==0:
 		return true
-	var es_emerg := Perfiles.es_emergencia(tipo)
-	var perfil: Dictionary = Perfiles.obtener_perfil(tipo)
+	if not _perfiles.has(tipo):
+		_perfiles[tipo] = Perfiles.obtener_perfil(tipo)
+	var perfil: Dictionary = _perfiles[tipo]
+	var es_emerg: bool = perfil.restricciones.prioridad_emergencia
 	var cat: String = str(perfil.get("categoria",""))
 	if es_emerg or cat=="municipales":
 		return c.largo>=6. or not Transito.es_pesado(tipo)

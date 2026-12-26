@@ -1,3 +1,13 @@
+# Urbanismo V2 · 26 de diciembre · fix/urbanismo-v2-codex
+
+C3 recuperado por el usuario y validado con Godot 4.8 estable. Antes de C4 pasaron validacion_reservas_4c2 (254 vehículos, 53 reinserciones), urbanismo_integral_escenarios y demanda 02B.2 (56 vehículos, 120 s, 60 km/h, semilla 37127, 0 contactos, 0 saltos, 20 retornos).
+
+C4–C6 implementados. R07 comparte plazas por lado y estación, P10 lee el descriptor o usa la demarcación anterior. Se conserva formato 4 con agenda y transporte opcionales. Los buses enlazan dos paraderos por recorrido y los taxis aceptan pedidos por edificio. El paradero usa propiedades taxi, linea, frecuencia y detencion. C7 limita consultas de accesos por sector, reutiliza perfiles y ordena solo decisiones vencidas.
+
+Pasaron curvas, huellas, prioridad, edición, accesos, ciclo y servicios en tests/urbanismo_v2. Ciclo verificó 11 hogares y 3 fases de carga. Servicios comprobó dos detenciones físicas de 8 segundos y despacho de taxi. Pendiente consolidar perfil y regresiones largas finales, verificar P10 con el catálogo visual integrado y realizar las pruebas manuales del usuario. Sin integración con otras ramas.
+
+## Registro anterior
+
 # Punto de reanudación · rama fix/urbanismo-v2-codex
 
 Base común bdf361b. C0–C3 en curso. No integrar sin autorización y los commits finales de los otros equipos. No se modificaron los recursos visuales ni el catálogo. Las pruebas se ejecutaron con Godot 4.8 estable en Windows.

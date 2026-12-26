@@ -17,6 +17,8 @@ var sectores_rurales := {}
 var curvas_rurales := {}
 var centro_carril: Callable
 var sectores_revision := -1
+var candidatos_acceso := {}
+var accesos_por_sector := {}
 
 # Fuera de las interacciones urbanas y curvas cerradas la separación
 # longitudinal ya la impone el líder. Cachear los tramos que requieren SAT.
@@ -25,6 +27,18 @@ func _sectores() -> void:
 		return
 	sectores_revision = ciudad.revision
 	sectores_rurales.clear()
+	accesos_por_sector.clear()
+	for n: Vector2i in ciudad.red.accesos:
+		for delta in range(-7,8):
+			var s: float = ciudad.red.accesos[n]+delta
+			if not ciudad.mapa.lineal:
+				s = fposmod(s,ciudad.mapa.longitud)
+			var k := floori(s/5.)
+			if not accesos_por_sector.has(k):
+				accesos_por_sector[k] = []
+			if n not in accesos_por_sector[k]:
+				accesos_por_sector[k].append(n)
+			sectores_rurales[k] = true
 	var zonas_urbanas := {}
 	for v: Dictionary in ciudad.vias.values():
 		if v.id==0:
@@ -42,6 +56,8 @@ func _sectores() -> void:
 					sectores_rurales[s/5] = true
 
 var estacionamiento := Estacionamiento.new()
+var transporte := preload("res://simulation/vehicles/transporte.gd").new()
+var agenda := preload("res://simulation/vehicles/agenda.gd").new()
 var control_trafico := ControlTrafico.new()
 var uso_carriles := {}
 var trafico_por_via := {}
@@ -110,6 +126,8 @@ func _init(c: Ciudad) -> void:
 	c.puede_convertir = permite
 	c.validar_union = validar_union
 	c.cambio.connect(_cambio)
+	c.etapa.connect(agenda.invalidar)
+	c.etapa.connect(transporte.invalidar)
 
 # Un eje recto se puede dividir bajo un coche. No se puede sustituir el
 # retorno que está ejecutando, ni cambiar la tangente bajo la carrocería.
@@ -150,6 +168,8 @@ func cerrar(id: int,cierre: bool) -> void:
 		cierres.erase(id)
 	ciudad.red.conectividad()
 	planes.clear()
+	agenda.revision = -1
+	transporte.revision = -1
 	for v: Viaje in urbanos.values():
 		if v.detenido:
 			_recalcular(v)
@@ -220,6 +240,7 @@ func _copiar_meta_viaje(origen: Viaje, destino: Viaje) -> void:
 	destino.solicitud_id = origen.solicitud_id
 	destino.ambito = origen.ambito
 	destino.motivo = origen.motivo
+	destino.linea = origen.linea
 	destino.hitos = origen.hitos.duplicate(true)
 	destino.hitos_cumplidos = origen.hitos_cumplidos
 
@@ -358,6 +379,11 @@ func _ocupa_volumen(o: Dictionary) -> bool:
 	return false
 
 func _usa_extra(id: int) -> bool:
+	for v: Viaje in urbanos.values():
+		if v.ambito=="transporte" and flota[v.coche].motivo=="paradero":
+			for h: Dictionary in v.hitos:
+				if h.paradero==id and not h.cumplido and v.punto.distance_to(h.punto)<.2:
+					return true
 	return bool(ciudad.mobiliario.get(id,{}).get("propiedades",{}).get("ocupado",false))
 
 func ocupada(id: int) -> bool:
@@ -442,8 +468,8 @@ func _obstaculo(s: float,g: Dictionary,propio: int) -> int:
 func _ingresar(n: Vector2i,s: float) -> bool:
 	if _vecina(n):
 		return false
-	for v in flota:
-		if v.en_reserva or urbanos.has(v.id):
+	for v in candidatos_acceso.get(n,[]):
+		if urbanos.has(v.id):
 			continue
 		var d := _delante((s-v.s)*v.sentido)
 		if d>6.:
@@ -476,7 +502,16 @@ func _ingresar(n: Vector2i,s: float) -> bool:
 		var hay_demanda: bool = demanda!=null and int(demanda.conteo().total)>0
 		var es_patrulla_v: bool = v.tipo==47
 		var es_paso: bool = (pasos+v.id)%10<3
-		if hay_demanda and not es_paso:
+		var bus: bool = v.tipo in [13,41,42,43,44]
+		if bus or v.tipo in [11,46]:
+			sol = transporte.despachar(ciudad,v,entrada,pasos)
+			if bus and sol.is_empty():
+				continue
+		else:
+			sol = agenda.retorno(ciudad,estacionamiento,v,entrada)
+		if not sol.is_empty():
+			ids = sol.ruta
+		elif hay_demanda and not es_paso:
 			sol = demanda.despachar_para(n,v.tipo,v.sentido,ciudad.red)
 			if not sol.is_empty():
 				var pen := _penalizacion_uso()
@@ -505,7 +540,7 @@ func _ingresar(n: Vector2i,s: float) -> bool:
 		var centro := ciudad.mapa.via.get_closest_offset(Vector3(inicio.x,0,inicio.y))
 		var falta := _relativa((centro-v.s)*v.sentido)
 		if falta>maxf(.08,v.velocidad/30.) or falta<-.08 or _obstaculo(s,g,v.id)>=0:
-			if not sol.is_empty():
+			if sol.get("solicitud_id",-1)>=0:
 				demanda.devolver_a_cola(int(sol.solicitud_id))
 			continue
 		var viaje := nuevo(v.id,ids)
@@ -520,17 +555,22 @@ func _ingresar(n: Vector2i,s: float) -> bool:
 			var siguiente: Dictionary = viaje.tramos[2].g
 			if zonas.has(siguiente.nodo):
 				if not _admitir_zona(viaje,2,zonas[siguiente.nodo]):
-					if not sol.is_empty():
+					if sol.get("solicitud_id",-1)>=0:
 						demanda.devolver_a_cola(int(sol.solicitud_id))
 					continue
 			elif not _paso_libre(viaje,2):
-				if not sol.is_empty():
+				if sol.get("solicitud_id",-1)>=0:
 					demanda.devolver_a_cola(int(sol.solicitud_id))
 				continue
 		# El primer tick cruza del circuito a la curva. Consumir primero
 		# la porción rural en vez de avanzar un tick entero desde la boca.
 		var origen := ciudad.mapa.carril(v.s,v.sentido)
 		viaje.aproximacion = Vector2(origen.x,origen.z).distance_to(inicio)
+		if viaje.ambito=="transporte":
+			viaje.linea = sol.linea
+			transporte.iniciar(sol,pasos)
+		if viaje.motivo=="regreso":
+			agenda.hogares[v.id].estado = "regresando"
 		urbanos[v.id] = viaje
 		reservas[n] = viaje
 		viajes += 1
@@ -856,6 +896,7 @@ func _limite(v: Viaje,dt: float) -> float:
 func _indexar() -> void:
 	huellas.iniciar(ciudad)
 	_sectores()
+	candidatos_acceso.clear()
 	for u in flota:
 		if u.en_reserva:
 			continue
@@ -870,6 +911,11 @@ func _indexar() -> void:
 				u.centro = Vector2(centro.x,centro.z)
 				u.centro_s = u.s
 			huellas.insertar(Huellas.auto(u.id,u.tipo,u.centro,Vector2(u.orientacion.x,u.orientacion.z)))
+			for n: Vector2i in accesos_por_sector.get(floori(u.s/5.),[]):
+				if _delante((ciudad.red.accesos[n]-u.s)*u.sentido)<=6.:
+					if not candidatos_acceso.has(n):
+						candidatos_acceso[n] = []
+					candidatos_acceso[n].append(u)
 	for id: int in huellas.corredores.keys():
 		if not urbanos.has(id) or urbanos[id].fase_est not in ["entrando","saliendo"]:
 			huellas.corredores.erase(id)
@@ -898,52 +944,80 @@ func _avanzar_seguro(v: Viaje, u: RefCounted, delta: float) -> bool:
 	u.motivo = "obstáculo" if u.bloqueador<0 else "huella"
 	return false
 
+func _aparcar(v: Viaje,u: RefCounted,h: Dictionary) -> bool:
+	var tramo: Dictionary = v.tramos[v.indice]
+	var obra: Dictionary = ciudad.objetos.get(h.edificio,{})
+	if not tramo.g.is_empty() or obra.is_empty() or obra.via!=tramo.via:
+		return false
+	var plazas := estacionamiento.plazas_de(ciudad,h.edificio)
+	for pl: Dictionary in plazas:
+		if estacionamiento.ocupadas.has(pl.id_plaza) or not estacionamiento.es_compatible_con_plaza(u.tipo,pl):
+			continue
+		var borde: bool = pl.uso=="borde"
+		if borde and v.direccion.dot(pl.dir)<.93:
+			continue
+		var delta: Vector2 = pl.entrada_calzada-v.punto
+		var avance := delta.dot(v.direccion)
+		if absf(delta.cross(v.direccion))>4. or (absf(avance)>.5 if borde else (avance<1. or avance>5.)):
+			continue
+		var plaza := pl.duplicate()
+		var salida := maxf(tramo.desde+.5,v.distancia-1.8)
+		if borde or plaza.has("maniobra"):
+			var fin: Vector2 = plaza.get("salida",plaza.punto)
+			salida = tramo.desde+tramo.eje.get_closest_offset(fin)+(7. if borde else 5.)
+			if salida>=tramo.hasta-v.largo*.5:
+				continue
+		var curva := estacionamiento.construir_maniobra_entrada(v.punto,v.direccion,plaza)
+		var cambio := float(plaza.get("cambio",-1.))
+		if not estacionamiento.tomar(plaza.id_plaza,v.coche,"entrando"):
+			continue
+		if not huellas.reservar(v.coche,curva,false,false,0.,cambio):
+			estacionamiento.liberar_vehiculo(v.coche)
+			continue
+		_liberar_zonas_vehiculo(v,true)
+		v.retenido = false
+		v.reservado = false
+		v.plaza_edificio = plaza.edificio
+		v.plaza_idx = plaza.plaza_idx
+		v.punto_est = plaza.punto
+		v.dir_est = plaza.dir
+		v.dist_reincorporacion = salida
+		v.curva_est = curva
+		v.cambio_marcha = cambio
+		v.plaza_datos = plaza
+		v.permanencia = "visita"
+		if agenda.hogares.get(v.coche,{}).get("vivienda",-1)==v.plaza_edificio and agenda.en_casa(v.coche):
+			v.permanencia = "residencial"
+		elif obra.tipo.begins_with("C"):
+			v.permanencia = "comercial"
+		elif obra.tipo=="P10":
+			v.permanencia = "temporal"
+		elif plaza.uso=="servicio":
+			v.permanencia = "servicio"
+		v.id_plaza = plaza.id_plaza
+		v.dist_est = 0.
+		v.fase_est = "entrando"
+		return true
+	return false
+
 func _verificar_hitos(v: Viaje,u: RefCounted) -> void:
-	if v.hitos.is_empty() or v.hitos_cumplidos>=v.hitos.size():
+	if v.hitos_cumplidos>=v.hitos.size():
 		return
-	var carril_actual: String = str(v.tramos[v.indice].get("id",""))
+	var carril_actual: String = v.tramos[v.indice].id
 	for h: Dictionary in v.hitos:
-		if bool(h.get("cumplido",false)):
+		if h.cumplido:
 			continue
-		var p_h: Vector2 = h.get("punto",Vector2.ZERO)
-		var es_est := bool(h.get("estacionar",false))
-		if es_est:
-			if v.punto.distance_to(p_h)>7.5:
+		if h.estacionar:
+			if not _aparcar(v,u,h):
 				continue
-		else:
-			var mismo_carril: bool = h.get("carril","")!="" and carril_actual==str(h.get("carril",""))
-			if not mismo_carril and v.punto.distance_to(p_h)>6.5:
-				continue
-		if es_est and v.fase_est=="" and not v.tramos[v.indice].g.is_empty():
+		elif h.carril!=carril_actual and v.punto.distance_squared_to(h.punto)>42.25:
 			continue
-		if es_est and v.fase_est=="" and v.tramos[v.indice].g.is_empty():
-			var plaza := estacionamiento.reservar_plaza(ciudad,int(h.get("edificio",0)),v.coche,u.tipo)
-			if not plaza.is_empty():
-				var p_ent: Vector2 = plaza.get("entrada_calzada", p_h)
-				var curva := estacionamiento.construir_maniobra_entrada(v.punto,v.direccion,plaza)
-				if v.punto.distance_to(p_ent)>9.5 or not huellas.reservar(v.coche,curva,false):
-					estacionamiento.liberar_plaza(int(h.get("edificio",0)),int(plaza.get("plaza_idx",-1)),v.coche)
-					continue
-				_liberar_zonas_vehiculo(v,true)
-				v.retenido = false
-				v.reservado = false
-				v.plaza_edificio = int(h.get("edificio",0))
-				v.plaza_idx = int(plaza.get("plaza_idx",-1))
-				v.punto_est = plaza.punto
-				v.dir_est = plaza.dir
-				var tramo_desde: float = float(v.tramos[v.indice].desde)
-				v.dist_reincorporacion = clampf(v.distancia-1.8,tramo_desde+0.5,maxf(tramo_desde+0.5,v.ruta.get_baked_length()-2.0))
-				v.curva_est = curva
-				v.id_plaza = plaza.id_plaza
-				estacionamiento.fases[v.coche] = "entrando"
-				v.dist_est = 0.
-				v.fase_est = "entrando"
-			else:
-				continue
 		h.cumplido = true
 		v.hitos_cumplidos += 1
-		if str(h.get("rol",""))=="destino" and v.solicitud_id>=0 and demanda!=null:
+		if h.rol=="destino" and v.solicitud_id>=0 and demanda!=null:
 			demanda.completar(v.solicitud_id)
+		if v.fase_est!="":
+			return
 
 func _paso_estacionamiento(v: Viaje,u: RefCounted,dt: float) -> void:
 	u.bloqueador = -1
@@ -969,11 +1043,15 @@ func _paso_estacionamiento(v: Viaje,u: RefCounted,dt: float) -> void:
 			var plaza := {edificio=v.plaza_edificio,solo_policia=(u.tipo==47)}
 			v.estancia_restante = estacionamiento.duracion_estancia(plaza,v.coche,pasos)
 			estacionamiento.registrar_ingreso(plaza)
+			agenda.estacionar(v)
 			v.actualizar()
 	elif v.fase_est=="estacionado":
 		u.velocidad = 0.
 		u.aceleracion = 0.
 		u.estado = "estacionado"
+		if agenda.debe_esperar(v.coche):
+			v.estancia_restante = 0.
+			return
 		v.estancia_restante -= dt
 		if v.estancia_restante<=0.:
 			if v.ruta==null or v.ruta.point_count<2:
@@ -982,9 +1060,11 @@ func _paso_estacionamiento(v: Viaje,u: RefCounted,dt: float) -> void:
 			var dir_sal := (v.ruta.sample_baked(minf(v.ruta.get_baked_length(),v.dist_reincorporacion+1.))-p_sal).normalized()
 			if dir_sal.length_squared()<1e-5:
 				dir_sal = -v.dir_est
-			var plaza_s := {punto=v.punto_est,dir=v.dir_est}
+			var plaza_s := v.plaza_datos if not v.plaza_datos.is_empty() else {punto=v.punto_est,dir=v.dir_est}
 			var salida := estacionamiento.construir_maniobra_salida(plaza_s,p_sal,dir_sal)
-			if huellas.reservar(v.coche,salida,true):
+			var retrocede: bool = not plaza_s.has("maniobra") and plaza_s.get("uso","")!="borde"
+			if huellas.reservar(v.coche,salida,retrocede):
+				v.cambio_marcha = -1.
 				v.curva_est = salida
 				v.dist_est = 0.
 				v.fase_est = "saliendo"
@@ -1004,8 +1084,11 @@ func _paso_estacionamiento(v: Viaje,u: RefCounted,dt: float) -> void:
 		if v.dist_est>=largo_s-1e-6:
 			huellas.corredores.erase(v.coche)
 			estacionamiento.registrar_salida()
+			agenda.salir(v.coche)
+			v.permanencia = "temporal"
 			estacionamiento.liberar_vehiculo(v.coche)
 			v.id_plaza = ""
+			v.plaza_datos = {}
 			v.fase_est = ""
 			v.curva_est = null
 			v.plaza_edificio = 0
@@ -1014,12 +1097,15 @@ func _paso_estacionamiento(v: Viaje,u: RefCounted,dt: float) -> void:
 			v.actualizar()
 			u.estado = "desvío"
 
-func paso(unidades: Array,dt: float,hora_sim := -1.) -> bool:
+func paso(unidades: Array,dt: float,hora_sim := -1.,minutos := -1.) -> bool:
 	flota = unidades
 	revisar()
 	_indexar()
+	agenda.sincronizar(hora_sim,minutos,dt)
+	agenda.revisar(ciudad,flota,estacionamiento)
+	transporte.revisar(ciudad,urbanos)
 	if demanda!=null:
-		demanda.paso(dt,hora_sim)
+		demanda.paso(dt,fposmod(agenda.ahora,1440.)/60.)
 	var cambio := false
 	pasos += 1
 	var inicio := Time.get_ticks_usec()
@@ -1049,6 +1135,18 @@ func paso(unidades: Array,dt: float,hora_sim := -1.) -> bool:
 			u.frenando = true
 			continue
 		var espacio := _limite(v,dt)
+		if v.ambito=="transporte":
+			var parada := transporte.limite(v,dt)
+			if parada<=.001:
+				u.bloqueador = -1
+				u.motivo = "paradero"
+				u.estado = "paradero"
+				u.velocidad = 0.
+				u.aceleracion = 0.
+				u.frenando = true
+				v.espera = 0.
+				continue
+			espacio = minf(espacio,parada)
 		if v.retenido or not v.tramos[v.indice].g.is_empty() or v.fin_zona>=0:
 			if not desde_permiso.has(v.coche):
 				desde_permiso[v.coche] = pasos
@@ -1080,7 +1178,8 @@ func paso(unidades: Array,dt: float,hora_sim := -1.) -> bool:
 		if anterior!=v.indice and v.tramos[v.indice].g.is_empty():
 			v.retenido = false
 			control_trafico.limpiar_pare(v.coche)
-		_verificar_hitos(v,u)
+		if v.ambito!="transporte":
+			_verificar_hitos(v,u)
 		if v.fase_est!="":
 			continue
 		u.orientacion = -v.pose(ciudad.mapa).basis.z
@@ -1092,6 +1191,9 @@ func paso(unidades: Array,dt: float,hora_sim := -1.) -> bool:
 			u.s = v.regreso
 			u.avance = 0.
 			desde_permiso.erase(v.coche)
+			if v.ambito=="transporte":
+				transporte.finalizar(v)
+			agenda.salir(v.coche)
 			urbanos.erase(v.coche)
 			finalizadas.append(v.tramos.back().g.nodo)
 			completos += 1
@@ -1453,4 +1555,7 @@ func metricas_demanda_trafico() -> Dictionary:
 		"viajes_por_ambito": viajes_por_ambito.duplicate(),
 		"estacionamiento": estacionamiento.metricas(),
 		"control": control_trafico.metricas(),
+		"transporte": transporte.guardar(),
+		"paraderos_invalidos": transporte.invalidas.duplicate(),
+		"regresos": agenda.completadas,
 	}

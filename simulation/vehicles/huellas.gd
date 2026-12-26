@@ -114,7 +114,7 @@ func avanzar(id: int, p: Vector2, dir: Vector2) -> bool:
 	moviles[id] = Caja.new(id,p,dir,a.l,a.w)
 	return true
 
-func reservar(id: int, curva: Curve2D, reversa: bool, restaurando := false, desde := 0.) -> bool:
+func reservar(id: int, curva: Curve2D, reversa: bool, restaurando := false, desde := 0., cambio := -1.) -> bool:
 	var a: Caja = moviles[id]
 	var cajas: Array[Caja] = []
 	var largo := curva.get_baked_length()
@@ -122,8 +122,11 @@ func reservar(id: int, curva: Curve2D, reversa: bool, restaurando := false, desd
 	for i in range(1,n+1):
 		var s := desde+(largo-desde)*i/n
 		var p := curva.sample_baked(s)
-		var dir := (curva.sample_baked(s+.35)-curva.sample_baked(s-.35)).normalized()
-		if reversa:
+		var tras_cambio := cambio>=0. and s>=cambio
+		var inicio := cambio if tras_cambio else 0.
+		var fin := cambio if cambio>=0. and not tras_cambio else largo
+		var dir := (curva.sample_baked(minf(fin,s+.35))-curva.sample_baked(maxf(inicio,s-.35))).normalized()
+		if reversa!=tras_cambio:
 			dir = -dir
 		var b := a.barrido(p,dir)
 		if not restaurando and not libre(b):

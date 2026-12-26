@@ -320,14 +320,17 @@ func distancia(v: Vehiculo) -> float:
 	return fposmod((otro.s-v.s)*v.sentido,mapa.longitud)-(LARGOS[v.tipo]+LARGOS[otro.tipo])*.5
 
 
+const SEMIANCHO_MAX := 1.24
+const DESPLAZAMIENTO := Mapa.CARRIL*.5-SEMIANCHO_MAX-.06
+
 func centro_carril(s: float, sentido: int) -> Vector3:
-	# Usar el sobreancho de la berma en las curvas de la travesía. La
-	# trayectoria y las dos muestras de batalla comparten el mismo eje.
+	# Mantener el centro y las ruedas sobre el asfalto. El vehículo más
+	# ancho mide 2,48 m y se dejan 6 cm al borde en una pista de 3,4 m.
 	var z: Dictionary = curvas.get(floori(s),{})
 	var extra := 0.
 	if lineal and not z.is_empty():
 		var margen := minf(s-z.desde,z.hasta-s)
-		extra = smoothstep(-8.,7.,margen)*.85
+		extra = smoothstep(-8.,7.,margen)*DESPLAZAMIENTO
 	return mapa.carril(s,sentido,Mapa.CARRIL*.5+extra)
 
 func direccion(v: Vehiculo, s: float) -> Vector3:
@@ -342,16 +345,19 @@ func pose(v: Vehiculo,anticipar := true) -> Transform3D:
 	return Transform3D(Basis.looking_at(direccion(v,s),Vector3.UP),centro_carril(s,v.sentido))
 
 
-func avanzar(dt: float,hora_sim := -1.) -> void:
+func avanzar(dt: float,hora_sim := -1.,minutos := -1.) -> void:
 	resto += dt
 	while resto+1e-10>=PASO:
-		_paso(hora_sim)
+		_paso(hora_sim,maxf(0.,minutos-resto+PASO) if minutos>=0. else -1.)
 		resto -= PASO
 
 
 # En curvas cerradas el voladizo del vehículo largo en el carril interior
 # barre la pista contraria. Retener antes de la tangente, nunca en el vértice.
 var curvas := {}
+# Anticipar la frenada sin ampliar la zona de exclusión ni el índice de huellas.
+var aproximaciones := {1:{},-1:{}}
+const ANTICIPO := 36
 var huellas_rurales := Desvio.Huellas.new()
 
 func _indexar_rural() -> void:
@@ -365,6 +371,8 @@ func _indexar_rural() -> void:
 
 func _localizar_curvas() -> void:
 	curvas.clear()
+	aproximaciones[1].clear()
+	aproximaciones[-1].clear()
 	var ultima := -100
 	var zona := {}
 	for s in range(0,int(mapa.longitud),2):
@@ -375,57 +383,114 @@ func _localizar_curvas() -> void:
 		if absf(giro)<.28:
 			continue
 		if s-ultima>18:
-			zona = {desde=s-10,hasta=s+10,interior=int(signf(giro))}
+			zona = {desde=s-10,hasta=s+10,interior=int(signf(giro)),radio=INF}
+		zona.radio = minf(zona.radio,3./sin(absf(giro)*.5))
 		zona.hasta = s+10
 		for i in range(s-20,s+21):
 			curvas[i] = zona
 		ultima = s
+	if lineal:
+		for k: int in curvas:
+			var z: Dictionary = curvas[k]
+			if k!=z.desde:
+				continue
+			for signo: int in [1,-1]:
+				var borde: int = z.desde if signo>0 else z.hasta
+				for i in range(ANTICIPO):
+					var estacion := borde-i*signo
+					aproximaciones[signo][estacion] = z
+
+func _requiere_paso(v: Vehiculo,z: Dictionary) -> bool:
+	if v.sentido!=z.interior:
+		return false
+	if not lineal:
+		return LARGOS[v.tipo]>=8.
+	# Radio exterior de la esquina delantera en la trayectoria interior.
+	# El arco se estima con dos cuerdas de seis metros. El barrido real
+	# sigue comprobándose con las huellas de ambos vehículos en cada paso.
+	var eje := Mapa.CARRIL*.5+DESPLAZAMIENTO
+	var borde: float = z.radio-eje+Cat.obtener(v.tipo).w
+	var frente: float = LARGOS[v.tipo]*.5+.12
+	return sqrt(borde*borde+frente*frente)>z.radio+eje-SEMIANCHO_MAX-.22
 
 func _ceder_curvas() -> Dictionary:
 	var dentro := {}
-	var largos_dentro := {}
-	var cercanos := []
+	var exclusivos := {}
+	var cercanos: Array[Vehiculo] = []
 	for v in flota:
 		if v.en_reserva or (desvio and desvio.urbanos.has(v.id)):
 			continue
 		var z: Dictionary = curvas.get(floori(v.s),{})
-		if z.is_empty():
-			continue
-		if z.desde<=v.s and v.s<=z.hasta:
+		if not z.is_empty() and z.desde<=v.s and v.s<=z.hasta:
 			dentro[[z.desde,v.sentido]] = v.id
-			if LARGOS[v.tipo]>=(12. if lineal else 8.) and v.sentido==z.interior:
-				largos_dentro[[z.desde,v.sentido]] = v.id
-		elif (v.s<z.desde)==(v.sentido>0) and minf(absf(v.s-z.desde),absf(v.s-z.hasta))<3.:
-			cercanos.append(v)
+			if _requiere_paso(v,z):
+				exclusivos[[z.desde,v.sentido]] = v.id
+			continue
+		if lineal:
+			z = _zona_entrada(v)
+			if not z.is_empty() and v.lider>=0:
+				# Sólo la cabeza puede tomar el paso. Los demás conservan
+				# su líder, sin emitir solicitudes detrás de una fila.
+				var entrada: float = z.desde if v.sentido>0 else z.hasta
+				if (flota[v.lider].s-entrada)*v.sentido<0.:
+					continue
+		if z.is_empty() or (v.s<z.desde)!=(v.sentido>0):
+			continue
+		var distancia_borde := minf(absf(v.s-z.desde),absf(v.s-z.hasta))
+		if not lineal and distancia_borde>=3.:
+			continue
+		cercanos.append(v)
+		# El interior solicita el paso antes de entrar. Quienes ya están
+		# dentro mantienen la prioridad para despejar la curva.
+		if lineal and distancia_borde<maxf(9.,v.deseada*1.5) and _requiere_paso(v,z):
+			exclusivos[[z.desde,v.sentido]] = v.id
 	var esperar := {}
 	for v: Vehiculo in cercanos:
-		var z: Dictionary = curvas[floori(v.s)]
-		var largo: bool = LARGOS[v.tipo]>=(12. if lineal else 8.) and v.sentido==z.interior
-		if not largo and (v.sentido==z.interior or (lineal and not largos_dentro.has([z.desde,-v.sentido]))):
+		var z: Dictionary = _zona_entrada(v)
+		var largo: bool = _requiere_paso(v,z)
+		if not largo and (v.sentido==z.interior or (lineal and not exclusivos.has([z.desde,-v.sentido]))):
 			continue
 		# No llenar un estrechamiento si la cola siguiente ya impide salir.
 		var lider := v.lider
 		var limite: float = z.hasta if v.sentido>0 else z.desde
-		if lider>=0 and (largo or not lineal):
+		if lider>=0 and (not lineal or (largo and flota[lider].velocidad<.1)):
 			var cola := flota[lider]
 			var hueco := (cola.s-limite)*v.sentido
 			if hueco> -float(z.hasta-z.desde)-3. and hueco<(LARGOS[cola.tipo]+LARGOS[v.tipo])*.5+2.:
 				esperar[v.id] = lider
 				continue
-		var otro: int = (dentro if largo else largos_dentro).get([z.desde,-v.sentido],-1)
+		var otro: int = (dentro if largo else exclusivos).get([z.desde,-v.sentido],-1)
 		if otro>=0:
 			esperar[v.id] = otro
-		else:
+		elif not lineal:
 			dentro[[z.desde,v.sentido]] = v.id
 			if largo:
-				largos_dentro[[z.desde,v.sentido]] = v.id
+				exclusivos[[z.desde,v.sentido]] = v.id
 	return esperar
 
-func _paso(hora_sim := -1.) -> void:
+func _zona_entrada(v: Vehiculo) -> Dictionary:
+	if lineal:
+		return aproximaciones[v.sentido].get(floori(v.s) if v.sentido>0 else ceili(v.s),{})
+	return curvas[floori(v.s)]
+
+func _aproximar_curva(v: Vehiculo,otro: Vehiculo) -> void:
+	# Programar la llegada al borde de la curva para después del despeje.
+	# El límite de distancia impide pasar aunque cambie la velocidad del otro.
+	var z: Dictionary = _zona_entrada(v)
+	var meta: float = z.desde if v.sentido>0 else z.hasta
+	var libre := maxf(0.,(meta-v.s)*v.sentido-.3)
+	var salida: float = z.hasta if otro.sentido>0 else z.desde
+	var falta := maxf(0.,(salida-otro.s)*otro.sentido)
+	var tiempo := falta/maxf(otro.velocidad,1.)+.35
+	var objetivo := libre/tiempo
+	var frenada := maxf(0.,v.velocidad-v.freno*PASO)
+	v.velocidad = minf(v.velocidad,minf(libre/PASO,maxf(frenada,objetivo)))
+
+func _paso(hora_sim := -1.,minutos := -1.) -> void:
 	reloj += PASO
 	ticks += 1
 	# Las entradas y salidas urbanas también cambian los líderes de la vía abierta.
-	var cambio := desvio!=null and desvio.paso(flota,PASO,hora_sim)
+	var cambio := desvio!=null and desvio.paso(flota,PASO,hora_sim,minutos)
 	if cambio or (lineal and (suciedad_orden or ticks%30==0)):
 		ordenar()
 		suciedad_orden = false
@@ -474,7 +539,10 @@ func _paso(hora_sim := -1.) -> void:
 		v.velocidad = clampf(v.velocidad+v.aceleracion*PASO,0,maxf(0,v.separacion-1.6)/PASO)
 		v.velocidad = minf(v.velocidad,v.cruce/PASO)
 		if ceder.has(v.id):
-			v.velocidad = 0.
+			if lineal:
+				_aproximar_curva(v,flota[ceder[v.id]])
+			else:
+				v.velocidad = 0.
 			v.bloqueador = ceder[v.id]
 			v.motivo = "curva estrecha"
 			v.frenando = true
