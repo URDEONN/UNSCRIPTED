@@ -55,7 +55,11 @@ var _subestaciones_locales: Array[Dictionary] = []
 var _nodos_sub_locales: Dictionary = {}
 var _sig_sub_local := 900001
 var conectar_cable_activo := false
+var _modo_cable := "" # "" | "conectar" | "desconectar"
 var _nodo_cable_a := -1
+var _cable_hover_id := -1
+var _preview_cable_mesh := MeshInstance3D.new()
+var _preview_cable_mat := StandardMaterial3D.new()
 var paso_postes := 18.0
 var _arrastre_postes := false
 var _arrastre_ini := Vector2.INF
@@ -201,6 +205,13 @@ func montar(rural: Node) -> void:
 	grupo.add_child(senaletica)
 	grupo.add_child(mobiliario)
 	grupo.add_child(red_electrica_vis)
+	_preview_cable_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_preview_cable_mat.vertex_color_use_as_albedo = true
+	_preview_cable_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_preview_cable_mesh.material_override = _preview_cable_mat
+	_preview_cable_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_preview_cable_mesh.hide()
+	grupo.add_child(_preview_cable_mesh)
 	grupo.add_child(pavimentos)
 	grupo.add_child(marcas)
 	grupo.add_child(guias)
@@ -315,7 +326,10 @@ func reiniciar(preparada: Ciudad = null,anteriores: Obras = null) -> void:
 	_subestaciones_locales.clear()
 	red_electrica.limpiar()
 	conectar_cable_activo = false
+	_modo_cable = ""
 	_nodo_cable_a = -1
+	_cable_hover_id = -1
+	_preview_cable_mesh.hide()
 	senaletica.limpiar()
 	veredas.limpiar()
 	mobiliario.limpiar()
@@ -618,6 +632,8 @@ func limpiar() -> void:
 	propuesta = {}
 	marcas.hide()
 	fantasma.hide()
+	_preview_cable_mesh.hide()
+	_cable_hover_id = -1
 	_sel_mesh_clave = ""
 	_dem_hover_clave = ""
 	_limpiar_fantasma_extra()
@@ -1009,14 +1025,33 @@ func _poblar_controles_electrico() -> void:
 	b_paso.custom_minimum_size.y = 32
 	b_paso.add_theme_font_size_override("font_size", 13)
 	var b_cab := boton(subbarra, "Conectar cable", func() -> void:
-		conectar_cable_activo = not conectar_cable_activo
+		_modo_cable = "" if _modo_cable == "conectar" else "conectar"
+		conectar_cable_activo = (_modo_cable == "conectar")
 		_nodo_cable_a = -1
-		detalle.text = "Clic en poste/subestación origen para cable manual" if conectar_cable_activo else "Modo colocación de postes"
-		cursor = Vector2.INF)
+		_cable_hover_id = -1
+		_limpiar_fantasma_extra()
+		_preview_cable_mesh.hide()
+		detalle.text = "Conectar cable · clic en poste o subestación origen (Esc cancela)" if _modo_cable == "conectar" else "Modo colocación de postes"
+		cursor = Vector2.INF
+		elegir(URBANO))
 	b_cab.custom_minimum_size.y = 32
 	b_cab.add_theme_font_size_override("font_size", 13)
 	b_cab.toggle_mode = true
-	b_cab.set_pressed_no_signal(conectar_cable_activo)
+	b_cab.set_pressed_no_signal(_modo_cable == "conectar")
+	var b_desc := boton(subbarra, "Desconectar cable", func() -> void:
+		_modo_cable = "" if _modo_cable == "desconectar" else "desconectar"
+		conectar_cable_activo = false
+		_nodo_cable_a = -1
+		_cable_hover_id = -1
+		_limpiar_fantasma_extra()
+		_preview_cable_mesh.hide()
+		detalle.text = "Desconectar cable · clic en un tramo de cable (Esc cancela)" if _modo_cable == "desconectar" else "Modo colocación de postes"
+		cursor = Vector2.INF
+		elegir(URBANO))
+	b_desc.custom_minimum_size.y = 32
+	b_desc.add_theme_font_size_override("font_size", 13)
+	b_desc.toggle_mode = true
+	b_desc.set_pressed_no_signal(_modo_cable == "desconectar")
 
 func _nodo_electrico_cerca(p: Vector2, radio := 4.5) -> int:
 	var best_id := -1
@@ -1400,6 +1435,26 @@ func _aplicar_op_extra(op: Dictionary, invertir: bool) -> bool:
 			else:
 				ciudad.configurar_cruce(nodo_c, estado_obj)
 			cambio = true
+		elif cl == "cable":
+			var a_c := int(it.get("a_id", -1))
+			var b_c := int(it.get("b_id", -1))
+			var cid_c := int(it.get("id_actual", it.get("id", -1)))
+			if es_alta:
+				var rc := red_electrica.conectar(a_c, b_c, false, _obstaculos_electricos(), ciudad.altura)
+				if not rc.has("error"):
+					it["id_actual"] = int(rc.id)
+					red_electrica_vis.actualizar()
+					cambio = true
+			else:
+				if cid_c <= 0 or not red_electrica.cables.has(cid_c):
+					for ck_v: Variant in red_electrica.cables:
+						var cbd: Dictionary = red_electrica.cables[ck_v]
+						if (int(cbd.a_id) == a_c and int(cbd.b_id) == b_c) or (int(cbd.a_id) == b_c and int(cbd.b_id) == a_c):
+							cid_c = int(ck_v)
+							break
+				if red_electrica.desconectar(cid_c, true):
+					red_electrica_vis.actualizar()
+					cambio = true
 		elif cl == "pintura":
 			var trs_p: Array = it.get("trazos", [])
 			var arb_p: Array = it.get("arboles", [])
@@ -1688,23 +1743,40 @@ func entrada(e: InputEvent) -> bool:
 				if modo==SUELO:
 					pintando_suelo = true
 					_ultimo_pintado_p = Vector2.INF
-				elif modo==URBANO and conectar_cable_activo:
+				elif modo==URBANO and (_modo_cable == "conectar" or conectar_cable_activo):
 					var nid_hit := _nodo_electrico_cerca(p)
 					if nid_hit < 0:
 						detalle.text = "Acerca el clic a un poste o subestación (< 4,5 m)"
 					elif _nodo_cable_a < 0:
 						_nodo_cable_a = nid_hit
-						detalle.text = "Origen #%d · clic en segundo poste/subestación" % nid_hit
+						detalle.text = "Origen #%d · mueve hacia otro poste/subestación y haz clic" % nid_hit
 					else:
 						var res_c := red_electrica.conectar(_nodo_cable_a, nid_hit, false, _obstaculos_electricos(), ciudad.altura)
 						if res_c.has("error"):
 							resultado = "Cable rechazado: " + str(res_c.error)
 						else:
+							_registrar_hist_extra("alta", [{"clase": "cable", "id": int(res_c.id), "id_actual": int(res_c.id), "a_id": _nodo_cable_a, "b_id": nid_hit}])
 							red_electrica_vis.actualizar()
-							resultado = "Cable conectado (#%d ↔ #%d)" % [_nodo_cable_a, nid_hit]
+							resultado = "Cable conectado (#%d ↔ #%d · Ctrl+Z deshacer)" % [_nodo_cable_a, nid_hit]
 						_nodo_cable_a = -1
+						_preview_cable_mesh.hide()
 						mostrar_hasta = Time.get_ticks_msec() + 3000
 						detalle.text = resultado
+					return true
+				elif modo==URBANO and _modo_cable == "desconectar":
+					var cid_hit := red_electrica.buscar_cable_cerca(p, 2.8)
+					if cid_hit < 0:
+						detalle.text = "Acerca el clic a un cable para desconectarlo"
+					else:
+						var cb_rm: Dictionary = red_electrica.cables[cid_hit].duplicate(true)
+						if red_electrica.desconectar(cid_hit, true):
+							_registrar_hist_extra("baja", [{"clase": "cable", "id": cid_hit, "id_actual": cid_hit, "a_id": int(cb_rm.a_id), "b_id": int(cb_rm.b_id)}])
+							red_electrica_vis.actualizar()
+							resultado = "Cable #%d desconectado (sin autoreconexión · Ctrl+Z deshacer)" % cid_hit
+							mostrar_hasta = Time.get_ticks_msec() + 3000
+							detalle.text = resultado
+						_cable_hover_id = -1
+						_preview_cable_mesh.hide()
 					return true
 				elif modo==URBANO and extra_clave in ["mob_farol", "mob_poste_electrico"]:
 					prever(p)
@@ -1739,7 +1811,17 @@ func entrada(e: InputEvent) -> bool:
 	return false
 
 func cancelar() -> void:
-	if not _pendiente_confirmar_borrado.is_empty():
+	if not _modo_cable.is_empty() or conectar_cable_activo:
+		_modo_cable = ""
+		conectar_cable_activo = false
+		_nodo_cable_a = -1
+		_cable_hover_id = -1
+		_preview_cable_mesh.hide()
+		resultado = "Modo cable cancelado"
+		mostrar_hasta = Time.get_ticks_msec() + 1800
+		if modo == URBANO:
+			elegir(URBANO)
+	elif not _pendiente_confirmar_borrado.is_empty():
 		_pendiente_confirmar_borrado.clear()
 		resultado = "Eliminación cancelada"
 		mostrar_hasta = Time.get_ticks_msec() + 1800
@@ -2504,6 +2586,67 @@ func _validar_reja_segmento(pos: Vector2, dir_seg: Vector2, err_previo: String) 
 func _prever_extra(p: Vector2, g: Geo) -> void:
 	extra_valido = false
 	extra_via = -1
+	if modo == URBANO and (_modo_cable in ["conectar", "desconectar"] or conectar_cable_activo):
+		_limpiar_fantasma_extra()
+		_preview_cable_mesh.hide()
+		extra_pos = p
+		if _modo_cable == "desconectar":
+			var cid_h := red_electrica.buscar_cable_cerca(p, 2.8)
+			_cable_hover_id = cid_h
+			if cid_h > 0 and red_electrica.cables.has(cid_h):
+				var cb_h: Dictionary = red_electrica.cables[cid_h]
+				var pts_a_h := red_electrica.puntos_anclaje_mundo(int(cb_h.a_id), ciudad.altura)
+				var pts_b_h := red_electrica.puntos_anclaje_mundo(int(cb_h.b_id), ciudad.altura)
+				_preview_cable_mesh.mesh = RedElectricaVisual.construir_malla_catenaria(pts_a_h, pts_b_h, Color("e05f52"), 0.055)
+				_preview_cable_mesh.show()
+				for nid_e: int in [int(cb_h.a_id), int(cb_h.b_id)]:
+					if red_electrica.nodos.has(nid_e):
+						var pe_n: Vector2 = red_electrica.nodos[nid_e].p
+						for si in 16:
+							linea(g, pe_n + Vector2.from_angle(TAU * si / 16.0) * 1.1, pe_n + Vector2.from_angle(TAU * (si + 1) / 16.0) * 1.1, 0.09)
+				tinta.albedo_color = Color("da7666")
+				detalle.text = "Desconectar cable #%d (#%d ↔ #%d) · clic confirmar · Esc cancelar" % [cid_h, int(cb_h.a_id), int(cb_h.b_id)]
+			else:
+				tinta.albedo_color = Color("e2b564")
+				detalle.text = "Desconectar cable · acerca el cursor a un cable aéreo"
+		else:
+			# Modo conectar: ocultar poste fantasma, resaltar nodos compatibles y dibujar catenaria real.
+			for nid_v: Variant in red_electrica.nodos:
+				var nid_i := int(nid_v)
+				var pn: Vector2 = red_electrica.nodos[nid_i].p
+				var r_n := 1.45 if nid_i == _nodo_cable_a else 0.95
+				for si in 16:
+					linea(g, pn + Vector2.from_angle(TAU * si / 16.0) * r_n, pn + Vector2.from_angle(TAU * (si + 1) / 16.0) * r_n, 0.09 if nid_i == _nodo_cable_a else 0.06, Color("f0c665") if nid_i == _nodo_cable_a else Color("6bb695"))
+			if _nodo_cable_a < 0 or not red_electrica.nodos.has(_nodo_cable_a):
+				tinta.albedo_color = Color("6bb695")
+				detalle.text = "Conectar cable · clic en poste o subestación origen (Esc cancela)"
+			else:
+				var pts_src := red_electrica.puntos_anclaje_mundo(_nodo_cable_a, ciudad.altura)
+				var dst_id := _nodo_electrico_cerca(p, 4.5)
+				var pts_dst: Array[Vector3] = []
+				var col_prev := Color("6bb695")
+				if dst_id >= 0 and dst_id != _nodo_cable_a:
+					pts_dst = red_electrica.puntos_anclaje_mundo(dst_id, ciudad.altura)
+					var err_c := red_electrica.validar_cable(_nodo_cable_a, dst_id, _obstaculos_electricos(), ciudad.altura)
+					extra_valido = err_c.is_empty()
+					col_prev = Color("6bb695") if extra_valido else Color("da7666")
+					detalle.text = ("Conectar #%d ↔ #%d · clic para confirmar" % [_nodo_cable_a, dst_id]) if extra_valido else ("Cable inválido: " + err_c)
+				else:
+					var h_cur := float(red_electrica.nodos[_nodo_cable_a].altura_anclaje) + ciudad.altura(p)
+					var lat_c := Vector2.RIGHT.rotated(float(red_electrica.nodos[_nodo_cable_a].get("giro", 0.0)))
+					if pts_src.size() >= 3:
+						for off_c: float in [-0.72, 0.0, 0.72]:
+							pts_dst.append(Vector3(p.x + lat_c.x * off_c, h_cur, p.y + lat_c.y * off_c))
+					else:
+						pts_dst.append(Vector3(p.x, h_cur, p.y))
+					col_prev = Color("f0c665")
+					detalle.text = "Origen #%d · acerca el cursor a otro poste o subestación" % _nodo_cable_a
+				_preview_cable_mesh.mesh = RedElectricaVisual.construir_malla_catenaria(pts_src, pts_dst, col_prev, 0.042)
+				_preview_cable_mesh.show()
+				tinta.albedo_color = col_prev
+		marcas.mesh = g.malla()
+		marcas.show()
+		return
 	if extra_clave.begins_with("pav_") or extra_clave.begins_with("ctrl_"):
 		_limpiar_fantasma_extra()
 	if extra_clave.begins_with("pav_"):

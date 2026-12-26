@@ -16,24 +16,40 @@ const ALTURA_ANCLAJE := {
 	"farol": 5.05,
 }
 
+const VARIANTES_BASE := {
+	"subestacion": {"altura_anclaje": 6.2, "anclajes_locales": [Vector3(-0.72, 0.0, 0.0), Vector3(0.0, 0.0, 0.0), Vector3(0.72, 0.0, 0.0)], "radio_servicio": 140.0, "trifasico": true},
+	"poste_electrico": {"altura_anclaje": 7.22, "anclajes_locales": [Vector3(-0.72, 0.0, 0.0), Vector3(0.0, 0.0, 0.0), Vector3(0.72, 0.0, 0.0)], "radio_servicio": 36.0, "trifasico": true},
+	"farol": {"altura_anclaje": 5.05, "anclajes_locales": [Vector3(0.0, 0.0, 0.0)], "radio_servicio": 0.0, "trifasico": false},
+}
+
 var modo_transicion := "legacy_activo" # "legacy_activo" | "estricto"
-var nodos: Dictionary = {} # id(int) -> {id, tipo, p: Vector2, altura_anclaje, giro, via, radio_servicio, edificio_id, mob_id}
+var nodos: Dictionary = {} # id(int) -> {id, tipo, p: Vector2, altura_anclaje, giro, via, radio_servicio, edificio_id, mob_id, variante, anclajes_locales, meta}
 var cables: Dictionary = {} # id(int) -> {id, a_id, b_id, auto: bool}
 var energizados: Dictionary = {} # id(int) -> bool
+var pares_bloqueados: Dictionary = {} # "min:max" -> true (desconexiones manuales que no deben autoreconectarse)
 var revision := 0
 var _sig_nodo := 1
 var _sig_cable := 1
+
+static func _clave_par(a_id: int, b_id: int) -> String:
+	return "%d:%d" % [mini(a_id, b_id), maxi(a_id, b_id)]
+
+static func configuracion_variante(tipo: String, variante := "estandar") -> Dictionary:
+	var base: Dictionary = (VARIANTES_BASE.get(tipo, VARIANTES_BASE["farol"]) as Dictionary).duplicate(true)
+	base["variante"] = variante if not variante.is_empty() else "estandar"
+	return base
 
 func limpiar() -> void:
 	nodos.clear()
 	cables.clear()
 	energizados.clear()
+	pares_bloqueados.clear()
 	modo_transicion = "legacy_activo"
 	_sig_nodo = 1
 	_sig_cable = 1
 	revision += 1
 
-func registrar_nodo(tipo: String, p: Vector2, altura_anclaje := -1.0, via := -1, edificio_id := -1, mob_id := -1, id_fijo := -1, giro := 0.0) -> Dictionary:
+func registrar_nodo(tipo: String, p: Vector2, altura_anclaje := -1.0, via := -1, edificio_id := -1, mob_id := -1, id_fijo := -1, giro := 0.0, variante := "estandar", anclajes_locales: Array = [], meta: Dictionary = {}) -> Dictionary:
 	if tipo not in ["subestacion", "poste_electrico", "farol"] or not p.is_finite():
 		return {}
 	var nid := id_fijo if id_fijo > 0 else _sig_nodo
@@ -41,8 +57,10 @@ func registrar_nodo(tipo: String, p: Vector2, altura_anclaje := -1.0, via := -1,
 		_sig_nodo = id_fijo + 1
 	elif id_fijo <= 0:
 		_sig_nodo += 1
-	var alt := altura_anclaje if altura_anclaje > 0.0 else float(ALTURA_ANCLAJE.get(tipo, 5.05))
-	var rad := RADIO_SUBESTACION if tipo == "subestacion" else (RADIO_POSTE if tipo == "poste_electrico" else 0.0)
+	var cfg := configuracion_variante(tipo, variante)
+	var alt := altura_anclaje if altura_anclaje > 0.0 else float(cfg.get("altura_anclaje", ALTURA_ANCLAJE.get(tipo, 5.05)))
+	var rad := float(meta.get("radio_servicio", cfg.get("radio_servicio", 0.0)))
+	var anclajes: Array = anclajes_locales.duplicate(true) if not anclajes_locales.is_empty() else (cfg.get("anclajes_locales", [Vector3.ZERO]) as Array).duplicate(true)
 	var n := {
 		"id": nid,
 		"tipo": tipo,
@@ -53,6 +71,9 @@ func registrar_nodo(tipo: String, p: Vector2, altura_anclaje := -1.0, via := -1,
 		"radio_servicio": rad,
 		"edificio_id": edificio_id,
 		"mob_id": mob_id,
+		"variante": str(cfg.variante),
+		"anclajes_locales": anclajes,
+		"meta": meta.duplicate(true),
 	}
 	nodos[nid] = n
 	if tipo == "subestacion" and modo_transicion == "legacy_activo":
@@ -60,6 +81,41 @@ func registrar_nodo(tipo: String, p: Vector2, altura_anclaje := -1.0, via := -1,
 	recalcular_energia()
 	revision += 1
 	return n
+
+func puntos_anclaje_mundo(nodo_id: int, altura_fn: Callable = Callable()) -> Array[Vector3]:
+	var out: Array[Vector3] = []
+	if not nodos.has(nodo_id):
+		return out
+	var n: Dictionary = nodos[nodo_id]
+	var p2: Vector2 = n.p
+	var h_base := float(n.altura_anclaje) + (float(altura_fn.call(p2)) if altura_fn.is_valid() else 0.0)
+	var g_n := float(n.get("giro", 0.0))
+	var anclajes: Array = n.get("anclajes_locales", [])
+	if anclajes.is_empty():
+		var cfg := configuracion_variante(str(n.tipo), str(n.get("variante", "estandar")))
+		anclajes = cfg.get("anclajes_locales", [Vector3.ZERO])
+	for al_v: Variant in anclajes:
+		var lv := al_v as Vector3 if al_v is Vector3 else Vector3.ZERO
+		var rot2 := Vector2(lv.x, lv.z).rotated(g_n)
+		out.append(Vector3(p2.x + rot2.x, h_base + lv.y, p2.y + rot2.y))
+	return out
+
+func buscar_cable_cerca(p: Vector2, radio := 2.6) -> int:
+	var best_id := -1
+	var best_d := radio
+	for cid_v: Variant in cables:
+		var cid := int(cid_v)
+		var cb: Dictionary = cables[cid]
+		var na: Dictionary = nodos.get(int(cb.a_id), {})
+		var nb: Dictionary = nodos.get(int(cb.b_id), {})
+		if na.is_empty() or nb.is_empty():
+			continue
+		var q := Geometry2D.get_closest_point_to_segment(p, na.p as Vector2, nb.p as Vector2)
+		var d := p.distance_to(q)
+		if d < best_d:
+			best_d = d
+			best_id = cid
+	return best_id
 
 func quitar_nodo(id: int) -> bool:
 	if not nodos.erase(id):
@@ -72,6 +128,15 @@ func quitar_nodo(id: int) -> bool:
 			borrar_c.append(cid)
 	for cid: int in borrar_c:
 		cables.erase(cid)
+	var pb_rm: Array[String] = []
+	var pref_a := "%d:" % id
+	var suf_b := ":%d" % id
+	for kp: Variant in pares_bloqueados:
+		var ks := str(kp)
+		if ks.begins_with(pref_a) or ks.ends_with(suf_b):
+			pb_rm.append(ks)
+	for kp_r: String in pb_rm:
+		pares_bloqueados.erase(kp_r)
 	energizados.erase(id)
 	recalcular_energia()
 	revision += 1
@@ -173,9 +238,14 @@ func validar_cable(a_id: int, b_id: int, obstaculos: Array = [], altura_fn: Call
 	return ""
 
 func conectar(a_id: int, b_id: int, es_auto := false, obstaculos: Array = [], altura_fn: Callable = Callable()) -> Dictionary:
+	var k_par := _clave_par(a_id, b_id)
+	if es_auto and pares_bloqueados.has(k_par):
+		return {"error": "Conexión desconectada manualmente"}
 	var err := validar_cable(a_id, b_id, obstaculos, altura_fn)
 	if not err.is_empty():
 		return {"error": err}
+	if not es_auto:
+		pares_bloqueados.erase(k_par)
 	var cid := _sig_cable
 	_sig_cable += 1
 	var cb := {"id": cid, "a_id": a_id, "b_id": b_id, "auto": es_auto}
@@ -184,9 +254,13 @@ func conectar(a_id: int, b_id: int, es_auto := false, obstaculos: Array = [], al
 	revision += 1
 	return cb
 
-func desconectar(cable_id: int) -> bool:
-	if not cables.erase(cable_id):
+func desconectar(cable_id: int, manual := true) -> bool:
+	if not cables.has(cable_id):
 		return false
+	var cb: Dictionary = cables[cable_id]
+	if manual:
+		pares_bloqueados[_clave_par(int(cb.a_id), int(cb.b_id))] = true
+	cables.erase(cable_id)
 	recalcular_energia()
 	revision += 1
 	return true
@@ -239,6 +313,8 @@ func autoconectar_nodo(nodo_id: int, obstaculos: Array = [], max_enlaces := 2, a
 				continue
 		var d := p_orig.distance_to(n_dst.p as Vector2)
 		if d > DIST_AUTO_CABLE or d < DIST_MIN_CABLE:
+			continue
+		if pares_bloqueados.has(_clave_par(nodo_id, oid)):
 			continue
 		if not validar_cable(nodo_id, oid, obstaculos, altura_fn).is_empty():
 			continue
@@ -384,8 +460,15 @@ func sincronizar_desde_ciudad(objetos: Dictionary, mobiliario: Dictionary, subes
 			var nid_m := int(por_mob[mid])
 			nodos[nid_m].p = mp
 			nodos[nid_m].giro = mg
+			if m.has("variante"):
+				nodos[nid_m]["variante"] = str(m.get("variante", "estandar"))
+			if m.has("anclajes_locales") and m.get("anclajes_locales") is Array:
+				nodos[nid_m]["anclajes_locales"] = (m.get("anclajes_locales") as Array).duplicate(true)
 		else:
-			var nm := registrar_nodo(t, mp, -1.0, int(m.get("via", -1)), -1, mid, -1, mg)
+			var var_m := str(m.get("variante", "estandar"))
+			var anc_m: Array = m.get("anclajes_locales", []) if m.get("anclajes_locales") is Array else []
+			var meta_m: Dictionary = m.get("meta_electrica", {}) if m.get("meta_electrica") is Dictionary else {}
+			var nm := registrar_nodo(t, mp, -1.0, int(m.get("via", -1)), -1, mid, -1, mg, var_m, anc_m, meta_m)
 			if not nm.is_empty():
 				nuevos.append(int(nm.id))
 	# Retirar nodos y cables asociados de objetos eliminados.
@@ -444,10 +527,11 @@ func exportar() -> Dictionary:
 		var cb: Dictionary = cables[int(cid_v)]
 		out_c.append(cb.duplicate(true))
 	return {
-		"version": 1,
+		"version": 2,
 		"modo_transicion": modo_transicion,
 		"nodos": out_n,
 		"cables": out_c,
+		"pares_bloqueados": pares_bloqueados.keys(),
 	}
 
 func importar(datos: Dictionary) -> void:
@@ -470,5 +554,9 @@ func importar(datos: Dictionary) -> void:
 			cables[cid] = c_raw.duplicate(true)
 			if cid >= _sig_cable:
 				_sig_cable = cid + 1
+	var pb_raw: Variant = datos.get("pares_bloqueados", [])
+	if pb_raw is Array:
+		for pk: Variant in pb_raw:
+			pares_bloqueados[str(pk)] = true
 	recalcular_energia()
 	revision += 1
