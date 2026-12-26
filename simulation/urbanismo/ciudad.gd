@@ -54,6 +54,12 @@ var controles_cruce := {}
 var senales := {}
 var mobiliario := {}
 var pavimentos := {}
+var pavimentos_trazos: Array[Dictionary] = []
+var pasos_peatonales := {}
+var electricidad := {version=1,modo_transicion="legacy_activo",nodos=[],cables=[]}
+var volumen_ocupado: Callable
+var extra_ocupado: Callable
+const Huellas = preload("res://simulation/vehicles/huellas.gd")
 const TIPOS_PAVIMENTO := ["asfalto","hormigon","adoquin","maicillo","tierra","cesped"]
 const PASO_PAVIMENTO := 1.0
 var siguiente_extra := 1
@@ -232,7 +238,28 @@ func trazar(a: Vector2,b: Vector2,tipo := "Calle",control := Vector2.INF,recuper
 			v.error = "Une el extremo al eje de la vía"
 	if not v.error and not recuperando:
 		v.error = _validar_cortes(v)
+		if not v.error:
+			v.error = _ocupacion_vial(v)
 	return v
+
+func _ocupacion_vial(v: Dictionary) -> String:
+	var ancho := maxf(v.ancho*.5,v.calzada*.5+float(v.get("acera_cfg",{}).get("ancho",0.)))
+	for o: Dictionary in volumenes():
+		if not v.caja.grow(o.tam.length()).has_point(o.p):
+			continue
+		var curva: Curve2D = v.curva
+		var s := curva.get_closest_offset(o.p)
+		var radio: float = o.tam.length()+ancho
+		var desde := maxf(0.,s-radio)
+		var hasta := minf(v.largo,s+radio)
+		var caja := Huellas.objeto(o)
+		while desde<hasta:
+			var p := curva.sample_baked(desde)
+			desde = minf(hasta,desde+.5)
+			var q := curva.sample_baked(desde)
+			if p!=q and caja.toca(Huellas.Caja.new(-1,(p+q)*.5,q-p,p.distance_to(q)*.5+.12,ancho+.1)):
+				return "La vía invade %s #%d"%[o.get("tipo","elemento"),o.get("id",o.get("padre",-1))]
+	return ""
 
 func _validar_cortes(v: Dictionary) -> String:
 	var estaciones := [0.,v.largo]
@@ -348,6 +375,11 @@ func proponer(tipo: String,p: Vector2,giro: float,ajuste := true,tam := Vector2(
 		for i in range(-24,25):
 			if distancia(o,v.curva.sample_baked(s+i))<v.ancho*.5+.25:
 				o.error = "Carretera ocupada"
+	for extra: Dictionary in volumenes():
+		if extra.get("clase")=="obra":
+			continue
+		if Huellas.objeto(o).toca(Huellas.objeto(extra)) or (not parcela and invade_acceso(o,extra)):
+			o.error = "Espacio o acceso ocupado"
 	return o
 
 func invade_acceso(casa: Dictionary, otro: Dictionary) -> bool:
@@ -419,6 +451,7 @@ func configurar_acera(via_id: int, cfg: Dictionary) -> bool:
 	return true
 
 func configurar_cruce(nodo: Vector2i, cfg: Dictionary) -> bool:
+	var antes := _detalles()
 	var tipo_c: String = str(cfg.get("tipo","ninguno"))
 	if tipo_c not in ["ninguno","pare","ceda","semaforo"]:
 		return false
@@ -431,16 +464,11 @@ func configurar_cruce(nodo: Vector2i, cfg: Dictionary) -> bool:
 			fase_offset=float(cfg.get("fase_offset",0.)),
 			prioritaria_via=int(cfg.get("prioritaria_via",-1)),
 		}
-	revision += 1
-	red.reconstruir(vias,mapa)
-	detalle_modificado.emit()
+	_registrar_detalles(antes)
 	return true
 
 func quitar_control_cruce(nodo: Vector2i) -> void:
-	if controles_cruce.erase(nodo):
-		revision += 1
-		red.reconstruir(vias,mapa)
-		detalle_modificado.emit()
+	eliminar_entidad({clase="control",id=nodo})
 
 const TIPOS_SENAL := [
 	"pare","ceda","vel_max","dir_obligatoria","sentido_unico","no_entrar",
@@ -455,20 +483,16 @@ func colocar_senal(tipo_s: String, p: Vector2, giro_s := 0., via_id := -1, valor
 		var c_ref := cerca(p)
 		if c_ref.id>=0 and c_ref.d<=14.:
 			via_id = int(c_ref.id)
+	var antes := _detalles()
 	var id_s := siguiente_extra
 	siguiente_extra += 1
 	var s := {id=id_s,tipo=tipo_s,p=p,giro=giro_s,via=via_id,signo=signo,valor=valor,texto=texto}
 	senales[id_s] = s
-	revision += 1
-	detalle_modificado.emit()
+	_registrar_detalles(antes)
 	return s
 
 func quitar_senal(id_s: int) -> bool:
-	if not senales.erase(id_s):
-		return false
-	revision += 1
-	detalle_modificado.emit()
-	return true
+	return quitar_extra("senal",id_s)
 
 const TIPOS_MOBILIARIO := [
 	"farol","poste_electrico","basurero","banca","paradero","bolardo",
@@ -510,6 +534,9 @@ func pintar_pavimento(centro: Vector2, radio: float, tipo_p: String, forma := "r
 					pavimentos[k] = tipo_p
 					cambiados += 1
 	if cambiados > 0:
+		pavimentos_trazos.append({id=pavimentos_trazos.size()+1,op="borrar" if quitar else "pintar",
+			forma="circulo" if es_redondo else "cuadrado",tipo=tipo_p,centro=centro,radio=r,
+			giro=0.,dureza=1.,puntos=PackedVector2Array(),ajustar_parcelas=false})
 		revision += 1
 		detalle_modificado.emit()
 	return cambiados
@@ -625,8 +652,21 @@ static func tam_extra(o: Dictionary) -> Vector2:
 
 static func geometria(o: Dictionary) -> Dictionary:
 	var catalogo: Script = CatEdif
+	if catalogo.has_method("descriptor"):
+		var d: Dictionary = catalogo.call("descriptor",o.tipo,int(o.get("variante",0)))
+		d.solidos = []
+		for caja: Dictionary in d.get("huella_solida",[]):
+			d.solidos.append({p=caja.centro,tam=caja.tam,giro=caja.get("giro",0.)})
+		return d
 	if catalogo.has_method("geometria_local"):
 		return catalogo.call("geometria_local",o.tipo,int(o.get("variante",0)))
+	if o.tipo=="P06":
+		var zonas := []
+		for x in [-1,1]:
+			for y in [-1,1]:
+				var ext: Vector2 = o.tam*.5-Vector2.ONE*2.
+				zonas.append(Rect2(Vector2(x,y)*(ext*.5+Vector2.ONE*1.7)-ext*.5,ext))
+		return {solidos=[{p=Vector2.ZERO,tam=Vector2(3.,3.)}],zonas_mobiliario=zonas}
 	return {}
 
 func volumenes() -> Array[Dictionary]:
@@ -643,7 +683,7 @@ func volumenes() -> Array[Dictionary]:
 	for coleccion: Dictionary in [mobiliario,senales]:
 		for o: Dictionary in coleccion.values():
 			if o.tipo!="resalto":
-				r.append({id=o.id,p=o.p,tam=tam_extra(o),giro=o.get("giro",0.)})
+				r.append({id=o.id,tipo=o.tipo,p=o.p,tam=tam_extra(o),giro=o.get("giro",0.)})
 	return r
 
 func validar_mobiliario(p: Vector2, tipo_m: String) -> String:
@@ -665,6 +705,10 @@ func validar_mobiliario(p: Vector2, tipo_m: String) -> String:
 	for o: Dictionary in objetos.values():
 		if o.clase!="obra":
 			continue
+		if o.tipo=="P06" and distancia(o,p)<=0.:
+			if _zona_publica(o,{p=p,giro=0.,tam=tam_extra({tipo=tipo_m})}):
+				continue
+			return "Zona reservada o de circulación"
 		if distancia(o,p)<0.15:
 			return "Sobre una construcción"
 		if int(o.via)>=0 and p.distance_to(Geometry2D.get_closest_point_to_segment(p,o.acceso,o.frente))<1.25:
@@ -673,74 +717,233 @@ func validar_mobiliario(p: Vector2, tipo_m: String) -> String:
 			return "No bloquear entrada vehicular"
 	return ""
 
-func colocar_mobiliario(tipo_m: String, p: Vector2, giro_m := 0., via_id := -1, validar := true) -> Dictionary:
-	if validar and validar_mobiliario(p,tipo_m)!="":
-		return {}
-	if via_id<0:
-		var c_ref := cerca(p)
-		if c_ref.id>=0 and c_ref.d<=16.:
-			via_id = int(c_ref.id)
-	var id_m := siguiente_extra
-	siguiente_extra += 1
-	var m := {id=id_m,tipo=tipo_m,p=p,giro=giro_m,via=via_id}
-	mobiliario[id_m] = m
-	revision += 1
-	detalle_modificado.emit()
-	return m
+func _detalles() -> Dictionary:
+	return {mob=mobiliario.duplicate(true),sen=senales.duplicate(true),ctrl=controles_cruce.duplicate(true),
+		pasos=pasos_peatonales.duplicate(true),red=electricidad.duplicate(true)}
 
-func quitar_mobiliario(id_m: int) -> bool:
-	if not mobiliario.erase(id_m):
-		return false
+func _restaurar_detalles(datos: Dictionary) -> void:
+	mobiliario = datos.mob.duplicate(true)
+	senales = datos.sen.duplicate(true)
+	controles_cruce = datos.ctrl.duplicate(true)
+	pasos_peatonales = datos.pasos.duplicate(true)
+	electricidad = datos.red.duplicate(true)
+
+func _registrar_detalles(antes: Dictionary) -> void:
+	var despues := _detalles()
+	futuros.clear()
+	historial.append([{clase="detalle",antes=antes,despues=despues},true])
+	if historial.size()>30:
+		historial.pop_front()
+	_notificar_detalles(antes)
+
+func _notificar_detalles(antes: Dictionary) -> void:
 	revision += 1
+	if antes.ctrl!=controles_cruce or antes.sen!=senales:
+		red.reconstruir(vias,mapa)
 	detalle_modificado.emit()
+
+func actualizar_electricidad(datos: Dictionary) -> void:
+	if electricidad==datos:
+		return
+	var antes := _detalles()
+	electricidad = datos.duplicate(true)
+	_registrar_detalles(antes)
+
+func _desconectar(campo: String,id: int) -> void:
+	var borrar := {}
+	for n: Dictionary in electricidad.get("nodos",[]):
+		if n.get(campo,-1)==id:
+			borrar[n.id] = true
+	if borrar.is_empty():
+		return
+	electricidad.nodos = electricidad.nodos.filter(func(n: Dictionary) -> bool: return not borrar.has(n.id))
+	electricidad.cables = electricidad.cables.filter(func(b: Dictionary) -> bool: return not borrar.has(b.a_id) and not borrar.has(b.b_id))
+	electricidad.erase("suministro")
+
+func configurar_paso_peatonal(nodo: Vector2i,via_id: int,signo_hacia: int,modo: String) -> bool:
+	if not nodos.get(nodo,{}).has(via_id) or modo not in ["auto","forzar","desactivar"] or absi(signo_hacia)!=1:
+		return false
+	var antes := _detalles()
+	if not pasos_peatonales.has(nodo):
+		pasos_peatonales[nodo] = {}
+	pasos_peatonales[nodo]["%d_%d"%[via_id,signo_hacia]] = modo
+	_registrar_detalles(antes)
 	return true
 
-func quitar_extra_cerca(p: Vector2, radio := 2.8) -> String:
-	var best_s := -1
-	var d_s := radio
-	for sid_v: Variant in senales:
-		var sid := int(sid_v)
-		var d: float = p.distance_to(senales[sid].p)
-		if d < d_s:
-			d_s = d
-			best_s = sid
-	if best_s >= 0:
-		var tipo_s := str(senales[best_s].tipo)
-		senales.erase(best_s)
-		revision += 1
-		detalle_modificado.emit()
-		return "Señal %s retirada" % tipo_s
-	var best_m := -1
-	var d_m := radio
-	for mid_v: Variant in mobiliario:
-		var mid := int(mid_v)
-		var d: float = p.distance_to(mobiliario[mid].p)
-		if d < d_m:
-			d_m = d
-			best_m = mid
-	if best_m >= 0:
-		var tipo_m := str(mobiliario[best_m].tipo)
-		mobiliario.erase(best_m)
-		revision += 1
-		detalle_modificado.emit()
-		return "Mobiliario %s retirado" % tipo_m
-	var best_k := Vector2i.ZERO
-	var d_k := 6.0
-	var hallado := false
-	for k: Vector2i in controles_cruce:
-		var d: float = p.distance_to(Vector2(k.x, k.y))
-		if d < d_k:
-			d_k = d
-			best_k = k
-			hallado = true
-	if hallado:
-		var tipo_c := str(controles_cruce[best_k].tipo)
-		controles_cruce.erase(best_k)
-		revision += 1
-		red.reconstruir(vias, mapa)
-		detalle_modificado.emit()
-		return "Control %s retirado del cruce" % tipo_c
+func _preparar_item(item: Dictionary) -> Dictionary:
+	var m := item.duplicate(true)
+	if m.get("extra") is Dictionary:
+		m.merge(m.extra)
+		m.erase("extra")
+	m.merge({giro=0.,via=-1,padre=-1,variante=0,propiedades={}})
+	m.tam = tam_extra(m)
+	if m.via<0:
+		var ref := cerca(m.p)
+		if ref.id>=0 and ref.d<=16.:
+			m.via = ref.id
+	for o: Dictionary in objetos.values():
+		if o.clase=="obra" and o.tipo=="P06" and distancia(o,m.p)<=0.:
+			m.padre = o.id
+	return m
+
+func validar_lote(items: Array) -> String:
+	if items.is_empty():
+		return "Selección vacía"
+	var cajas := volumenes()
+	for item: Variant in items:
+		if not item is Dictionary or not item.get("p") is Vector2 or not item.get("tipo") is String:
+			return "Elemento inválido"
+		var error := validar_mobiliario(item.p,item.tipo)
+		if error:
+			return error
+		var m := _preparar_item(item)
+		if not is_finite(m.giro) or not m.tam.is_finite() or m.tam.x<=0 or m.tam.y<=0 or (m.via>=0 and not vias.has(m.via)):
+			return "Geometría o vía inválida"
+		var a := Huellas.objeto(m)
+		for caja: Dictionary in cajas:
+			if a.toca(Huellas.objeto(caja)):
+				return "Espacio ocupado por %s #%d"%[caja.get("tipo","elemento"),caja.get("id",0)]
+		if m.padre>=0:
+			var padre: Dictionary = objetos.get(m.padre,{})
+			if padre.is_empty() or padre.tipo!="P06" or not _zona_publica(padre,m):
+				return "Fuera del área editable de la plaza"
+		if volumen_ocupado.is_valid() and volumen_ocupado.call(m):
+			return "Espacio ocupado por un vehículo o su maniobra"
+		cajas.append(m)
 	return ""
+
+func _zona_publica(o: Dictionary,m: Dictionary) -> bool:
+	var geo := geometria(o)
+	var centro: Vector2 = (m.p-o.p).rotated(-o.giro)
+	var ext: Vector2 = Vector2.RIGHT.rotated(m.giro-o.giro).abs()*m.tam.x*.5+Vector2.DOWN.rotated(m.giro-o.giro).abs()*m.tam.y*.5
+	var rect := Rect2(centro-ext,ext*2.)
+	for zona: Rect2 in geo.get("zonas_mobiliario",[]):
+		if zona.encloses(rect):
+			return true
+	return false
+
+func colocar_lote_mobiliario(items: Array[Dictionary],metadatos := {}) -> Array[int]:
+	var ids: Array[int] = []
+	rechazo = validar_lote(items)
+	if rechazo:
+		return ids
+	var antes := _detalles()
+	for item in items:
+		var m := _preparar_item(item)
+		m.id = siguiente_extra
+		siguiente_extra += 1
+		mobiliario[m.id] = m
+		ids.append(m.id)
+	if metadatos.get("red_electrica") is Dictionary:
+		electricidad = metadatos.red_electrica.duplicate(true)
+	_registrar_detalles(antes)
+	return ids
+
+func confirmar_lote(items: Array) -> bool:
+	var lote: Array[Dictionary] = []
+	lote.assign(items)
+	return not colocar_lote_mobiliario(lote).is_empty()
+
+func colocar_mobiliario(tipo_m: String, p: Vector2, giro_m := 0., via_id := -1, validar := true) -> Dictionary:
+	var item := {tipo=tipo_m,p=p,giro=giro_m,via=via_id}
+	if validar:
+		var ids := colocar_lote_mobiliario([item])
+		return mobiliario[ids[0]] if not ids.is_empty() else {}
+	var antes := _detalles()
+	var m := _preparar_item(item)
+	m.id = siguiente_extra
+	siguiente_extra += 1
+	mobiliario[m.id] = m
+	_registrar_detalles(antes)
+	return m
+
+func extra_cerca(p: Vector2,radio := 2.8) -> Dictionary:
+	var mejor := {}
+	var minimo := radio
+	for clase in ["senal","mobiliario"]:
+		var lista := senales if clase=="senal" else mobiliario
+		for o: Dictionary in lista.values():
+			var d := p.distance_to(o.p)
+			if d<minimo or (is_equal_approx(d,minimo) and o.id<mejor.get("id",2147483647)):
+				mejor = {clase=clase,id=o.id,p=o.p,giro=o.giro,tam=tam_extra(o),etiqueta=o.tipo}
+				minimo = d
+	return mejor
+
+func seleccionar_entidad(p: Vector2) -> Dictionary:
+	var extra := extra_cerca(p,1.5)
+	if not extra.is_empty():
+		return extra
+	for k: Vector2i in controles_cruce:
+		if Vector2(k).distance_to(p)<2.:
+			return {clase="control",id=k,p=Vector2(k),giro=0.,tam=Vector2(3,3),etiqueta=controles_cruce[k].tipo}
+	var id := seleccionar(p)
+	if id<=0:
+		return {clase="ninguna",id=-1,p=p,giro=0.,tam=Vector2.ZERO,etiqueta=""}
+	var o: Dictionary = objetos[id]
+	return {clase=o.clase,id=id,p=o.get("p",p),giro=o.get("giro",0.),tam=o.get("tam",Vector2.ONE*o.get("ancho",0.)),etiqueta=o.tipo}
+
+func validar_eliminacion(sel: Dictionary) -> String:
+	var id: Variant = sel.get("id",-1)
+	match sel.get("clase",""):
+		"mobiliario","senal":
+			var lista := mobiliario if sel.clase=="mobiliario" else senales
+			if not lista.has(id):
+				return "Objeto inexistente"
+			if extra_ocupado.is_valid() and extra_ocupado.call(id):
+				return "Objeto en uso"
+		"control":
+			if not controles_cruce.has(id):
+				return "Control inexistente"
+		"via","obra","solar":
+			if not objetos.has(id) or objetos[id].clase!=sel.clase or objetos[id].get("edificio",0):
+				return "Construcción inexistente u ocupada"
+			if ocupacion.is_valid() and ocupacion.call(id):
+				return "Vehículo o reserva activa"
+			for m: Dictionary in mobiliario.values():
+				if _depende(m,objetos[id]) and extra_ocupado.is_valid() and extra_ocupado.call(m.id):
+					return "Elemento dependiente en uso"
+		_:
+			return "Sin selección"
+	return ""
+
+func _depende(m: Dictionary,o: Dictionary) -> bool:
+	return (o.clase=="via" and m.via==o.id) or m.get("padre",-1)==o.id
+
+func eliminar_entidad(sel: Dictionary) -> bool:
+	rechazo = validar_eliminacion(sel)
+	if rechazo:
+		return false
+	if sel.clase in ["obra","via","solar"]:
+		_registrar(objetos[sel.id],false)
+		return true
+	var antes := _detalles()
+	match sel.clase:
+		"mobiliario":
+			mobiliario.erase(sel.id)
+			_desconectar("mob_id",sel.id)
+		"senal": senales.erase(sel.id)
+		"control": controles_cruce.erase(sel.id)
+	_registrar_detalles(antes)
+	return true
+
+func quitar_extra(clase: String,id: int) -> bool:
+	return eliminar_entidad({clase=clase,id=id})
+
+func quitar_mobiliario(id_m: int) -> bool:
+	return quitar_extra("mobiliario",id_m)
+
+func quitar_extra_cerca(p: Vector2, radio := 2.8) -> String:
+	var sel := extra_cerca(p,radio)
+	if sel.is_empty():
+		var minimo := 6.
+		for k: Vector2i in controles_cruce:
+			var d := Vector2(k).distance_to(p)
+			if d<minimo:
+				sel = {clase="control",id=k,etiqueta=controles_cruce[k].tipo}
+				minimo = d
+	if sel.is_empty() or not eliminar_entidad(sel):
+		return ""
+	return "Retirado %s"%sel.etiqueta
 
 ## Distribuye automáticamente alumbrado, basureros, bancas, hidrantes y letreros
 ## coherentes sobre las veredas de una vía sin bloquear accesos ni calzadas.
@@ -855,6 +1058,8 @@ func convertir(id: int,tipo: String,perfil: String,inversa := false) -> Dictiona
 		nueva.error = OCUPADA
 	elif nueva.ancho>base.ancho:
 		nueva.error = _validar_ampliacion(nueva)
+	if not nueva.error and nueva.ancho>base.ancho:
+		nueva.error = _ocupacion_vial(nueva)
 	if not nueva.error:
 		nueva.error = _validar_red(nueva)
 	return nueva
@@ -916,6 +1121,12 @@ func _validar_red(v: Dictionary) -> String:
 	return ""
 
 func confirmar(o: Dictionary) -> bool:
+	rechazo = str(o.get("error",""))
+	if o.get("revision",-1)!=revision and rechazo.is_empty():
+		rechazo = "Propuesta desactualizada"
+	if o.get("clase","") in ["obra","solar"] and volumen_ocupado.is_valid() and volumen_ocupado.call(o):
+		o.error = "Vehículo o maniobra en la ubicación"
+		rechazo = o.error
 	if o.is_empty() or o.error!="" or o.revision!=revision:
 		return false
 	if o.get("conversion",false):
@@ -930,6 +1141,7 @@ func confirmar(o: Dictionary) -> bool:
 		return true
 	if o.clase=="via" and validar_union.is_valid():
 		o.error = validar_union.call(o)
+		rechazo = o.error
 		if o.error:
 			return false
 	if o.id!=siguiente:
@@ -952,10 +1164,8 @@ func talar(puntos: Array) -> bool:
 	return true
 
 func demoler(id: int) -> void:
-	if ocupacion.is_valid() and ocupacion.call(id):
-		return
-	if objetos.has(id) and not objetos[id].get("edificio",0):
-		_registrar(objetos[id],false)
+	if objetos.has(id):
+		eliminar_entidad({id=id,clase=objetos[id].clase})
 
 func _registrar(o: Dictionary,alta: bool,anterior := {}) -> void:
 	futuros.clear()
@@ -987,9 +1197,29 @@ func revertir(rehacer := false) -> void:
 	var destino := historial if rehacer else futuros
 	if not origen.is_empty():
 		var paso: Array = origen.back()
+		if paso[0].clase=="detalle":
+			var estado: Dictionary = paso[0].despues if rehacer else paso[0].antes
+			for id: int in mobiliario:
+				if not estado.mob.has(id) and extra_ocupado.is_valid() and extra_ocupado.call(id):
+					rechazo = "Elemento en uso"
+					return
+			for id: int in estado.mob:
+				if not mobiliario.has(id) and volumen_ocupado.is_valid() and volumen_ocupado.call(estado.mob[id]):
+					rechazo = "Vehículo en la ubicación"
+					return
+			origen.pop_back()
+			destino.append(paso)
+			var antes := _detalles()
+			_restaurar_detalles(estado)
+			_notificar_detalles(antes)
+			return
 		var conversion := paso.size()==3
 		if (conversion or bool(paso[1])!=rehacer) and ocupacion.is_valid() and ocupacion.call(paso[0].id):
 			return
+		if not conversion and bool(paso[1])!=rehacer and paso[0].clase in ["obra","solar","via"]:
+			rechazo = validar_eliminacion(paso[0])
+			if rechazo:
+				return
 		var objeto: Dictionary = paso[2] if conversion and not rehacer else paso[0]
 		if conversion and not _validar_red(objeto).is_empty():
 			return
@@ -1016,7 +1246,16 @@ func _aplicar(o: Dictionary,alta: bool) -> void:
 		return
 	if alta:
 		objetos[o.id] = o
+		if o.has("detalles_previos"):
+			_restaurar_detalles(o.detalles_previos)
+			o.erase("detalles_previos")
 	else:
+		o.detalles_previos = _detalles()
+		for m: Dictionary in mobiliario.values():
+			if _depende(m,o):
+				mobiliario.erase(m.id)
+				_desconectar("mob_id",m.id)
+		_desconectar("edificio_id",o.id)
 		objetos.erase(o.id)
 	if o.clase=="via":
 		if alta:
@@ -1037,6 +1276,7 @@ func _aplicar(o: Dictionary,alta: bool) -> void:
 					vias[brazos.keys()[0]].cortes.erase(clave)
 					nodos.erase(clave)
 					controles_cruce.erase(clave)
+					pasos_peatonales.erase(clave)
 			o.cortes.clear()
 			for sid_v: Variant in senales.keys():
 				if int(senales[sid_v].get("via",-1))==o.id:
@@ -1067,6 +1307,7 @@ func _aplicar(o: Dictionary,alta: bool) -> void:
 	elif o.get("solar",0):
 		objetos[o.solar].edificio = o.id if alta else 0
 	cambio.emit(o,alta)
+	detalle_modificado.emit()
 
 func _dividir(v: Dictionary) -> void:
 	var estaciones := {0.0:Vector2i(v.curva.sample_baked(0).round())}

@@ -36,7 +36,9 @@ func capturar(j: Node,id: String,nombre: String,creado: int) -> Dictionary:
 		uso_carriles=d.uso_carriles.duplicate(),
 		controles_cruce=_guardar_controles(c),
 		senales=_guardar_senales(c),
-		mobiliario=_guardar_mobiliario(c),
+		mobiliario=_guardar_mobiliario(c),siguiente_extra=c.siguiente_extra,
+		red_electrica=c.electricidad.duplicate(true),pasos_peatonales=c.pasos_peatonales.duplicate(true),
+		pavimentos_trazos=c.pavimentos_trazos.duplicate(true),
 		pavimentos=_guardar_pavimentos(c),
 		pavimentos_paso=Ciudad.PASO_PAVIMENTO}
 	s.mundo.hora = j.hora_guardada
@@ -472,7 +474,7 @@ func _cargar_extras(s: Dictionary, c: Ciudad) -> void:
 		for item: Variant in s.mobiliario:
 			if item is Dictionary:
 				var id_m := int(item.get("id",0))
-				c.mobiliario[id_m] = item.duplicate()
+				c.mobiliario[id_m] = item.duplicate(true)
 				max_id = maxi(max_id,id_m)
 	c.pavimentos.clear()
 	if s.get("pavimentos") is Array:
@@ -489,4 +491,12 @@ func _cargar_extras(s: Dictionary, c: Ciudad) -> void:
 							c.pavimentos[Vector2i(px * 2 + dx, pz * 2 + dz)] = tipo_pv
 				else:
 					c.pavimentos[Vector2i(px, pz)] = tipo_pv
-	c.siguiente_extra = maxi(c.siguiente_extra, max_id + 1)
+	c.siguiente_extra = maxi(int(s.get("siguiente_extra",1)),max_id+1)
+	if s.get("red_electrica") is Dictionary:
+		c.electricidad = s.red_electrica.duplicate(true)
+	if s.get("pasos_peatonales") is Dictionary:
+		c.pasos_peatonales = s.pasos_peatonales.duplicate(true)
+	if s.get("pavimentos_trazos") is Array:
+		for trazo: Variant in s.pavimentos_trazos:
+			if trazo is Dictionary:
+				c.pavimentos_trazos.append(trazo.duplicate(true))
