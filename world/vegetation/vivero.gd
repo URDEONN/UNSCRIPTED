@@ -108,3 +108,156 @@ func sotobosque(tipo: int) -> ArrayMesh:
 				var w := .069
 				g.cara(cima-Vector3.RIGHT*w,cima-Vector3.BACK*w,cima+Vector3.RIGHT*w,cima+Vector3.BACK*w,flor,Vector3.UP)
 	return g.malla()
+
+const ESPECIES_ORDEN: Array[String] = [
+	"quillay", "peumo", "boldo", "maiten", "espino", "alamo",
+	"sauce", "pino", "cipres", "arrayan", "canelo", "araucaria"
+]
+const COPAS_ORDEN: Array[String] = ["estandar", "abierta", "columnar", "llorona", "compacta"]
+const EDADES_ORDEN: Array[String] = ["joven", "maduro", "viejo"]
+
+const ESPECIES: Dictionary = {
+	"quillay": {"nombre": "Quillay", "h": 8.4, "r": 3.3, "grosor": 0.28, "copa": Color("546336"), "madera": Color("544334"), "forma": "redonda", "ramas": 14},
+	"peumo": {"nombre": "Peumo", "h": 7.8, "r": 3.5, "grosor": 0.30, "copa": Color("3f532c"), "madera": Color("4a3c2f"), "forma": "amplia", "ramas": 15},
+	"boldo": {"nombre": "Boldo", "h": 6.2, "r": 2.8, "grosor": 0.24, "copa": Color("5d6945"), "madera": Color("5a4a3a"), "forma": "bifurcada", "ramas": 12},
+	"maiten": {"nombre": "Maitén", "h": 8.8, "r": 3.1, "grosor": 0.24, "copa": Color("647341"), "madera": Color("5e5140"), "forma": "semicolgante", "ramas": 14},
+	"espino": {"nombre": "Espino", "h": 5.5, "r": 3.6, "grosor": 0.25, "copa": Color("6b6339"), "madera": Color("46372a"), "forma": "parasol", "ramas": 11},
+	"alamo": {"nombre": "Álamo", "h": 12.6, "r": 1.65, "grosor": 0.22, "copa": Color("6c7c42"), "madera": Color("827564"), "forma": "columnar", "ramas": 16},
+	"sauce": {"nombre": "Sauce", "h": 8.2, "r": 3.4, "grosor": 0.28, "copa": Color("728246"), "madera": Color("5c4b39"), "forma": "llorona", "ramas": 14},
+	"pino": {"nombre": "Pino", "h": 12.0, "r": 2.9, "grosor": 0.26, "copa": Color("364a2e"), "madera": Color("634332"), "forma": "pisos", "ramas": 16},
+	"cipres": {"nombre": "Ciprés", "h": 11.4, "r": 1.35, "grosor": 0.20, "copa": Color("34462f"), "madera": Color("524234"), "forma": "llama", "ramas": 18},
+	"arrayan": {"nombre": "Arrayán", "h": 6.6, "r": 2.7, "grosor": 0.17, "copa": Color("4f6a34"), "madera": Color("a85c38"), "forma": "multitronco", "ramas": 11},
+	"canelo": {"nombre": "Canelo", "h": 9.4, "r": 2.9, "grosor": 0.24, "copa": Color("476233"), "madera": Color("6c6356"), "forma": "piramidal", "ramas": 15},
+	"araucaria": {"nombre": "Araucaria", "h": 13.0, "r": 3.2, "grosor": 0.34, "copa": Color("364c30"), "madera": Color("4d433b"), "forma": "candelabro", "ramas": 12},
+}
+
+static func nombre_especie(especie: String) -> String:
+	if ESPECIES.has(especie):
+		return str(ESPECIES[especie].nombre)
+	return "Quillay"
+
+func arbol_especie(especie: String, semilla: int = 0, copa_modo: String = "estandar", edad: String = "maduro") -> ArrayMesh:
+	var esp_k := especie if ESPECIES.has(especie) else "quillay"
+	var cfg: Dictionary = ESPECIES[esp_k]
+	var c_modo := copa_modo if copa_modo in COPAS_ORDEN else "estandar"
+	var ed := edad if edad in EDADES_ORDEN else "maduro"
+	rng.seed = absi(esp_k.hash()) + semilla * 97 + c_modo.hash() % 31 + 13
+	var g := Geo.new()
+	var esc_h := 0.65 if ed == "joven" else (1.14 if ed == "viejo" else 1.0)
+	var esc_r := 0.72 if ed == "joven" else (1.22 if ed == "viejo" else 1.0)
+	var esc_g := 0.68 if ed == "joven" else (1.28 if ed == "viejo" else 1.0)
+	var mult_copa_r := 1.0
+	match c_modo:
+		"abierta": mult_copa_r = 1.24
+		"columnar": mult_copa_r = 0.62
+		"compacta": mult_copa_r = 0.80
+		"llorona": mult_copa_r = 1.12
+	var h: float = float(cfg.h) * esc_h
+	var r: float = float(cfg.r) * esc_r * mult_copa_r
+	var grosor: float = float(cfg.grosor) * esc_g
+	var copa_col: Color = cfg.copa
+	var madera: Color = cfg.madera
+	var forma: String = str(cfg.forma)
+	var cant_base: int = int(cfg.ramas)
+	var cantidad: int = maxi(6, int(round(float(cant_base) * (0.72 if ed == "joven" else (1.18 if ed == "viejo" else 1.0)))))
+	if forma == "multitronco":
+		var n_tr := 3
+		for ti in n_tr:
+			var ang_t := TAU * float(ti) / float(n_tr) + rng.randf_range(-0.35, 0.35)
+			var inclin := Vector3.RIGHT.rotated(Vector3.UP, ang_t) * rng.randf_range(0.55, 1.05)
+			var ht := h * rng.randf_range(0.76, 1.02)
+			var a_t := Vector3.DOWN * 0.18 + Vector3.RIGHT.rotated(Vector3.UP, ang_t) * 0.14
+			for si in 4:
+				var tf := float(si + 1) / 4.0
+				var b_t := Vector3.UP * ht * tf + inclin * sin(tf * 1.4) + Vector3.RIGHT.rotated(Vector3.UP, ang_t + 1.2) * (0.18 * sin(tf * PI))
+				g.vara(a_t, b_t, grosor * (1.15 - tf * 0.65), grosor * (0.95 - tf * 0.65), madera, 6)
+				a_t = b_t
+			for ri in 4:
+				var dir_r := Vector3.RIGHT.rotated(Vector3.UP, ang_t + ri * 1.55 + rng.randf_range(-0.3, 0.3))
+				var pie_r := a_t - Vector3.UP * rng.randf_range(0.2, 1.4)
+				var punta_r := pie_r + dir_r * r * rng.randf_range(0.42, 0.72) + Vector3.UP * rng.randf_range(0.45, 1.1)
+				g.vara(pie_r, punta_r, grosor * 0.38, 0.02, madera, 5)
+				_ramillete(g, punta_r, r * rng.randf_range(0.32, 0.46), copa_col * rng.randf_range(0.82, 1.12))
+		return g.malla()
+	var desvio_mag := 0.16 if forma in ["columnar", "llama", "pino", "araucaria"] else 0.65
+	var desvio := Vector3.RIGHT.rotated(Vector3.UP, TAU * rng.randf()) * rng.randf_range(0.08, desvio_mag)
+	var alto_tronco := h * (0.92 if forma == "araucaria" else (0.78 if forma in ["pino", "alamo", "llama"] else 0.72))
+	var a := Vector3.DOWN * 0.24
+	for i in 4:
+		var tf := float(i + 1) / 4.0
+		var b := Vector3.UP * (alto_tronco * tf) + desvio * tf
+		g.vara(a, b, grosor * (1.28 - i * 0.26), grosor * (1.02 - i * 0.26), madera, 7)
+		a = b
+	if forma == "candelabro":
+		# Araucaria: tronco desnudo en 65% inferior y brazos curvados hacia arriba en pisos.
+		for piso in 3:
+			var t_p := float(piso) / 2.0
+			var y_p := h * (0.64 + t_p * 0.26)
+			var n_br := 6 - piso
+			var rad_p := r * (1.0 - t_p * 0.28)
+			for bi in n_br:
+				var ang_b := TAU * float(bi) / float(n_br) + float(piso) * 0.55 + rng.randf_range(-0.14, 0.14)
+				var dir_b := Vector3.RIGHT.rotated(Vector3.UP, ang_b)
+				var pie_b := Vector3.UP * y_p + desvio * (y_p / maxf(1.0, alto_tronco))
+				var codo_b := pie_b + dir_b * (rad_p * 0.68) - Vector3.UP * (0.28 - t_p * 0.18)
+				var punta_b := pie_b + dir_b * rad_p + Vector3.UP * (0.75 + t_p * 0.25)
+				g.vara(pie_b, codo_b, grosor * 0.30, grosor * 0.18, madera, 5)
+				g.vara(codo_b, punta_b, grosor * 0.18, 0.04, madera, 4)
+				_ramillete(g, punta_b, rad_p * rng.randf_range(0.32, 0.42), copa_col * (0.76 + t_p * 0.26))
+		_ramillete(g, Vector3.UP * (h * 0.96) + desvio, r * 0.42, copa_col * 1.06)
+		return g.malla()
+	if forma in ["pisos", "piramidal"]:
+		var n_pisos := 5 if forma == "pisos" else 4
+		for p_i in n_pisos:
+			var t_p := float(p_i) / maxf(1.0, float(n_pisos - 1))
+			var y_p := h * (0.28 + t_p * 0.60)
+			var n_br := maxi(3, 5 - int(p_i / 2))
+			var rad_p := r * (1.08 - t_p * 0.72)
+			for bi in n_br:
+				var ang_b := TAU * float(bi) / float(n_br) + float(p_i) * 0.68 + rng.randf_range(-0.22, 0.22)
+				var dir_b := Vector3.RIGHT.rotated(Vector3.UP, ang_b)
+				var pie_b := Vector3.UP * y_p + desvio * (y_p / maxf(1.0, alto_tronco))
+				var caida := -0.35 if (forma == "pisos" or c_modo == "llorona") else 0.15
+				var punta_b := pie_b + dir_b * rad_p + Vector3.UP * caida
+				g.vara(pie_b, punta_b, grosor * 0.26 * (1.0 - t_p * 0.4), 0.025, madera, 4)
+				_ramillete(g, punta_b, maxf(0.68, rad_p * rng.randf_range(0.45, 0.62)), copa_col * (0.70 + t_p * 0.44))
+		_ramillete(g, Vector3.UP * (h * 0.94) + desvio, maxf(0.75, r * 0.34), copa_col * 1.08)
+		return g.malla()
+	for i in cantidad:
+		var t := float(i) / float(cantidad)
+		var dir := Vector3.RIGHT.rotated(Vector3.UP, i * 2.4 + rng.randf_range(-0.32, 0.32))
+		var t_pie := 0.24 + t * 0.54
+		if forma == "parasol":
+			t_pie = 0.48 + t * 0.22
+		elif forma in ["columnar", "llama"]:
+			t_pie = 0.16 + t * 0.68
+		var pie := (Vector3.UP * h + desvio) * t_pie
+		var perfil_r := sqrt(maxf(0.08, 1.0 - t))
+		if forma == "llama":
+			perfil_r = sin(clampf(t, 0.06, 0.96) * PI) * 0.85 + 0.15
+		elif forma == "columnar":
+			perfil_r = 0.65 + 0.35 * sin(clampf(t, 0.08, 0.94) * PI)
+		var ramal := dir * r * perfil_r * rng.randf_range(0.64, 1.12)
+		var elev := h * rng.randf_range(0.10, 0.24)
+		if forma == "llorona" or c_modo == "llorona":
+			var medio_l := pie + ramal * 0.62 + Vector3.UP * h * 0.09
+			var punta_l := medio_l + ramal * 0.38 - Vector3.UP * h * rng.randf_range(0.24, 0.36)
+			g.vara(pie, medio_l, grosor * 0.34, grosor * 0.16, madera, 4)
+			g.vara(medio_l, punta_l, grosor * 0.16, 0.016, madera, 4)
+			_ramillete(g, medio_l, r * rng.randf_range(0.30, 0.42), copa_col * (0.72 + t * 0.40))
+			_ramillete(g, punta_l, r * rng.randf_range(0.28, 0.42), copa_col * (0.78 + t * 0.38))
+			continue
+		if forma == "semicolgante":
+			elev = h * rng.randf_range(-0.04, 0.14)
+		elif forma == "parasol":
+			elev = h * rng.randf_range(0.08, 0.18)
+		elif forma in ["columnar", "llama"]:
+			elev = h * rng.randf_range(0.16, 0.28)
+		var punta := pie + ramal + Vector3.UP * elev
+		var medio := pie.lerp(punta, 0.56) - Vector3.UP * (0.18 if forma != "columnar" else 0.0)
+		g.vara(pie, medio, grosor * 0.38, grosor * 0.22, madera, 5)
+		g.vara(medio, punta, grosor * 0.22, 0.018, madera, 4)
+		var color := copa_col * (0.68 + t * 0.48)
+		var tam_ram := r * (rng.randf_range(0.45, 0.68) if forma in ["columnar", "llama"] else rng.randf_range(0.34, 0.52))
+		_ramillete(g, punta, tam_ram, color)
+	return g.malla()

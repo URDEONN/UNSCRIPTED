@@ -4,6 +4,7 @@ extends SceneTree
 ## Guarda las imágenes bajo res://captures/urbanismo_v2/<fase>/ (excluidas de Git).
 
 const CatEdif = preload("res://simulation/urbanismo/catalogo_edificios.gd")
+const Vivero = preload("res://world/vegetation/vivero.gd")
 
 var _fase := "antes"
 var _out_dir := ""
@@ -133,9 +134,23 @@ func _ejecutar() -> void:
 			c.colocar_mobiliario("poste_electrico", pos_p, c.giro_hacia(-der_c), v_curva, false)
 			s_p += paso_p
 
-	# Hilera de 6 árboles urbanos para catálogo U13.
-	for i in 6:
-		c.colocar_mobiliario("arbol_urbano", Vector2(-54.0 + float(i) * 7.5, yb - 127.0), float(i) * 0.6, -1, false)
+	# Galería de las 12 especies de árboles urbanos en 2 filas de 6 sobre claro despejado (U13).
+	var claros_viv: Array = juego.bosque.seleccionar(Vector2(-33.5, yb - 132.5), 34.0)
+	if not claros_viv.is_empty():
+		c.talar(claros_viv)
+	if juego.terreno.has_method("aplicar_trazo_pavimento"):
+		juego.terreno.aplicar_trazo_pavimento({"op": "pintar", "forma": "cuadrado", "tipo": "cesped", "centro": Vector2(-33.5, yb - 132.5), "radio": 30.0, "radio_z": 13.0, "giro": 0.0, "dureza": 0.25})
+	for i in Vivero.ESPECIES_ORDEN.size():
+		var fila := i / 6
+		var col := i % 6
+		var pos_a := Vector2(-56.0 + float(col) * 9.0, yb - 126.5 - float(fila) * 11.5)
+		var m_a: Dictionary = c.colocar_mobiliario("arbol_urbano", pos_a, float(i) * 0.45, -1, false)
+		if not m_a.is_empty():
+			m_a["especie"] = Vivero.ESPECIES_ORDEN[i]
+			m_a["copa"] = "estandar"
+			m_a["edad"] = "viejo" if (i % 4 == 3) else "maduro"
+			m_a["tamano"] = 1.05
+			m_a["semilla"] = i + 1
 
 	# --- ZONA B: Césped natural vs pintado y pintura circular ---
 	if juego.terreno.has_method("aplicar_trazo_pavimento"):
@@ -160,14 +175,17 @@ func _ejecutar() -> void:
 	_edif_forzado(c, "P07", Vector2(xs_d + 98.0, yd - 15.5), 0.0, 0)
 	_edif_forzado(c, "P10", Vector2(xs_d + 132.0, yd - 16.5), 0.0, 0)
 
-	# Mobiliario de referencia junto a P06 (para comparar fuente y banca integradas vs mobiliario).
+	# Mobiliario de referencia junto a P06 + banca colocada DENTRO de la plaza para U11/U21.
 	c.colocar_mobiliario("fuente_agua", Vector2(xs_d + 76.0, yd - 16.0), 0.0, -1, false)
 	c.colocar_mobiliario("banca", Vector2(xs_d + 76.0, yd - 22.0), 0.0, -1, false)
 	c.colocar_mobiliario("kiosco", Vector2(xs_d + 76.0, yd - 11.0), 0.0, -1, false)
+	var banca_plaza: Dictionary = c.colocar_mobiliario("banca", Vector2(xs_d + 60.0 + 3.0, yd - 18.5 + 3.1), PI * 0.25, -1, false)
+	var jardinera_plaza: Dictionary = c.colocar_mobiliario("jardinera", Vector2(xs_d + 60.0 - 3.1, yd - 18.5 + 3.1), 0.0, -1, false)
 
 	c.avanzar(21.0)
 	juego.editor.reconstruir()
 	juego.editor.obras.refrescar()
+	juego.editor.mobiliario.forzar_reconstruccion()
 	juego.editor.refrescar_capas_urbanas()
 
 	# --- CAPTURAS DIURNAS ---
@@ -212,13 +230,24 @@ func _ejecutar() -> void:
 	await _foto(juego, "14_red_electrica.png", Vector3(52.0, 2.0, yb - 30.0), 34.0, 30.0, -18.0)
 	await _foto(juego, "16_postes_arrastre_calle.png", Vector3(95.0, 1.0, yb - 46.0), 52.0, 42.0, -10.0)
 
-	# U13: Catálogo de árboles urbanos (baseline 2 mallas).
-	await _foto(juego, "15_catalogo_arboles.png", Vector3(-35.0, 2.0, yb - 127.0), 32.0, 28.0, -10.0)
+	# U13: Catálogo completo de 12 especies de árboles urbanos.
+	await _foto(juego, "15_catalogo_arboles.png", Vector3(-33.5, 2.5, yb - 132.5), 42.0, 26.0, -4.0)
 
-	# U11 / U21: Selección y borrado de mobiliario dentro de una plaza (con UI abierta).
+	# U11 / U21: Selección y borrado de mobiliario dentro de una plaza (con UI abierta y resaltado).
 	juego.editor.abrir()
 	juego.editor.elegir(0)
-	await _foto(juego, "17_plaza_seleccion_borrado.png", Vector3(xs_d + 64.0, 0.0, yd - 17.0), 30.0, 36.0, -18.0)
+	if not banca_plaza.is_empty():
+		var ent_sel: Dictionary = juego.editor._buscar_entidad_en(banca_plaza.p as Vector2)
+		juego.editor.sel_entidad = ent_sel
+		juego.editor.elegir(0)
+		juego.editor.detalle.text = "Seleccionado: %s · Supr eliminar · Esc volver" % str(ent_sel.get("etiqueta", ""))
+		var g_hi := preload("res://rendering/geometria.gd").new()
+		juego.editor._dibujar_resaltado_entidad(g_hi, ent_sel)
+		juego.editor.tinta.albedo_color = Color("e2b564")
+		juego.editor.marcas.mesh = g_hi.malla()
+		juego.editor.marcas.show()
+	await _foto(juego, "17_plaza_seleccion_borrado.png", Vector3(xs_d + 61.5, 0.0, yd - 16.5), 26.0, 34.0, -16.0)
+	juego.editor.sel_entidad.clear()
 	juego.editor.abrir()
 
 	# --- CAPTURAS NOCTURNAS ---

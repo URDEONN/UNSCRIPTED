@@ -7,6 +7,7 @@ const Barrio = preload("res://simulation/urbanismo/barrio.gd")
 const Obras = preload("res://world/urbanismo/obras.gd")
 const Arq = preload("res://world/urbanismo/arquitectura.gd")
 const Geo = preload("res://rendering/geometria.gd")
+const Vivero = preload("res://world/vegetation/vivero.gd")
 const MODOS := ["Elegir","Vías","Parcelas","Casas","Comercio","Servicios","Demoler","Tala","Tráfico","Urbano","Suelo"]
 const TALA := 7
 const TRAFICO := 8
@@ -35,6 +36,17 @@ var extra_pos := Vector2.INF
 var extra_giro := 0.0
 var extra_via := -1
 var extra_en_plaza := false
+var arbol_especie := "quillay"
+var arbol_copa := "estandar"
+var arbol_edad := "maduro"
+var arbol_tamano := 1.0
+var arbol_semilla := 1
+var sel_entidad: Dictionary = {}
+var _pendiente_confirmar_borrado: Dictionary = {}
+var _hist_extra_undo: Array[Dictionary] = []
+var _hist_extra_redo: Array[Dictionary] = []
+var _hist_seq := 0
+var _btn_confirmar_borrado: Button = null
 const GRUPOS_CASAS := [
 	["Sur / Rural", ["R01","R02","R03","R05","R10"]],
 	["Urbano Chile", ["R04","R06","R07","R08","R09"]],
@@ -224,6 +236,10 @@ func reiniciar(preparada: Ciudad = null,anteriores: Obras = null) -> void:
 	solares.clear()
 	trazos_suelo.clear()
 	poli_suelo.clear()
+	sel_entidad.clear()
+	_pendiente_confirmar_borrado.clear()
+	_hist_extra_undo.clear()
+	_hist_extra_redo.clear()
 	guias.hide()
 	ciudad = preparada if preparada else Ciudad.new(juego.mapa)
 	if not preparada:
@@ -572,6 +588,8 @@ func elegir(i: int) -> void:
 		for mk: String in m_items:
 			var b := ficha(str(NOMBRES_EXTRA.get(mk,mk)),mk,_elegir_extra.bind(mk))
 			b.descripcion = "Colocar en vereda o plaza · R para girar"
+		if extra_clave == "mob_arbol_urbano":
+			_poblar_controles_arbol()
 		_elegir_extra(extra_clave)
 	elif i==TALA:
 		for radio: int in [0,6,14,24]:
@@ -580,7 +598,12 @@ func elegir(i: int) -> void:
 		boton(panel,"Cancelar",cancelar)
 		_radio_tala(0)
 	elif i==0:
-		if seleccion>0 and ciudad.vias.has(seleccion):
+		_btn_confirmar_borrado = null
+		if not sel_entidad.is_empty() and str(sel_entidad.get("clase", "")) in ["mobiliario", "senal", "control"]:
+			var lbl_sel := boton(panel, "Sel: " + str(sel_entidad.get("etiqueta", "")), func() -> void: pass)
+			lbl_sel.disabled = true
+			boton(panel, "Eliminar seleccionado", func() -> void: _ejecutar_borrado_entidad(sel_entidad, true))
+		elif seleccion>0 and ciudad.vias.has(seleccion):
 			acciones_solar()
 			boton(panel,"Prolongar vía",prolongar)
 			boton(panel,"Convertir",convertir)
@@ -592,9 +615,14 @@ func elegir(i: int) -> void:
 			boton(panel,"Equipar vía",_equipar_via_sel)
 			boton(panel,"Semáforo en cruce",_semaforo_via_sel)
 			cierre = boton(panel,"Cerrar al tráfico",cerrar_via)
+			boton(panel,"Demoler selección",borrar)
 		else:
 			boton(panel,"Terminar obra",terminar)
-		boton(panel,"Demoler selección",borrar)
+			boton(panel,"Demoler selección",borrar)
+		if not _pendiente_confirmar_borrado.is_empty():
+			_btn_confirmar_borrado = boton(panel, "Confirmar borrado", func() -> void: _ejecutar_borrado_entidad(_pendiente_confirmar_borrado, true))
+		boton(panel, "Deshacer", func() -> void: historia(false))
+		boton(panel, "Rehacer", func() -> void: historia(true))
 	indicar()
 	herramientas.actualizar()
 	reset_size.call_deferred()
@@ -680,15 +708,61 @@ func indicar() -> void:
 		b.toggle_mode = true
 		b.set_pressed_no_signal(activa)
 
+func _poblar_controles_arbol() -> void:
+	var b_esp := boton(subbarra, "Especie: " + Vivero.nombre_especie(arbol_especie), func() -> void:
+		var idx := (Vivero.ESPECIES_ORDEN.find(arbol_especie) + 1) % Vivero.ESPECIES_ORDEN.size()
+		arbol_especie = Vivero.ESPECIES_ORDEN[idx]
+		cursor = Vector2.INF
+		elegir(URBANO))
+	b_esp.custom_minimum_size.y = 32
+	b_esp.add_theme_font_size_override("font_size", 13)
+	var b_cop := boton(subbarra, "Copa: " + arbol_copa, func() -> void:
+		var idx := (Vivero.COPAS_ORDEN.find(arbol_copa) + 1) % Vivero.COPAS_ORDEN.size()
+		arbol_copa = Vivero.COPAS_ORDEN[idx]
+		cursor = Vector2.INF
+		elegir(URBANO))
+	b_cop.custom_minimum_size.y = 32
+	b_cop.add_theme_font_size_override("font_size", 13)
+	var b_ed := boton(subbarra, "Edad: " + arbol_edad, func() -> void:
+		var idx := (Vivero.EDADES_ORDEN.find(arbol_edad) + 1) % Vivero.EDADES_ORDEN.size()
+		arbol_edad = Vivero.EDADES_ORDEN[idx]
+		cursor = Vector2.INF
+		elegir(URBANO))
+	b_ed.custom_minimum_size.y = 32
+	b_ed.add_theme_font_size_override("font_size", 13)
+	var b_tam := boton(subbarra, "Tam: %.2f×" % arbol_tamano, func() -> void:
+		var opts: Array[float] = [0.75, 1.0, 1.25]
+		var idx := 0
+		for oi in opts.size():
+			if is_equal_approx(arbol_tamano, opts[oi]):
+				idx = (oi + 1) % opts.size()
+		arbol_tamano = opts[idx]
+		cursor = Vector2.INF
+		elegir(URBANO))
+	b_tam.custom_minimum_size.y = 32
+	b_tam.add_theme_font_size_override("font_size", 13)
+	var b_sem := boton(subbarra, "Sem #%d" % arbol_semilla, func() -> void:
+		arbol_semilla = (arbol_semilla % 9) + 1
+		cursor = Vector2.INF
+		elegir(URBANO))
+	b_sem.custom_minimum_size.y = 32
+	b_sem.add_theme_font_size_override("font_size", 13)
+
 func _elegir_extra(clave: String) -> void:
+	var cambio_arbol := (clave == "mob_arbol_urbano") != (extra_clave == "mob_arbol_urbano")
 	limpiar()
 	extra_clave = clave
+	if modo == URBANO and cambio_arbol:
+		elegir(URBANO)
+		return
 	if clave.begins_with("ctrl_"):
 		detalle.text = "%s · haz clic sobre una intersección"%str(NOMBRES_EXTRA.get(clave,clave))
 	elif clave.begins_with("sig_"):
 		detalle.text = "%s · haz clic junto a una vía · R girar"%str(NOMBRES_EXTRA.get(clave,clave))
 	elif clave.begins_with("pav_"):
 		detalle.text = "Pavimento %s · %s %d m · clic o arrastra sobre el suelo"%[str(NOMBRES_EXTRA.get(clave,clave)), forma_suelo, int(round(radio_suelo * 2.0))]
+	elif clave == "mob_arbol_urbano":
+		detalle.text = "Árbol %s · %s · %s · %.2f× · Sem #%d · R girar"%[Vivero.nombre_especie(arbol_especie), arbol_copa, arbol_edad, arbol_tamano, arbol_semilla]
 	else:
 		detalle.text = "%s · haz clic en vereda/plaza · R girar"%str(NOMBRES_EXTRA.get(clave,clave))
 	indicar()
@@ -749,7 +823,220 @@ func via_ocupada(id: int) -> bool:
 		return true
 	return false
 
+func _etiqueta_mobiliario(m: Dictionary) -> String:
+	var tm := str(m.get("tipo", ""))
+	if tm == "arbol_urbano":
+		var esp_k := str(m.get("especie", "quillay"))
+		return "Árbol (%s) #%d" % [Vivero.nombre_especie(esp_k), int(m.get("id", 0))]
+	return "%s #%d" % [str(NOMBRES_EXTRA.get("mob_" + tm, tm)), int(m.get("id", 0))]
+
+func _buscar_entidad_en(p: Vector2) -> Dictionary:
+	if ciudad.has_method("seleccionar_entidad"):
+		return ciudad.seleccionar_entidad(p)
+	# Prioridad 1: mobiliario urbano (incluyendo elementos dentro de plazas abiertas P06/P07/P10).
+	var mejor_d := 1.9
+	var mejor_m: Dictionary = {}
+	for m: Dictionary in ciudad.mobiliario.values():
+		var dm := p.distance_to(m.p as Vector2)
+		if dm < mejor_d:
+			mejor_d = dm
+			mejor_m = m
+	if not mejor_m.is_empty():
+		return {"clase": "mobiliario", "id": int(mejor_m.id), "p": mejor_m.p, "giro": float(mejor_m.get("giro", 0.0)), "tam": Vector2(1.4, 1.4), "etiqueta": _etiqueta_mobiliario(mejor_m), "datos": mejor_m.duplicate(true)}
+	# Prioridad 2: señales CONASET.
+	mejor_d = 1.6
+	var mejor_s: Dictionary = {}
+	for s: Dictionary in ciudad.senales.values():
+		var ds := p.distance_to(s.p as Vector2)
+		if ds < mejor_d:
+			mejor_d = ds
+			mejor_s = s
+	if not mejor_s.is_empty():
+		return {"clase": "senal", "id": int(mejor_s.id), "p": mejor_s.p, "giro": float(mejor_s.get("giro", 0.0)), "tam": Vector2(1.0, 1.0), "etiqueta": "Señal %s #%d" % [str(mejor_s.tipo), int(mejor_s.id)], "datos": mejor_s.duplicate(true)}
+	# Prioridad 3: controles de cruce.
+	var bd_k := 3.2
+	var mejor_k := Vector2i.ZERO
+	var hallado_k := false
+	for k: Vector2i in ciudad.controles_cruce:
+		var dk := p.distance_to(Vector2(k.x, k.y))
+		if dk < bd_k:
+			bd_k = dk
+			mejor_k = k
+			hallado_k = true
+	if hallado_k:
+		var cfg_k: Dictionary = ciudad.controles_cruce[mejor_k]
+		return {"clase": "control", "id": mejor_k, "p": Vector2(mejor_k.x, mejor_k.y), "giro": 0.0, "tam": Vector2(2.6, 2.6), "etiqueta": "Control %s %s" % [str(cfg_k.get("tipo", "")).to_upper(), str(mejor_k)], "datos": cfg_k.duplicate(true)}
+	# Prioridad 4: obras, solares y vías.
+	var id_obj := ciudad.seleccionar(p)
+	if id_obj == 0:
+		return {"clase": "via", "id": 0, "p": p, "giro": 0.0, "tam": Vector2.ZERO, "etiqueta": "Circuito rural principal"}
+	if id_obj > 0 and ciudad.objetos.has(id_obj):
+		var o: Dictionary = ciudad.objetos[id_obj]
+		var cl := str(o.get("clase", "obra"))
+		var etq := ("Vía #%d" % id_obj) if cl == "via" else ("%s #%d" % [str(NOMBRES_CORTOS_CASAS.get(str(o.get("tipo", "")), o.get("tipo", "Obra"))), id_obj])
+		return {"clase": cl, "id": id_obj, "p": o.p, "giro": float(o.get("giro", 0.0)), "tam": o.get("tam", Vector2(4, 4)), "etiqueta": etq}
+	return {}
+
+func _validar_eliminacion_entidad(ent: Dictionary) -> String:
+	if ent.is_empty():
+		return "Nada seleccionado"
+	if ciudad.has_method("validar_eliminacion"):
+		return ciudad.validar_eliminacion(ent)
+	var cl := str(ent.get("clase", ""))
+	if cl == "via":
+		var id_v := int(ent.get("id", -1))
+		if id_v == 0:
+			return "Circuito rural protegido"
+		if id_v > 0 and ciudad.vias.has(id_v) and juego.trafico.desvio.ocupada(id_v):
+			return "Hay un vehículo circulando por esta vía"
+	return ""
+
+func _registrar_hist_extra(accion: String, items: Array[Dictionary]) -> void:
+	_hist_seq += 1
+	_hist_extra_undo.append({"accion": accion, "items": items.duplicate(true), "seq": _hist_seq})
+	_hist_extra_redo.clear()
+	if _hist_extra_undo.size() > 30:
+		_hist_extra_undo.pop_front()
+
+func _aplicar_op_extra(op: Dictionary, invertir: bool) -> bool:
+	var es_alta := (str(op.accion) == "alta") != invertir
+	var items: Array = op.get("items", [])
+	var cambio := false
+	for it: Dictionary in items:
+		var cl := str(it.get("clase", ""))
+		var datos: Dictionary = it.get("datos", {})
+		if cl == "mobiliario":
+			if es_alta:
+				var m_new := ciudad.colocar_mobiliario(str(datos.tipo), datos.p, float(datos.get("giro", 0.0)), int(datos.get("via", -1)), false)
+				if not m_new.is_empty():
+					for k_opt: String in ["especie", "tamano", "copa", "edad", "semilla"]:
+						if datos.has(k_opt):
+							m_new[k_opt] = datos[k_opt]
+					it["id_actual"] = int(m_new.id)
+					cambio = true
+			else:
+				var id_rm := int(it.get("id_actual", it.get("id", -1)))
+				if ciudad.quitar_mobiliario(id_rm):
+					cambio = true
+		elif cl == "senal":
+			if es_alta:
+				var s_new := ciudad.colocar_senal(str(datos.tipo), datos.p, float(datos.get("giro", 0.0)), int(datos.get("via", -1)), int(datos.get("valor", 30)))
+				if not s_new.is_empty():
+					it["id_actual"] = int(s_new.id)
+					cambio = true
+			else:
+				var id_rs := int(it.get("id_actual", it.get("id", -1)))
+				if ciudad.quitar_senal(id_rs):
+					cambio = true
+		elif cl == "control":
+			var nodo_c: Vector2i = it.id
+			if es_alta:
+				ciudad.configurar_cruce(nodo_c, datos)
+			else:
+				ciudad.quitar_control_cruce(nodo_c)
+			cambio = true
+	if cambio:
+		mobiliario.forzar_reconstruccion()
+		refrescar_capas_urbanas()
+		juego.menu.cambios = true
+	return cambio
+
+func _dibujar_resaltado_entidad(g: Geo, ent: Dictionary) -> void:
+	if ent.is_empty():
+		return
+	var cl := str(ent.get("clase", ""))
+	if cl == "via":
+		var id_v := int(ent.get("id", -1))
+		if ciudad.vias.has(id_v):
+			dibujar_via(g, ciudad.vias[id_v])
+			return
+	if cl in ["obra", "solar"]:
+		var id_o := int(ent.get("id", -1))
+		if ciudad.objetos.has(id_o):
+			contorno(g, ciudad.objetos[id_o])
+			return
+	var pe: Vector2 = ent.get("p", Vector2.ZERO)
+	var rad := 1.8 if cl == "control" else 1.25
+	for i in 24:
+		linea(g, pe + Vector2.from_angle(TAU * i / 24.0) * rad, pe + Vector2.from_angle(TAU * (i + 1) / 24.0) * rad, 0.11)
+
+func _ejecutar_borrado_entidad(ent: Dictionary, confirmado := false) -> bool:
+	var err := _validar_eliminacion_entidad(ent)
+	if not err.is_empty():
+		resultado = err
+		mostrar_hasta = Time.get_ticks_msec() + 3000
+		detalle.text = err
+		return false
+	var cl := str(ent.get("clase", ""))
+	var etq := str(ent.get("etiqueta", cl))
+	if cl in ["obra", "via"] and not confirmado:
+		if _pendiente_confirmar_borrado.get("clase", "") == cl and _pendiente_confirmar_borrado.get("id", -999) == ent.get("id", -998):
+			confirmado = true
+		else:
+			_pendiente_confirmar_borrado = ent.duplicate(true)
+			resultado = "Pulsa de nuevo o Confirmar borrado para eliminar %s (Esc cancela)" % etq
+			mostrar_hasta = Time.get_ticks_msec() + 4500
+			detalle.text = resultado
+			if modo == 0:
+				elegir(0)
+			return false
+	_pendiente_confirmar_borrado.clear()
+	if ciudad.has_method("eliminar_entidad"):
+		if not ciudad.eliminar_entidad(ent):
+			return false
+		sel_entidad.clear()
+		seleccion = -1
+		resultado = "Eliminado: " + etq
+		mostrar_hasta = Time.get_ticks_msec() + 2500
+		detalle.text = resultado
+		return true
+	if cl in ["obra", "solar", "via"]:
+		var id_b := int(ent.get("id", -1))
+		if via_ocupada(id_b):
+			return false
+		aviso_vial_hasta = 0
+		ciudad.demoler(id_b)
+		sel_entidad.clear()
+		seleccion = -1
+		resultado = "Eliminado: " + etq
+		mostrar_hasta = Time.get_ticks_msec() + 2500
+		limpiar()
+		if modo == 0:
+			elegir(0)
+		return true
+	var snap := ent.duplicate(true)
+	snap["id_actual"] = ent.get("id")
+	var ok := false
+	if cl == "mobiliario":
+		ok = ciudad.quitar_mobiliario(int(ent.id))
+	elif cl == "senal":
+		ok = ciudad.quitar_senal(int(ent.id))
+	elif cl == "control":
+		ciudad.quitar_control_cruce(ent.id)
+		ok = true
+	if ok:
+		_registrar_hist_extra("baja", [snap])
+		sel_entidad.clear()
+		seleccion = -1
+		mobiliario.forzar_reconstruccion()
+		refrescar_capas_urbanas()
+		juego.menu.cambios = true
+		resultado = "Eliminado: %s (Ctrl+Z deshacer)" % etq
+		mostrar_hasta = Time.get_ticks_msec() + 2800
+		detalle.text = resultado
+		if modo == 0:
+			elegir(0)
+	return ok
+
 func borrar() -> void:
+	if not sel_entidad.is_empty():
+		_ejecutar_borrado_entidad(sel_entidad, true)
+		return
+	if seleccion > 0 and ciudad.objetos.has(seleccion):
+		var ent := _buscar_entidad_en(ciudad.objetos[seleccion].p)
+		if not ent.is_empty():
+			_ejecutar_borrado_entidad(ent, true)
+			return
 	if via_ocupada(seleccion):
 		return
 	aviso_vial_hasta = 0
@@ -758,6 +1045,17 @@ func borrar() -> void:
 	limpiar()
 
 func historia(rehacer: bool) -> void:
+	var pila_ext: Array[Dictionary] = _hist_extra_redo if rehacer else _hist_extra_undo
+	if not pila_ext.is_empty() and (rehacer or ciudad.historial.is_empty() or _hist_extra_undo.size() > 0):
+		# Adaptador local para deshacer/rehacer extras (mobiliario, señales, controles y tandas de postes).
+		var op_ext: Dictionary = pila_ext.pop_back()
+		if _aplicar_op_extra(op_ext, not rehacer):
+			var dest: Array[Dictionary] = _hist_extra_undo if rehacer else _hist_extra_redo
+			dest.append(op_ext)
+			resultado = ("Rehecho: " if rehacer else "Deshecho: ") + str(op_ext.accion)
+			mostrar_hasta = Time.get_ticks_msec() + 2200
+			detalle.text = resultado
+			return
 	var pila: Array = ciudad.futuros if rehacer else ciudad.historial
 	if not pila.is_empty():
 		var paso: Array = pila.back()
@@ -847,7 +1145,13 @@ func entrada(e: InputEvent) -> bool:
 	return false
 
 func cancelar() -> void:
-	if inicio.is_finite():
+	if not _pendiente_confirmar_borrado.is_empty():
+		_pendiente_confirmar_borrado.clear()
+		resultado = "Eliminación cancelada"
+		mostrar_hasta = Time.get_ticks_msec() + 1800
+		if modo == 0:
+			elegir(0)
+	elif inicio.is_finite():
 		limpiar()
 	elif modo:
 		elegir(0)
@@ -896,11 +1200,12 @@ func confirmar(p: Vector2) -> void:
 			detalle.text = "Selección de %d árboles · confirma la tala o pulsa Esc"%elegidos.size()
 		return
 	if modo==0 or modo==6:
-		seleccion = ciudad.seleccionar(p)
+		var ent := _buscar_entidad_en(p)
 		if modo==6:
-			if seleccion>0:
-				borrar()
+			if not ent.is_empty():
+				_ejecutar_borrado_entidad(ent, false)
 			else:
+				_pendiente_confirmar_borrado.clear()
 				var msg := ciudad.quitar_extra_cerca(p)
 				if not msg.is_empty():
 					juego.menu.cambios = true
@@ -908,13 +1213,21 @@ func confirmar(p: Vector2) -> void:
 					mostrar_hasta = Time.get_ticks_msec()+2500
 					detalle.text = msg
 		else:
+			sel_entidad = ent
+			_pendiente_confirmar_borrado.clear()
 			prolongacion = Vector2.INF
-			if seleccion>0 and ciudad.vias.has(seleccion):
-				var v: Dictionary = ciudad.vias[seleccion]
-				var a: Vector2 = v.curva.sample_baked(0)
-				var b: Vector2 = v.curva.sample_baked(v.largo)
-				prolongacion = a if p.distance_to(a)<p.distance_to(b) else b
+			if str(ent.get("clase", "")) in ["obra", "solar", "via"]:
+				seleccion = int(ent.get("id", -1))
+				if str(ent.get("clase", "")) == "via" and ciudad.vias.has(seleccion):
+					var v: Dictionary = ciudad.vias[seleccion]
+					var a: Vector2 = v.curva.sample_baked(0)
+					var b: Vector2 = v.curva.sample_baked(v.largo)
+					prolongacion = a if p.distance_to(a)<p.distance_to(b) else b
+			else:
+				seleccion = -1
 			elegir(0)
+			if not sel_entidad.is_empty():
+				detalle.text = "Seleccionado: %s · Supr eliminar · Esc volver"%str(sel_entidad.get("etiqueta", ""))
 		return
 	if modo==SUELO:
 		var centro_p := p.round() if ajuste else p
@@ -964,8 +1277,17 @@ func confirmar(p: Vector2) -> void:
 			var tm := extra_clave.trim_prefix("mob_")
 			var res_m := ciudad.colocar_mobiliario(tm,extra_pos,extra_giro,extra_via,not extra_en_plaza)
 			if not res_m.is_empty():
+				if tm == "arbol_urbano":
+					res_m["especie"] = arbol_especie
+					res_m["tamano"] = arbol_tamano
+					res_m["copa"] = arbol_copa
+					res_m["edad"] = arbol_edad
+					res_m["semilla"] = arbol_semilla
+					mobiliario.forzar_reconstruccion()
+					refrescar_capas_urbanas()
+				_registrar_hist_extra("alta", [{"clase": "mobiliario", "id": int(res_m.id), "id_actual": int(res_m.id), "datos": res_m.duplicate(true)}])
 				juego.menu.cambios = true
-				resultado = "Colocado%s: %s"%[" en plaza" if extra_en_plaza else "", str(NOMBRES_EXTRA.get(extra_clave,tm))]
+				resultado = "Colocado%s: %s"%[" en plaza" if extra_en_plaza else "", _etiqueta_mobiliario(res_m)]
 				mostrar_hasta = Time.get_ticks_msec()+2500
 				detalle.text = resultado
 		return
@@ -1044,6 +1366,12 @@ func _process(_dt: float) -> void:
 		cursor = Vector2.INF
 	elif modo!=0:
 		prever(p)
+	elif not sel_entidad.is_empty():
+		var g_sel := Geo.new()
+		_dibujar_resaltado_entidad(g_sel, sel_entidad)
+		tinta.albedo_color = Color("da7666") if not _pendiente_confirmar_borrado.is_empty() else Color("e2b564")
+		marcas.mesh = g_sel.malla()
+		marcas.show()
 
 func _alternar_vereda_via() -> void:
 	if seleccion<=0 or not ciudad.vias.has(seleccion):
@@ -1256,38 +1584,22 @@ func prever(p: Vector2) -> void:
 		_prever_extra(p,g)
 		return
 	if modo==6:
-		var id := ciudad.seleccionar(p)
-		detalle.text = "Demoler #%d"%id if id>0 else ("Circuito rural protegido" if id==0 else "Selecciona una construcción, señal o mobiliario")
+		var ent_b := _buscar_entidad_en(p)
 		marcas.hide()
-		if id>0:
-			var elegido: Dictionary = ciudad.objetos[id]
-			if elegido.clase=="via":
-				dibujar_via(g,elegido)
-			else:
-				contorno(g,elegido)
-			tinta.albedo_color = Color("da7666")
+		if ent_b.is_empty():
+			detalle.text = "Demoler · selecciona una construcción, vía, señal o mobiliario"
+		else:
+			var err_b := _validar_eliminacion_entidad(ent_b)
+			_dibujar_resaltado_entidad(g, ent_b)
+			tinta.albedo_color = Color("e2b564") if not err_b.is_empty() else Color("da7666")
 			marcas.mesh = g.malla()
 			marcas.show()
-		else:
-			var hit_p := Vector2.INF
-			var best_d := 2.8
-			for sid_v: Variant in ciudad.senales:
-				var d: float = p.distance_to(ciudad.senales[sid_v].p)
-				if d < best_d: best_d = d; hit_p = ciudad.senales[sid_v].p
-			for mid_v: Variant in ciudad.mobiliario:
-				var d: float = p.distance_to(ciudad.mobiliario[mid_v].p)
-				if d < best_d: best_d = d; hit_p = ciudad.mobiliario[mid_v].p
-			if not hit_p.is_finite():
-				var bd_k := 6.0
-				for k: Vector2i in ciudad.controles_cruce:
-					var d: float = p.distance_to(Vector2(k.x,k.y))
-					if d < bd_k: bd_k = d; hit_p = Vector2(k.x,k.y)
-			if hit_p.is_finite():
-				for i in 24:
-					linea(g,hit_p+Vector2.from_angle(TAU*i/24.)*1.2,hit_p+Vector2.from_angle(TAU*(i+1)/24.)*1.2,.09)
-				tinta.albedo_color = Color("da7666")
-				marcas.mesh = g.malla()
-				marcas.show()
+			if not err_b.is_empty():
+				detalle.text = "%s · Bloqueado: %s"%[str(ent_b.get("etiqueta", "")), err_b]
+			elif str(ent_b.get("clase", "")) in ["obra", "via"]:
+				detalle.text = "Eliminar %s (clic para pedir confirmación)"%str(ent_b.get("etiqueta", ""))
+			else:
+				detalle.text = "Eliminar %s (clic inmediato · Ctrl+Z deshacer)"%str(ent_b.get("etiqueta", ""))
 		return
 	if modo==1:
 		var r := ciudad.cerca(p)
@@ -1617,7 +1929,8 @@ func _prever_extra(p: Vector2, g: Geo) -> void:
 				err_m = _validar_reja_segmento(extra_pos, Vector2.RIGHT.rotated(extra_giro), err_m)
 			extra_valido = err_m.is_empty()
 			detalle.text = str(NOMBRES_EXTRA.get(extra_clave,tm))+(" · Clic colocar · R girar (15°) · G %s"%("imán" if ajuste else "libre") if extra_valido else " · "+err_m)
-		fantasma_extra = mobiliario.crear_preview(tm)
+		var cfg_arb := {"especie": arbol_especie, "copa": arbol_copa, "edad": arbol_edad, "tamano": arbol_tamano, "semilla": arbol_semilla} if tm == "arbol_urbano" else {}
+		fantasma_extra = mobiliario.crear_preview(tm, cfg_arb)
 		if fantasma_extra:
 			fantasma_extra.position = Vector3(extra_pos.x,ciudad.altura(extra_pos),extra_pos.y)
 			fantasma_extra.rotation.y = -extra_giro

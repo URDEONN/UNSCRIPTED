@@ -28,6 +28,8 @@ const TRONCO := Color(.33, .24, .17, .1)
 var material := ShaderMaterial.new()
 var _mat_agua := ShaderMaterial.new()
 var _mat_hojas := ShaderMaterial.new()
+var _vivero := Vivero.new()
+var _cache_especies: Dictionary = {}
 var _mallas_arbol: Array[ArrayMesh] = []
 var _malla_agua_mob: ArrayMesh = null
 var _mat_foco_calido_on := StandardMaterial3D.new()
@@ -90,6 +92,19 @@ func _init() -> void:
 		lv.visible = false
 		add_child(lv)
 		_pool_ventanas.append(lv)
+
+func obtener_malla_arbol(especie: String, copa := "estandar", edad := "maduro", semilla := 0) -> ArrayMesh:
+	var esp_k := especie if Vivero.ESPECIES.has(especie) else "quillay"
+	var cop_k := copa if copa in Vivero.COPAS_ORDEN else "estandar"
+	var ed_k := edad if edad in Vivero.EDADES_ORDEN else "maduro"
+	var var_s := posmod(semilla, 3)
+	var clave := "%s|%s|%s|%d" % [esp_k, cop_k, ed_k, var_s]
+	if not _cache_especies.has(clave):
+		_cache_especies[clave] = _vivero.arbol_especie(esp_k, var_s, cop_k, ed_k)
+	return _cache_especies[clave]
+
+func forzar_reconstruccion() -> void:
+	_revision_cache = -1
 
 func _malla(tipo: String) -> ArrayMesh:
 	if _mallas.has(tipo):
@@ -435,18 +450,29 @@ func reconstruir(ciudad: Ciudad) -> void:
 			mmi_ag.material_override = _mat_agua
 			mmi_ag.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			add_child(mmi_ag)
-		if t == "arbol_urbano" and not _mallas_arbol.is_empty():
-			for var_i in _mallas_arbol.size():
-				var sub: Array = []
-				for idx in lista.size():
-					if idx % _mallas_arbol.size() == var_i:
-						sub.append(lista[idx])
-				if sub.is_empty():
-					continue
+		if t == "arbol_urbano":
+			var grupos_arb: Dictionary = {}
+			var esp_def: Array[String] = ["quillay", "peumo", "maiten", "canelo"]
+			for idx in lista.size():
+				var item_a: Dictionary = lista[idx]
+				var id_a := int(item_a.get("id", idx))
+				var esp_a := str(item_a.get("especie", esp_def[posmod(id_a, esp_def.size())]))
+				if not Vivero.ESPECIES.has(esp_a):
+					esp_a = esp_def[posmod(id_a, esp_def.size())]
+				var cop_a := str(item_a.get("copa", "estandar"))
+				var ed_a := str(item_a.get("edad", "maduro"))
+				var sem_a := int(item_a.get("semilla", id_a))
+				var clave_a := "%s|%s|%s|%d" % [esp_a, cop_a, ed_a, posmod(sem_a, 3)]
+				if not grupos_arb.has(clave_a):
+					grupos_arb[clave_a] = []
+				grupos_arb[clave_a].append(item_a)
+			for clave_a: String in grupos_arb:
+				var partes := clave_a.split("|")
+				var sub: Array = grupos_arb[clave_a]
 				var mm_a := MultiMesh.new()
 				mm_a.transform_format = MultiMesh.TRANSFORM_3D
 				mm_a.use_custom_data = true
-				mm_a.mesh = _mallas_arbol[var_i]
+				mm_a.mesh = obtener_malla_arbol(partes[0], partes[1], partes[2], int(partes[3]))
 				mm_a.instance_count = sub.size()
 				for i in sub.size():
 					var item_a: Dictionary = sub[i]
@@ -454,8 +480,11 @@ func reconstruir(ciudad: Ciudad) -> void:
 					var ha := ciudad.altura(pa) + 0.08
 					var id_a := int(item_a.get("id", i))
 					var h_var := float(((id_a * 2654435761) & 255)) / 255.0
-					var esc := 0.68 + h_var * 0.12
-					var ang_a := -float(item_a.get("giro", 0.0)) + h_var * TAU
+					var tam_a := clampf(float(item_a.get("tamano", 1.0)), 0.6, 1.5)
+					var esc := tam_a * 0.78
+					var ang_a := -float(item_a.get("giro", 0.0))
+					if not item_a.has("especie"):
+						ang_a += h_var * TAU
 					mm_a.set_instance_transform(i, Transform3D(Basis(Vector3.UP, ang_a).scaled(Vector3.ONE * esc), Vector3(pa.x, ha, pa.y)))
 					mm_a.set_instance_custom_data(i, Color(0.92 + h_var * 0.11, 0.94 + h_var * 0.09, 0.88 + h_var * 0.10, 1.0))
 				var mmi_a := MultiMeshInstance3D.new()
@@ -467,7 +496,7 @@ func reconstruir(ciudad: Ciudad) -> void:
 	_reconstruir_focos()
 	_ultimo_foco = Vector3.INF
 
-func crear_preview(tipo: String) -> Node3D:
+func crear_preview(tipo: String, cfg := {}) -> Node3D:
 	var root_m := Node3D.new()
 	var mi := MeshInstance3D.new()
 	mi.mesh = _malla(tipo)
@@ -479,12 +508,17 @@ func crear_preview(tipo: String) -> Node3D:
 		agua_p.material_override = _mat_agua
 		agua_p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root_m.add_child(agua_p)
-	if tipo == "arbol_urbano" and not _mallas_arbol.is_empty():
+	if tipo == "arbol_urbano":
 		var arb := MeshInstance3D.new()
-		arb.mesh = _mallas_arbol[0]
+		var esp_p := str(cfg.get("especie", "quillay"))
+		var cop_p := str(cfg.get("copa", "estandar"))
+		var ed_p := str(cfg.get("edad", "maduro"))
+		var sem_p := int(cfg.get("semilla", 0))
+		var tam_p := clampf(float(cfg.get("tamano", 1.0)), 0.6, 1.5)
+		arb.mesh = obtener_malla_arbol(esp_p, cop_p, ed_p, sem_p)
 		arb.material_override = _mat_hojas
 		arb.position = Vector3(0.0, 0.08, 0.0)
-		arb.scale = Vector3.ONE * 0.72
+		arb.scale = Vector3.ONE * (tam_p * 0.78)
 		root_m.add_child(arb)
 	if tipo == "farol":
 		var foco := MeshInstance3D.new()
