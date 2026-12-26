@@ -175,6 +175,7 @@ var desvio: Desvio:
 			desvio.batallas = BATALLAS
 			desvio.flota = flota
 			desvio.curvas_rurales = curvas
+			desvio.centro_carril = centro_carril
 
 
 func _init(
@@ -319,16 +320,26 @@ func distancia(v: Vehiculo) -> float:
 	return fposmod((otro.s-v.s)*v.sentido,mapa.longitud)-(LARGOS[v.tipo]+LARGOS[otro.tipo])*.5
 
 
+func centro_carril(s: float, sentido: int) -> Vector3:
+	# Usar el sobreancho de la berma en las curvas de la travesía. La
+	# trayectoria y las dos muestras de batalla comparten el mismo eje.
+	var z: Dictionary = curvas.get(floori(s),{})
+	var extra := 0.
+	if lineal and not z.is_empty():
+		var margen := minf(s-z.desde,z.hasta-s)
+		extra = smoothstep(-8.,7.,margen)*.85
+	return mapa.carril(s,sentido,Mapa.CARRIL*.5+extra)
+
 func direccion(v: Vehiculo, s: float) -> Vector3:
 	var b: float = BATALLAS[v.tipo]*.5*v.sentido
-	return (mapa.carril(s+b,v.sentido)-mapa.carril(s-b,v.sentido)).normalized()
+	return (centro_carril(s+b,v.sentido)-centro_carril(s-b,v.sentido)).normalized()
 
 
 func pose(v: Vehiculo,anticipar := true) -> Transform3D:
 	if desvio and desvio.urbanos.has(v.id):
 		return desvio.urbanos[v.id].pose(mapa)
 	var s := v.s+v.sentido*v.avance*resto/PASO if anticipar and (not desvio or desvio.urbanos.is_empty()) else v.s
-	return Transform3D(Basis.looking_at(direccion(v,s),Vector3.UP),mapa.carril(s,v.sentido))
+	return Transform3D(Basis.looking_at(direccion(v,s),Vector3.UP),centro_carril(s,v.sentido))
 
 
 func avanzar(dt: float,hora_sim := -1.) -> void:
@@ -349,7 +360,7 @@ func _indexar_rural() -> void:
 	for v in flota:
 		if v.en_reserva or not curvas.has(floori(v.s)):
 			continue
-		var p := mapa.carril(v.s,v.sentido)
+		var p := centro_carril(v.s,v.sentido)
 		huellas_rurales.insertar(Desvio.Huellas.auto(v.id,v.tipo,Vector2(p.x,p.z),Vector2(v.orientacion.x,v.orientacion.z)))
 
 func _localizar_curvas() -> void:
@@ -366,12 +377,13 @@ func _localizar_curvas() -> void:
 		if s-ultima>18:
 			zona = {desde=s-10,hasta=s+10,interior=int(signf(giro))}
 		zona.hasta = s+10
-		for i in range(s-12,s+13):
+		for i in range(s-20,s+21):
 			curvas[i] = zona
 		ultima = s
 
 func _ceder_curvas() -> Dictionary:
 	var dentro := {}
+	var largos_dentro := {}
 	var cercanos := []
 	for v in flota:
 		if v.en_reserva or (desvio and desvio.urbanos.has(v.id)):
@@ -380,29 +392,33 @@ func _ceder_curvas() -> Dictionary:
 		if z.is_empty():
 			continue
 		if z.desde<=v.s and v.s<=z.hasta:
-			if v.sentido!=z.interior or LARGOS[v.tipo]>=7.:
-				dentro[[z.desde,v.sentido]] = v.id
-		elif (v.s<z.desde)==(v.sentido>0):
+			dentro[[z.desde,v.sentido]] = v.id
+			if LARGOS[v.tipo]>=(12. if lineal else 8.) and v.sentido==z.interior:
+				largos_dentro[[z.desde,v.sentido]] = v.id
+		elif (v.s<z.desde)==(v.sentido>0) and minf(absf(v.s-z.desde),absf(v.s-z.hasta))<3.:
 			cercanos.append(v)
 	var esperar := {}
 	for v: Vehiculo in cercanos:
 		var z: Dictionary = curvas[floori(v.s)]
-		if v.sentido==z.interior and LARGOS[v.tipo]<7.:
+		var largo: bool = LARGOS[v.tipo]>=(12. if lineal else 8.) and v.sentido==z.interior
+		if not largo and (v.sentido==z.interior or (lineal and not largos_dentro.has([z.desde,-v.sentido]))):
 			continue
 		# No llenar un estrechamiento si la cola siguiente ya impide salir.
 		var lider := v.lider
 		var limite: float = z.hasta if v.sentido>0 else z.desde
-		if lider>=0 and flota[lider].velocidad<1.:
+		if lider>=0 and (largo or not lineal):
 			var cola := flota[lider]
 			var hueco := (cola.s-limite)*v.sentido
-			if hueco> -float(z.hasta-z.desde) and hueco<(LARGOS[cola.tipo]+LARGOS[v.tipo])*.5+3.:
+			if hueco> -float(z.hasta-z.desde)-3. and hueco<(LARGOS[cola.tipo]+LARGOS[v.tipo])*.5+2.:
 				esperar[v.id] = lider
 				continue
-		var otro: int = dentro.get([z.desde,-v.sentido],-1)
+		var otro: int = (dentro if largo else largos_dentro).get([z.desde,-v.sentido],-1)
 		if otro>=0:
 			esperar[v.id] = otro
 		else:
 			dentro[[z.desde,v.sentido]] = v.id
+			if largo:
+				largos_dentro[[z.desde,v.sentido]] = v.id
 	return esperar
 
 func _paso(hora_sim := -1.) -> void:
@@ -468,7 +484,7 @@ func _paso(hora_sim := -1.) -> void:
 		v.avance = PASO*v.velocidad
 		if v.avance>0. and indice.moviles.has(v.id):
 			var destino := v.s+v.sentido*v.avance
-			var p := mapa.carril(destino,v.sentido)
+			var p := centro_carril(destino,v.sentido)
 			var dir := direccion(v,destino)
 			if not indice.avanzar(v.id,Vector2(p.x,p.z),Vector2(dir.x,dir.z).normalized()):
 				v.avance = 0.

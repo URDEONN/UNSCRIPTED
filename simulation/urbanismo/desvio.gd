@@ -15,6 +15,7 @@ const Huellas = preload("res://simulation/vehicles/huellas.gd")
 var huellas := Huellas.new()
 var sectores_rurales := {}
 var curvas_rurales := {}
+var centro_carril: Callable
 var sectores_revision := -1
 
 # Fuera de las interacciones urbanas y curvas cerradas la separación
@@ -103,6 +104,8 @@ func _init(c: Ciudad) -> void:
 	c.red.ciudad_ref = c
 	demanda = Demanda.new(c)
 	c.ocupacion = ocupada
+	c.volumen_ocupado = _ocupa_volumen
+	c.extra_ocupado = _usa_extra
 	c.red.cierres = cierres
 	c.puede_convertir = permite
 	c.validar_union = validar_union
@@ -343,6 +346,19 @@ func _recalcular(v: Viaje) -> void:
 		unidad.velocidad = 0.
 		unidad.estado = "sin ruta"
 		sin_ruta += 1
+
+func _ocupa_volumen(o: Dictionary) -> bool:
+	var caja := Huellas.objeto(o)
+	for v: Viaje in urbanos.values():
+		if caja.toca(Huellas.auto(v.coche,flota[v.coche].tipo,v.punto,v.direccion)):
+			return true
+		for tramo: Huellas.Caja in huellas.corredores.get(v.coche,[]):
+			if caja.toca(tramo):
+				return true
+	return false
+
+func _usa_extra(id: int) -> bool:
+	return bool(ciudad.mobiliario.get(id,{}).get("propiedades",{}).get("ocupado",false))
 
 func ocupada(id: int) -> bool:
 	for v: Viaje in urbanos.values():
@@ -850,7 +866,7 @@ func _indexar() -> void:
 			if not sectores_rurales.has(floori(u.s/5.)) and not curvas_rurales.has(floori(u.s)):
 				continue
 			if u.centro_s!=u.s:
-				var centro := ciudad.mapa.carril(u.s,u.sentido)
+				var centro: Vector3 = centro_carril.call(u.s,u.sentido) if centro_carril.is_valid() else ciudad.mapa.carril(u.s,u.sentido)
 				u.centro = Vector2(centro.x,centro.z)
 				u.centro_s = u.s
 			huellas.insertar(Huellas.auto(u.id,u.tipo,u.centro,Vector2(u.orientacion.x,u.orientacion.z)))
