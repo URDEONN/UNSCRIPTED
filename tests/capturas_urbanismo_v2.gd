@@ -138,10 +138,16 @@ func _ejecutar() -> void:
 		c.colocar_mobiliario("arbol_urbano", Vector2(-54.0 + float(i) * 7.5, yb - 127.0), float(i) * 0.6, -1, false)
 
 	# --- ZONA B: Césped natural vs pintado y pintura circular ---
-	c.pintar_pavimento(Vector2(20.0, yb - 12.0), 8.0, "cesped", "redondo")
-	c.pintar_pavimento(Vector2(42.0, yb - 12.0), 6.5, "adoquin", "redondo")
-	c.pintar_pavimento(Vector2(56.0, yb - 12.0), 5.5, "maicillo", "redondo")
-	c.pintar_pavimento(Vector2(42.0, yb - 24.0), 4.5, "hormigon", "cuadrado")
+	if juego.terreno.has_method("aplicar_trazo_pavimento"):
+		juego.terreno.aplicar_trazo_pavimento({"op": "pintar", "forma": "circulo", "tipo": "cesped", "centro": Vector2(20.0, yb - 12.0), "radio": 8.0, "dureza": 0.28})
+		juego.terreno.aplicar_trazo_pavimento({"op": "pintar", "forma": "circulo", "tipo": "adoquin", "centro": Vector2(42.0, yb - 12.0), "radio": 6.5, "dureza": 0.90})
+		juego.terreno.aplicar_trazo_pavimento({"op": "pintar", "forma": "circulo", "tipo": "maicillo", "centro": Vector2(56.0, yb - 12.0), "radio": 5.5, "dureza": 0.45})
+		juego.terreno.aplicar_trazo_pavimento({"op": "pintar", "forma": "cuadrado", "tipo": "hormigon", "centro": Vector2(42.0, yb - 24.0), "radio": 4.5, "radio_z": 4.5, "giro": deg_to_rad(18.0), "dureza": 0.92})
+	else:
+		c.pintar_pavimento(Vector2(20.0, yb - 12.0), 8.0, "cesped", "redondo")
+		c.pintar_pavimento(Vector2(42.0, yb - 12.0), 6.5, "adoquin", "redondo")
+		c.pintar_pavimento(Vector2(56.0, yb - 12.0), 5.5, "maicillo", "redondo")
+		c.pintar_pavimento(Vector2(42.0, yb - 24.0), 4.5, "hormigon", "cuadrado")
 
 	# --- ZONA C: Servicios P05 Escuela, P06 Plaza, P07 Multicancha, P10 Estacionamiento ---
 	var xs_d := -165.0

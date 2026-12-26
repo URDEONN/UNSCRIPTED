@@ -2,20 +2,48 @@ extends Node3D
 
 const Comarca = preload("res://world/generation/comarca.gd")
 const PASO := 64
+const PAV_RES := 1024 # 0.5 m/texel sobre 512x512 m ([-256, 256])
 const PAV_IDS := {"asfalto": 1, "hormigon": 2, "adoquin": 3, "maicillo": 4, "tierra": 5, "cesped": 6}
 var material := ShaderMaterial.new()
-var _pav_bytes := PackedByteArray()
-var _pav_img: Image
-var _pav_tex: ImageTexture
+var _pav_id_bytes := PackedByteArray()
+var _pav_peso_bytes := PackedByteArray()
+var _pav_id_img: Image
+var _pav_peso_img: Image
+var _pav_id_tex: ImageTexture
+var _pav_peso_tex: ImageTexture
+var _trazos_activos: Array[Dictionary] = []
+var _pav_usar := false
 
 func _init() -> void:
-	_pav_bytes.resize(513 * 513)
-	_pav_bytes.fill(0)
-	_pav_img = Image.create_from_data(513, 513, false, Image.FORMAT_R8, _pav_bytes)
-	_pav_tex = ImageTexture.create_from_image(_pav_img)
+	_pav_id_bytes.resize(PAV_RES * PAV_RES)
+	_pav_id_bytes.fill(0)
+	_pav_peso_bytes.resize(PAV_RES * PAV_RES * 2)
+	_pav_peso_bytes.fill(0)
+	_pav_id_img = Image.create_from_data(PAV_RES, PAV_RES, false, Image.FORMAT_R8, _pav_id_bytes)
+	_pav_peso_img = Image.create_from_data(PAV_RES, PAV_RES, false, Image.FORMAT_RG8, _pav_peso_bytes)
+	_pav_id_tex = ImageTexture.create_from_image(_pav_id_img)
+	_pav_peso_tex = ImageTexture.create_from_image(_pav_peso_img)
 
+func _subir_pav_texturas() -> void:
+	_pav_id_img.set_data(PAV_RES, PAV_RES, false, Image.FORMAT_R8, _pav_id_bytes)
+	_pav_peso_img.set_data(PAV_RES, PAV_RES, false, Image.FORMAT_RG8, _pav_peso_bytes)
+	_pav_id_tex.update(_pav_id_img)
+	_pav_peso_tex.update(_pav_peso_img)
+	material.set_shader_parameter("pavimento_mapa", _pav_id_tex)
+	material.set_shader_parameter("pavimento_peso", _pav_peso_tex)
+	material.set_shader_parameter("usar_pavimento", _pav_usar)
+
+func _es_organico(pid: int) -> bool:
+	return pid == 5 or pid == 6
+
+## Compatibilidad total con el diccionario legacy de celdas discretas de 1 m.
+## Rasteriza en 1024x1024 sin mezclar IDs discretos y con suavizado local de cobertura.
 func actualizar_pavimentos(pavs: Dictionary) -> void:
-	_pav_bytes.fill(0)
+	_pav_id_bytes.fill(0)
+	_pav_peso_bytes.fill(0)
+	var grid := PackedByteArray()
+	grid.resize(512 * 512)
+	grid.fill(0)
 	var alguno := false
 	for kv: Variant in pavs:
 		var k: Vector2i = kv
@@ -24,12 +52,188 @@ func actualizar_pavimentos(pavs: Dictionary) -> void:
 		var pid: int = int(PAV_IDS.get(str(pavs[k]), 0))
 		if pid <= 0:
 			continue
-		_pav_bytes[(k.y + 256) * 513 + (k.x + 256)] = pid * 32
+		grid[(k.y + 256) * 512 + (k.x + 256)] = pid
 		alguno = true
-	_pav_img.set_data(513, 513, false, Image.FORMAT_R8, _pav_bytes)
-	_pav_tex.update(_pav_img)
-	material.set_shader_parameter("pavimento_mapa", _pav_tex)
-	material.set_shader_parameter("usar_pavimento", alguno)
+	if alguno:
+		for tz in PAV_RES:
+			var gz := clampi(tz >> 1, 0, 511)
+			var row_off := tz * PAV_RES
+			var wz := -256.0 + (float(tz) + 0.5) * 0.5
+			for tx in PAV_RES:
+				var gx := clampi(tx >> 1, 0, 511)
+				var wx := -256.0 + (float(tx) + 0.5) * 0.5
+				var pid_c := grid[gz * 512 + gx]
+				var idx := row_off + tx
+				if pid_c > 0:
+					_pav_id_bytes[idx] = pid_c * 32
+					# Peso interpolado suave usando vecinos 3x3 sin alterar el ID discreto.
+					var sum_w := 0.0
+					var tot_w := 0.0
+					for oz in [-1, 0, 1]:
+						var nz := floori(wz + float(oz) * 0.5) + 256
+						if nz < 0 or nz > 511:
+							continue
+						for ox in [-1, 0, 1]:
+							var nx := floori(wx + float(ox) * 0.5) + 256
+							if nx < 0 or nx > 511:
+								continue
+							var wt := 1.0 if (ox == 0 and oz == 0) else 0.65
+							tot_w += wt
+							if grid[nz * 512 + nx] > 0:
+								sum_w += wt
+					var w_norm := clampf(sum_w / maxf(1.0, tot_w), 0.0, 1.0)
+					var dur := 0.30 if _es_organico(pid_c) else 0.68
+					_pav_peso_bytes[idx * 2] = int(round(w_norm * 255.0))
+					_pav_peso_bytes[idx * 2 + 1] = int(round(dur * 255.0))
+				else:
+					# En borde exterior de 0.5 m, propagar ID del vecino más cercano para antialias sin ID falso.
+					var pid_n := 0
+					var hits := 0
+					for oz in [-1, 0, 1]:
+						var nz := clampi(gz + oz, 0, 511)
+						for ox in [-1, 0, 1]:
+							if ox == 0 and oz == 0:
+								continue
+							var nx := clampi(gx + ox, 0, 511)
+							var p_nb := grid[nz * 512 + nx]
+							if p_nb > 0:
+								hits += 1
+								if pid_n == 0:
+									pid_n = p_nb
+					if hits >= 2 and pid_n > 0:
+						var w_edge := clampf(float(hits) / 7.0, 0.0, 0.45)
+						var dur_e := 0.30 if _es_organico(pid_n) else 0.68
+						_pav_id_bytes[idx] = pid_n * 32
+						_pav_peso_bytes[idx * 2] = int(round(w_edge * 255.0))
+						_pav_peso_bytes[idx * 2 + 1] = int(round(dur_e * 255.0))
+	_pav_usar = alguno
+	# Reaplicar trazos vectoriales V2 activos encima del respaldo discreto.
+	for tr: Dictionary in _trazos_activos:
+		if _rasterizar_trazo(tr):
+			_pav_usar = true
+	_subir_pav_texturas()
+
+func limpiar_trazos_pavimento() -> void:
+	_trazos_activos.clear()
+
+func reconstruir_trazos(pavs_legacy: Dictionary, trazos: Array) -> void:
+	_trazos_activos.clear()
+	for tr: Variant in trazos:
+		if tr is Dictionary:
+			_trazos_activos.append((tr as Dictionary).duplicate(true))
+	actualizar_pavimentos(pavs_legacy)
+
+## Aplica un único trazo vectorial SDF sobre la máscara regional sin reconstruir mallas.
+func aplicar_trazo_pavimento(trazo: Dictionary) -> void:
+	_trazos_activos.append(trazo.duplicate(true))
+	if _rasterizar_trazo(trazo):
+		_pav_usar = true
+	_subir_pav_texturas()
+
+func _dist_punto_poligono(pt: Vector2, poli: PackedVector2Array) -> float:
+	var n := poli.size()
+	if n < 3:
+		return INF
+	var min_d := INF
+	for i in n:
+		var a := poli[i]
+		var b := poli[(i + 1) % n]
+		var q := Geometry2D.get_closest_point_to_segment(pt, a, b)
+		min_d = minf(min_d, pt.distance_to(q))
+	return -min_d if Geometry2D.is_point_in_polygon(pt, poli) else min_d
+
+func _dentro_recorte(pt: Vector2, recortes: Array) -> bool:
+	for rc: Variant in recortes:
+		if rc is Dictionary:
+			var rcd: Dictionary = rc
+			var loc: Vector2 = (pt - (rcd.p as Vector2)).rotated(-float(rcd.giro)).abs()
+			var half: Vector2 = (rcd.tam as Vector2) * 0.5 + Vector2.ONE * 0.15
+			if loc.x <= half.x and loc.y <= half.y:
+				return true
+	return false
+
+func _rasterizar_trazo(trazo: Dictionary) -> bool:
+	var op := str(trazo.get("op", "pintar"))
+	var borrar := op == "borrar"
+	var tipo_p := str(trazo.get("tipo", ""))
+	var pid := int(PAV_IDS.get(tipo_p, 0))
+	if not borrar and pid <= 0:
+		return false
+	var forma := str(trazo.get("forma", "circulo"))
+	var centro: Vector2 = trazo.get("centro", Vector2.ZERO)
+	var radio: float = clampf(float(trazo.get("radio", 3.0)), 0.5, 48.0)
+	var radio_z: float = clampf(float(trazo.get("radio_z", radio)), 0.5, 48.0)
+	var giro: float = float(trazo.get("giro", 0.0))
+	var dureza: float = clampf(float(trazo.get("dureza", 0.85)), 0.0, 1.0)
+	var poli: PackedVector2Array = trazo.get("puntos", PackedVector2Array())
+	var recortes: Array = trazo.get("recortes", [])
+	var feather: float = lerpf(2.0, 0.30, dureza)
+	var pad := feather + 0.6
+	var box_min := Vector2.ZERO
+	var box_max := Vector2.ZERO
+	if forma in ["poligono", "relleno"] and poli.size() >= 3:
+		box_min = poli[0]
+		box_max = poli[0]
+		for pv: Vector2 in poli:
+			box_min.x = minf(box_min.x, pv.x)
+			box_min.y = minf(box_min.y, pv.y)
+			box_max.x = maxf(box_max.x, pv.x)
+			box_max.y = maxf(box_max.y, pv.y)
+		box_min -= Vector2.ONE * pad
+		box_max += Vector2.ONE * pad
+	else:
+		var r_ext := maxf(radio, radio_z) * (1.45 if forma == "cuadrado" else 1.0) + pad
+		box_min = centro - Vector2.ONE * r_ext
+		box_max = centro + Vector2.ONE * r_ext
+	var tx0 := clampi(floori((box_min.x + 256.0) * 2.0), 0, PAV_RES - 1)
+	var tx1 := clampi(ceili((box_max.x + 256.0) * 2.0), 0, PAV_RES - 1)
+	var tz0 := clampi(floori((box_min.y + 256.0) * 2.0), 0, PAV_RES - 1)
+	var tz1 := clampi(ceili((box_max.y + 256.0) * 2.0), 0, PAV_RES - 1)
+	var escrito := false
+	var dur_byte := int(round(dureza * 255.0))
+	for tz in range(tz0, tz1 + 1):
+		var wz := -256.0 + (float(tz) + 0.5) * 0.5
+		var row_off := tz * PAV_RES
+		for tx in range(tx0, tx1 + 1):
+			var wx := -256.0 + (float(tx) + 0.5) * 0.5
+			var pt := Vector2(wx, wz)
+			if not recortes.is_empty() and _dentro_recorte(pt, recortes):
+				continue
+			var sd := 999.0
+			if forma == "circulo":
+				sd = pt.distance_to(centro) - radio
+			elif forma == "cuadrado":
+				var q := (pt - centro).rotated(-giro).abs() - Vector2(radio, radio_z)
+				sd = Vector2(maxf(q.x, 0.0), maxf(q.y, 0.0)).length() + minf(maxf(q.x, q.y), 0.0)
+			elif forma in ["poligono", "relleno"] and poli.size() >= 3:
+				sd = _dist_punto_poligono(pt, poli)
+			else:
+				sd = pt.distance_to(centro) - radio
+			if sd > feather:
+				continue
+			var w := clampf(0.5 - sd / feather, 0.0, 1.0)
+			if w <= 0.004:
+				continue
+			var idx := row_off + tx
+			var p_idx := idx * 2
+			if borrar:
+				var prev_w := float(_pav_peso_bytes[p_idx]) / 255.0
+				var nw := prev_w * (1.0 - w)
+				_pav_peso_bytes[p_idx] = int(round(nw * 255.0))
+				if nw < 0.02:
+					_pav_id_bytes[idx] = 0
+					_pav_peso_bytes[p_idx] = 0
+			else:
+				var w_byte := int(round(w * 255.0))
+				var prev_byte := int(_pav_peso_bytes[p_idx])
+				var prev_id := int(_pav_id_bytes[idx])
+				# Solo sobreescribir ID si tiene mayor cobertura o el texel estaba vacío/borrado.
+				if prev_id == 0 or w_byte >= prev_byte or prev_id == pid * 32:
+					_pav_id_bytes[idx] = pid * 32
+					_pav_peso_bytes[p_idx + 1] = dur_byte
+				_pav_peso_bytes[p_idx] = maxi(prev_byte, w_byte)
+				escrito = true
+	return escrito
 
 
 var urbana := {}
@@ -83,7 +287,8 @@ func refrescar(mapa: Comarca) -> void:
 
 func construir(mapa: Comarca) -> void:
 	material.shader = preload("res://rendering/shaders/suelo.gdshader")
-	material.set_shader_parameter("pavimento_mapa", _pav_tex)
+	material.set_shader_parameter("pavimento_mapa", _pav_id_tex)
+	material.set_shader_parameter("pavimento_peso", _pav_peso_tex)
 	material.set_shader_parameter("usar_pavimento", false)
 	indices.clear()
 	rural.resize(mapa.altitudes.size())

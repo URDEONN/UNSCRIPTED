@@ -16,6 +16,7 @@ const Y_OFF := 0.026
 var _mat := ShaderMaterial.new()
 var _revision_cache := -1
 var _cebras_info: Array[Dictionary] = []
+var overrides_cebras: Dictionary = {} # "<nodo>|<via_id>|<signo_hacia>" -> "auto"|"forzar"|"desactivar"
 
 func _init() -> void:
 	_mat.shader = preload("res://rendering/shaders/demarcacion.gdshader")
@@ -23,6 +24,138 @@ func _init() -> void:
 
 func cebras_info() -> Array[Dictionary]:
 	return _cebras_info.duplicate()
+
+func configurar_override(nodo: Vector2i, via_id: int, signo_hacia: int, modo: String) -> void:
+	var key := "%s|%d|%d" % [str(nodo), via_id, signo_hacia]
+	if modo == "auto":
+		overrides_cebras.erase(key)
+	else:
+		overrides_cebras[key] = modo
+	_revision_cache = -1
+
+func ciclar_overrides_via(ciudad: Ciudad, via_id: int) -> String:
+	if not ciudad or not ciudad.vias.has(via_id):
+		return "auto"
+	var orden := ["auto", "forzar", "desactivar"]
+	var actual := "auto"
+	var v: Dictionary = ciudad.vias[via_id]
+	for n: Vector2i in v.cortes:
+		for s: int in [-1, 1]:
+			var k := "%s|%d|%d" % [str(n), via_id, s]
+			if overrides_cebras.has(k):
+				actual = str(overrides_cebras[k])
+				break
+	var siguiente: String = orden[(orden.find(actual) + 1) % orden.size()]
+	for n: Vector2i in v.cortes:
+		for s: int in [-1, 1]:
+			configurar_override(n, via_id, s, siguiente)
+	reconstruir(ciudad)
+	return siguiente
+
+func _obtener_override(ciudad: Ciudad, nodo: Vector2i, via_id: int, signo_hacia: int) -> String:
+	var k := "%s|%d|%d" % [str(nodo), via_id, signo_hacia]
+	if overrides_cebras.has(k):
+		return str(overrides_cebras[k])
+	var ext: Variant = ciudad.get("pasos_peatonales")
+	if ext is Dictionary and (ext as Dictionary).has(nodo):
+		var nd: Variant = (ext as Dictionary)[nodo]
+		var bk := "%d_%d" % [via_id, signo_hacia]
+		if nd is Dictionary and (nd as Dictionary).has(bk):
+			return str((nd as Dictionary)[bk])
+	return "auto"
+
+func _hay_polo_peatonal(ciudad: Ciudad, centro: Vector2, radio := 32.0) -> bool:
+	for o: Dictionary in ciudad.objetos.values():
+		if o.clase != "obra":
+			continue
+		var tp := str(o.tipo)
+		if tp in ["P05", "P06", "P07", "P08", "P01", "P04", "P09", "C01", "C02", "C03", "C05", "C08"]:
+			if (o.p as Vector2).distance_to(centro) <= radio + maxf(float(o.tam.x), float(o.tam.y)) * 0.5:
+				return true
+	for m: Dictionary in ciudad.mobiliario.values():
+		if str(m.get("tipo", "")) == "paradero" and (m.p as Vector2).distance_to(centro) <= radio:
+			return true
+	for s: Dictionary in ciudad.senales.values():
+		if str(s.get("tipo", "")) in ["zona_escolar", "paso_peatonal"] and (s.p as Vector2).distance_to(centro) <= 18.0:
+			return true
+	return false
+
+func _hay_senal_paso(ciudad: Ciudad, centro: Vector2, radio := 14.0) -> bool:
+	for s: Dictionary in ciudad.senales.values():
+		if str(s.get("tipo", "")) in ["zona_escolar", "paso_peatonal"] and (s.p as Vector2).distance_to(centro) <= radio:
+			return true
+	return false
+
+func _tiene_vereda(v: Dictionary) -> bool:
+	var cfg: Dictionary = v.get("acera_cfg", Ciudad.acera_defecto(v.tipo, v.perfil))
+	return str(cfg.get("lado", "ninguno")) != "ninguno"
+
+func _evaluar_cebra(ciudad: Ciudad, n: Vector2i, brazo: Dictionary, brazos: Array[Dictionary], tiene_ctrl: bool, cebras_en_cruce: int, pos_cebras: Array[Dictionary]) -> bool:
+	var v: Dictionary = brazo.via
+	var vid := int(v.id)
+	var signo_h := int(brazo.signo_hacia)
+	var ov := _obtener_override(ciudad, n, vid, signo_h)
+	if ov == "desactivar":
+		return false
+	if ov == "forzar":
+		return true
+	var centro_n := Vector2(n.x, n.y)
+	var hay_senal := _hay_senal_paso(ciudad, centro_n)
+	# 1. Intersección real (>= 3 brazos) salvo señal explícita de paso peatonal / zona escolar.
+	if brazos.size() < 3 and not hay_senal:
+		return false
+	# 2. Continuidad de veredas: el brazo actual y al menos otro brazo deben tener vereda activa.
+	if not _tiene_vereda(v):
+		return false
+	var otros_con_vereda := 0
+	for ob: Dictionary in brazos:
+		if int(ob.via_id) == vid and int(ob.signo_hacia) == signo_h:
+			continue
+		if str(ob.via.tipo) != "Tierra" and _tiene_vereda(ob.via):
+			otros_con_vereda += 1
+	if otros_con_vereda == 0:
+		return false
+	# 3. Sin duplicados cercanos en la misma vía (< 9 m).
+	var s_est := clampf(float(brazo.s_corte) - float(signo_h) * float(brazo.d_cebra_centro), 1.0, float(v.largo) - 1.0)
+	var p_est := (v.curva as Curve2D).sample_baked(s_est)
+	for prev: Dictionary in pos_cebras:
+		if int(prev.via) == vid and (prev.p as Vector2).distance_to(p_est) < 9.0:
+			return false
+	# 4. Jerarquía vial + control + proximidad a polos peatonales (criterio CONASET).
+	var polo := _hay_polo_peatonal(ciudad, centro_n, 32.0)
+	if hay_senal:
+		return true
+	if tiene_ctrl:
+		var ctrl: Dictionary = ciudad.controles_cruce[n]
+		var tc := str(ctrl.get("tipo", ""))
+		var prio_via := int(ctrl.get("prioritaria_via", -1))
+		if tc == "semaforo":
+			# En cruce T sin polo peatonal, limitar a 2 brazos para evitar saturación visual.
+			if brazos.size() == 3 and not polo and cebras_en_cruce >= 2:
+				return false
+			return true
+		if tc in ["pare", "ceda"]:
+			if prio_via >= 0:
+				if vid == prio_via and not polo:
+					return false
+				return true
+			# Sin vía prioritaria explícita: priorizar brazos de calles en cruces >= 4 vías o con polo peatonal.
+			if brazos.size() >= 4 and not polo and cebras_en_cruce >= 2:
+				return false
+			if brazos.size() == 3 and not polo:
+				# En T con PARE/CEDA residencial, solo el brazo perpendicular (no el eje pasante duplicado).
+				var es_pasante := false
+				for ob: Dictionary in brazos:
+					if int(ob.via_id) == vid and int(ob.signo_hacia) != signo_h:
+						es_pasante = true
+						break
+				if es_pasante:
+					return false
+			return true
+	# Cruce sin control: NO saturar calles residenciales; solo si hay polo peatonal cerca (máx. 2 brazos).
+	if polo and cebras_en_cruce < 2:
+		return true
+	return false
 
 func reconstruir(ciudad: Ciudad) -> void:
 	if not ciudad or _revision_cache == ciudad.revision:
@@ -42,12 +175,14 @@ func reconstruir(ciudad: Ciudad) -> void:
 			continue
 		_pintar_via(g, ciudad, v)
 
-	# Pasos de cebra de ancho completo y líneas de detención por cada brazo real del cruce.
+	# Pasos de cebra contextuales (CONASET) y líneas de detención preservadas en todos los brazos entrantes.
+	var pos_cebras: Array[Dictionary] = []
 	for n: Vector2i in ciudad.nodos:
 		var brazos := Ciudad.brazos_cruce(ciudad.vias, ciudad.nodos, n)
 		if brazos.size() < 2:
 			continue
 		var tiene_ctrl := ciudad.controles_cruce.has(n)
+		var cebras_en_cruce := 0
 		for brazo: Dictionary in brazos:
 			var v: Dictionary = brazo.via
 			if int(v.id) <= 0 or str(v.tipo) == "Tierra":
@@ -55,17 +190,16 @@ func reconstruir(ciudad: Ciudad) -> void:
 			var largo_brazo: float = float(brazo.largo_brazo)
 			var d_cebra: float = float(brazo.d_cebra_centro)
 			var d_det: float = float(brazo.d_detencion)
-			if largo_brazo < d_cebra * 2.0 + 4.5:
-				continue
 			var curva: Curve2D = v.curva
 			var largo: float = float(v.largo)
 			var s_corte: float = float(brazo.s_corte)
 			var signo_h: float = float(brazo.signo_hacia)
-			var ac_cfg: Dictionary = v.get("acera_cfg", Ciudad.acera_defecto(v.tipo, v.perfil))
 			var half_w: float = float(v.calzada) * 0.5 - 0.28
+			var pintar_cebra := false
+			if largo_brazo >= d_cebra * 2.0 + 4.5:
+				pintar_cebra = _evaluar_cebra(ciudad, n, brazo, brazos, tiene_ctrl, cebras_en_cruce, pos_cebras)
 
-			# Paso de cebra de ancho completo sobre el eje de v.curva.
-			if str(ac_cfg.get("lado", "ninguno")) != "ninguno" or tiene_ctrl:
+			if pintar_cebra:
 				var s_c := clampf(s_corte - signo_h * d_cebra, 1.0, largo - 1.0)
 				var p_c := curva.sample_baked(s_c)
 				var t_c := (curva.sample_baked(clampf(s_c + signo_h * 0.6, 0.0, largo)) - curva.sample_baked(clampf(s_c - signo_h * 0.6, 0.0, largo))).normalized()
@@ -85,11 +219,14 @@ func reconstruir(ciudad: Ciudad) -> void:
 						min_lat = minf(min_lat, lat)
 						max_lat = maxf(max_lat, lat)
 				if max_lat > min_lat:
+					cebras_en_cruce += 1
+					pos_cebras.append({via = int(v.id), p = p_c})
 					_cebras_info.append({nodo = n, via = int(v.id), ancho_franjas = max_lat - min_lat, calzada = float(v.calzada)})
 
-			# Línea de detención sólo en la pista entrante y detrás del paso de cebra.
-			if bool(brazo.entra) and largo_brazo >= d_det + 0.8:
-				var s_d := clampf(s_corte - signo_h * d_det, 0.8, largo - 0.8)
+			# Línea de detención preservada en la pista entrante (detrás del paso de cebra o junto a la esquina si no hay cebra).
+			var d_det_eff: float = d_det if pintar_cebra else (float(brazo.r_borde_cruce) + 1.35)
+			if bool(brazo.entra) and largo_brazo >= d_det_eff + 0.8:
+				var s_d := clampf(s_corte - signo_h * d_det_eff, 0.8, largo - 0.8)
 				var p_d := curva.sample_baked(s_d)
 				var t_d := (curva.sample_baked(clampf(s_d + signo_h * 0.6, 0.0, largo)) - curva.sample_baked(clampf(s_d - signo_h * 0.6, 0.0, largo))).normalized()
 				if t_d.length_squared() < 0.01:
@@ -102,7 +239,7 @@ func reconstruir(ciudad: Ciudad) -> void:
 				if tiene_ctrl:
 					var tc := str(ciudad.controles_cruce[n].get("tipo", ""))
 					if tc in ["pare", "ceda"]:
-						var s_m := clampf(s_corte - signo_h * (d_det + 1.35), 0.8, largo - 0.8)
+						var s_m := clampf(s_corte - signo_h * (d_det_eff + 1.35), 0.8, largo - 0.8)
 						var p_m := curva.sample_baked(s_m)
 						var lat_centro := float(v.calzada) * 0.25 if str(v.perfil) == "doble" else 0.0
 						var pc_m := p_m + n_d * lat_centro

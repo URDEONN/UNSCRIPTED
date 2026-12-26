@@ -20,6 +20,10 @@ var sub_urbano := 0
 var radio_suelo := 4.0
 var tipo_suelo := "hormigon"
 var forma_suelo := "redondo"
+var dureza_suelo := 0.85
+var giro_suelo := 0.0
+var poli_suelo: PackedVector2Array = PackedVector2Array()
+var trazos_suelo: Array[Dictionary] = []
 var pintando_suelo := false
 var fantasma_extra: Node3D = null
 var extra_clave := ""
@@ -215,6 +219,8 @@ func reiniciar(preparada: Ciudad = null,anteriores: Obras = null) -> void:
 		nodo.free()
 	modelos.clear()
 	solares.clear()
+	trazos_suelo.clear()
+	poli_suelo.clear()
 	guias.hide()
 	ciudad = preparada if preparada else Ciudad.new(juego.mapa)
 	if not preparada:
@@ -502,15 +508,16 @@ func elegir(i: int) -> void:
 			b.descripcion = "%s · %s · %d m² · %d planta(s) · %d puestos · %d × %d m"%[info[0],info[5],ciudad.AREAS[codigo],info[2],info[4],info[1].x,info[1].y]
 	elif i==SUELO:
 		extra_clave = "pav_" + tipo_suelo
-		for forma_b: Array in [["redondo","Redondo"],["cuadrado","Cuadrado"]]:
+		for forma_b: Array in [["redondo","Redondo"],["cuadrado","Cuadrado"],["poligono","Polígono"],["relleno","Relleno"]]:
 			var fb := boton(subbarra,str(forma_b[1]),func() -> void:
 				forma_suelo = str(forma_b[0])
+				poli_suelo.clear()
 				elegir(SUELO))
 			fb.custom_minimum_size.y = 32
 			fb.add_theme_font_size_override("font_size",14)
 			fb.toggle_mode = true
 			fb.set_pressed_no_signal(forma_suelo == str(forma_b[0]))
-		for tam_b: float in [2.0, 4.0, 8.0, 12.0]:
+		for tam_b: float in [2.0, 4.0, 8.0, 12.0, 16.0]:
 			var gb := boton(subbarra,"%d m"%int(tam_b),func() -> void:
 				radio_suelo = tam_b * 0.5
 				elegir(SUELO))
@@ -518,12 +525,20 @@ func elegir(i: int) -> void:
 			gb.add_theme_font_size_override("font_size",14)
 			gb.toggle_mode = true
 			gb.set_pressed_no_signal(is_equal_approx(radio_suelo, tam_b * 0.5))
+		for dur_b: Array in [[0.25,"Suave"],[0.60,"Media"],[0.92,"Firme"]]:
+			var db := boton(subbarra,str(dur_b[1]),func() -> void:
+				dureza_suelo = float(dur_b[0])
+				elegir(SUELO))
+			db.custom_minimum_size.y = 32
+			db.add_theme_font_size_override("font_size",14)
+			db.toggle_mode = true
+			db.set_pressed_no_signal(is_equal_approx(dureza_suelo, float(dur_b[0])))
 		for pv: String in PAVIMENTOS_UI:
 			var pk := "pav_" + pv
 			var b := ficha(str(NOMBRES_EXTRA.get(pk,pv)),pk,func() -> void:
 				tipo_suelo = pv
 				_elegir_extra(pk))
-			b.descripcion = "Arrastra sobre el terreno para quitar pavimento" if pv=="quitar" else "Arrastra sobre el terreno para pintar %s"%str(NOMBRES_EXTRA.get(pk,pv)).to_lower()
+			b.descripcion = "Arrastra sobre el terreno para quitar pavimento" if pv=="quitar" else "Pinta %s · R girar cuadrado · G ajustar a parcelas/edificios"%str(NOMBRES_EXTRA.get(pk,pv)).to_lower()
 		_elegir_extra(extra_clave)
 	elif i==TRAFICO:
 		var g_items: Array = GRUPOS_TRAFICO[sub_trafico][1]
@@ -570,6 +585,7 @@ func elegir(i: int) -> void:
 				boton(panel,"Invertir sentido",convertir.bind(true))
 			boton(panel,"Inspeccionar",inspeccionar)
 			boton(panel,"Vereda: alternar",_alternar_vereda_via)
+			boton(panel,"Pasos peatonales",_alternar_cebras_via)
 			boton(panel,"Equipar vía",_equipar_via_sel)
 			boton(panel,"Semáforo en cruce",_semaforo_via_sel)
 			cierre = boton(panel,"Cerrar al tráfico",cerrar_via)
@@ -783,9 +799,15 @@ func entrada(e: InputEvent) -> bool:
 			alternar()
 		elif e.keycode==KEY_M:
 			cuadricula()
-		elif e.keycode==KEY_R and modo in [2,3,4,5,TRAFICO,URBANO]:
-			giro += deg_to_rad(5 if e.shift_pressed else 15)
+		elif e.keycode==KEY_R and modo in [2,3,4,5,TRAFICO,URBANO,SUELO]:
+			if modo == SUELO:
+				giro_suelo += deg_to_rad(5 if e.shift_pressed else 15)
+			else:
+				giro += deg_to_rad(5 if e.shift_pressed else 15)
 			cursor = Vector2.INF
+		elif e.keycode==KEY_ENTER and modo==SUELO and forma_suelo=="poligono" and poli_suelo.size()>=3:
+			_cerrar_poligono_suelo()
+			return true
 		elif e.keycode==KEY_DELETE and not conversion:
 			borrar()
 		elif e.ctrl_pressed and e.keycode in [KEY_Z,KEY_Y]:
@@ -812,11 +834,11 @@ func entrada(e: InputEvent) -> bool:
 					pintando_suelo = true
 				confirmar(p)
 			return true
-	if e is InputEventMouseMotion and pintando_suelo and modo==SUELO:
+	if e is InputEventMouseMotion and pintando_suelo and modo==SUELO and forma_suelo in ["redondo","cuadrado"]:
 		if not get_global_rect().has_point(e.position):
 			var pm := punto(e.position)
 			if pm.is_finite():
-				if ciudad.pintar_pavimento(pm, radio_suelo, tipo_suelo, forma_suelo) > 0:
+				if _pintar_suelo_trazo(pm) > 0:
 					juego.menu.cambios = true
 		return true
 	return false
@@ -893,7 +915,14 @@ func confirmar(p: Vector2) -> void:
 		return
 	if modo==SUELO:
 		var centro_p := p.round() if ajuste else p
-		var n_p := ciudad.pintar_pavimento(centro_p, radio_suelo, tipo_suelo, forma_suelo)
+		if forma_suelo == "poligono":
+			if poli_suelo.size() >= 3 and p.distance_to(poli_suelo[0]) < 1.8:
+				_cerrar_poligono_suelo()
+			else:
+				poli_suelo.append(centro_p)
+				detalle.text = "Polígono: %d vértices · Clic en el origen o Intro para cerrar"%poli_suelo.size()
+			return
+		var n_p := _pintar_suelo_trazo(centro_p)
 		if n_p > 0:
 			juego.menu.cambios = true
 			resultado = "Pavimento %s (%s): %d m²"%[tipo_suelo, forma_suelo, n_p]
@@ -1011,6 +1040,97 @@ func _alternar_vereda_via() -> void:
 	ciudad.configurar_acera(seleccion,{lado=sig,ancho=Ciudad.ACERA,franja_verde=(sig=="ambos")})
 	resultado = "Vereda vía #%d → %s"%[seleccion,sig]
 	mostrar_hasta = Time.get_ticks_msec()+2500
+
+func _alternar_cebras_via() -> void:
+	if seleccion <= 0 or not ciudad.vias.has(seleccion):
+		return
+	var estado_c: String = demarcaciones.ciclar_overrides_via(ciudad, seleccion)
+	resultado = "Pasos peatonales vía #%d → %s"%[seleccion, estado_c]
+	mostrar_hasta = Time.get_ticks_msec()+2500
+
+func _recortes_edificios_cerca(centro: Vector2, rad_busqueda: float) -> Array:
+	var recs: Array = []
+	for o: Dictionary in ciudad.objetos.values():
+		if o.clase != "obra":
+			continue
+		if CatEdif.descriptor(str(o.tipo), int(o.get("variante", int(o.id)%6))).get("es_abierto", false):
+			continue
+		if (o.p as Vector2).distance_to(centro) <= rad_busqueda + (o.tam as Vector2).length():
+			recs.append({"p": o.p, "tam": o.tam, "giro": o.giro})
+	return recs
+
+func _angulo_suelo_efectivo(p: Vector2) -> float:
+	if not ajuste:
+		return giro_suelo
+	for o: Dictionary in ciudad.objetos.values():
+		if o.clase in ["solar", "obra"] and ciudad.distancia(o, p) < 4.5:
+			return float(o.giro) + giro_suelo
+	var ref := ciudad.cerca(p)
+	if ref.id >= 0 and ref.d < 12.0:
+		return (ref.t as Vector2).angle() + giro_suelo
+	return giro_suelo
+
+func _pintar_suelo_trazo(centro_p: Vector2) -> int:
+	var quitar := tipo_suelo == "quitar"
+	var op := "borrar" if quitar else "pintar"
+	var ang := _angulo_suelo_efectivo(centro_p)
+	var recortes := _recortes_edificios_cerca(centro_p, maxf(14.0, radio_suelo + 4.0)) if ajuste else []
+	if forma_suelo == "relleno":
+		var solar_hit := {}
+		for o: Dictionary in ciudad.objetos.values():
+			if o.clase == "solar" and ciudad.distancia(o, centro_p) <= 0.2:
+				solar_hit = o
+				break
+		if not solar_hit.is_empty():
+			var tr_sol := {
+				"op": op, "forma": "cuadrado", "tipo": tipo_suelo,
+				"centro": solar_hit.p, "radio": float(solar_hit.tam.x) * 0.5, "radio_z": float(solar_hit.tam.y) * 0.5,
+				"giro": float(solar_hit.giro), "dureza": 0.94, "recortes": recortes,
+			}
+			trazos_suelo.append(tr_sol)
+			if juego.terreno.has_method("aplicar_trazo_pavimento"):
+				juego.terreno.aplicar_trazo_pavimento(tr_sol)
+			var n_sol := ciudad.pintar_pavimento(solar_hit.p, minf(20.0, maxf(solar_hit.tam.x, solar_hit.tam.y) * 0.5), tipo_suelo, "cuadrado")
+			return maxi(1, n_sol)
+	var forma_tr := "circulo" if forma_suelo in ["redondo", "relleno"] else "cuadrado"
+	var rad_tr := minf(12.0, radio_suelo) if forma_suelo == "relleno" else radio_suelo
+	var trazo := {
+		"op": op, "forma": forma_tr, "tipo": tipo_suelo,
+		"centro": centro_p, "radio": rad_tr, "radio_z": rad_tr,
+		"giro": ang, "dureza": dureza_suelo, "recortes": recortes,
+	}
+	trazos_suelo.append(trazo)
+	var n_legacy := ciudad.pintar_pavimento(centro_p, rad_tr, tipo_suelo, "redondo" if forma_tr == "circulo" else "cuadrado")
+	if juego.terreno.has_method("aplicar_trazo_pavimento"):
+		juego.terreno.aplicar_trazo_pavimento(trazo)
+	return maxi(1, n_legacy) if trazos_suelo.size() > 0 else n_legacy
+
+func _cerrar_poligono_suelo() -> void:
+	if poli_suelo.size() < 3:
+		return
+	var quitar := tipo_suelo == "quitar"
+	var cen := Vector2.ZERO
+	for pv: Vector2 in poli_suelo:
+		cen += pv
+	cen /= float(poli_suelo.size())
+	var recortes := _recortes_edificios_cerca(cen, 28.0) if ajuste else []
+	var trazo := {
+		"op": "borrar" if quitar else "pintar",
+		"forma": "poligono",
+		"tipo": tipo_suelo,
+		"centro": cen,
+		"puntos": poli_suelo.duplicate(),
+		"dureza": dureza_suelo,
+		"recortes": recortes,
+	}
+	trazos_suelo.append(trazo)
+	if juego.terreno.has_method("aplicar_trazo_pavimento"):
+		juego.terreno.aplicar_trazo_pavimento(trazo)
+	juego.menu.cambios = true
+	resultado = "Polígono %s (%d vértices)"%[tipo_suelo, poli_suelo.size()]
+	mostrar_hasta = Time.get_ticks_msec()+2500
+	detalle.text = resultado
+	poli_suelo.clear()
 
 func _equipar_via_sel() -> void:
 	if seleccion<=0 or not ciudad.vias.has(seleccion):
@@ -1274,14 +1394,28 @@ func _prever_extra(p: Vector2, g: Geo) -> void:
 		extra_pos = centro_p
 		extra_valido = true
 		var r := radio_suelo
-		if forma_suelo == "redondo":
+		var ang_s := _angulo_suelo_efectivo(centro_p)
+		if forma_suelo == "poligono":
+			for vi in poli_suelo.size():
+				var a_p := poli_suelo[vi]
+				var b_p := poli_suelo[vi + 1] if vi + 1 < poli_suelo.size() else centro_p
+				linea(g, a_p, b_p, 0.14)
+			for i in 16:
+				linea(g, centro_p + Vector2.from_angle(TAU * i / 16.0) * 0.45, centro_p + Vector2.from_angle(TAU * (i + 1) / 16.0) * 0.45, 0.10)
+			if poli_suelo.size() >= 3:
+				linea(g, centro_p, poli_suelo[0], 0.08, Color("d8d59a"))
+		elif forma_suelo in ["redondo", "relleno"]:
 			for i in 32:
 				linea(g, centro_p + Vector2.from_angle(TAU * i / 32.0) * r, centro_p + Vector2.from_angle(TAU * (i + 1) / 32.0) * r, 0.14)
+			if dureza_suelo < 0.85:
+				var r_int := maxf(0.4, r - lerpf(1.6, 0.25, dureza_suelo) * 0.5)
+				for i in 24:
+					linea(g, centro_p + Vector2.from_angle(TAU * i / 24.0) * r_int, centro_p + Vector2.from_angle(TAU * (i + 1) / 24.0) * r_int, 0.07, Color("dfe5c8"))
 		else:
-			var a := Vector2(centro_p.x - r, centro_p.y - r)
-			var b := Vector2(centro_p.x + r, centro_p.y - r)
-			var c2 := Vector2(centro_p.x + r, centro_p.y + r)
-			var d2 := Vector2(centro_p.x - r, centro_p.y + r)
+			var a := centro_p + Vector2(-r, -r).rotated(ang_s)
+			var b := centro_p + Vector2(r, -r).rotated(ang_s)
+			var c2 := centro_p + Vector2(r, r).rotated(ang_s)
+			var d2 := centro_p + Vector2(-r, r).rotated(ang_s)
 			linea(g, a, b, 0.14)
 			linea(g, b, c2, 0.14)
 			linea(g, c2, d2, 0.14)
@@ -1289,7 +1423,7 @@ func _prever_extra(p: Vector2, g: Geo) -> void:
 		tinta.albedo_color = Color("da7666") if tipo_suelo=="quitar" else Color("6bb695")
 		marcas.mesh = g.malla()
 		marcas.show()
-		detalle.text = "Pavimento %s · %s %d m · clic o arrastra · G ajuste"%[str(NOMBRES_EXTRA.get(extra_clave,tipo_suelo)), forma_suelo, int(round(r * 2.0))]
+		detalle.text = "Pavimento %s · %s %d m · Dureza %.0f%% · R girar · G ajustar"%[str(NOMBRES_EXTRA.get(extra_clave,tipo_suelo)), forma_suelo, int(round(r * 2.0)), dureza_suelo * 100.0]
 		return
 	if extra_clave.begins_with("ctrl_"):
 		var mejor_d := 14.0
