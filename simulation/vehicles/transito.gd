@@ -5,6 +5,8 @@ const Mapa = preload("res://world/generation/comarca.gd")
 const Cat = preload("res://simulation/vehicles/catalogo_vehiculos.gd")
 const Dist = preload("res://simulation/vehicles/distribucion_vehiculos.gd")
 const Perfiles = preload("res://simulation/vehicles/perfiles_vehiculos.gd")
+const Conduccion = preload("res://simulation/vehicles/conduccion.gd")
+const Viaje = preload("res://simulation/urbanismo/viaje.gd")
 const NOMBRES := [
 	"Compacto","Sedán","SUV","Pickup","Furgoneta","Camión",
 	"Hatchback","Familiar","Coupé","Minivan","Pickup doble cabina","Taxi",
@@ -88,6 +90,9 @@ class Vehiculo:
 	var cediendo := -1
 	var en_reserva := false
 	var espera_reserva := 0.0
+	var limite_manual := INF
+	var ajuste := Transform3D.IDENTITY
+	var mezcla := 0.
 
 	# Hueco entre parachoques. Reacción, reserva creciente con la velocidad
 	# y diferencia de frenado sólo al aproximarse al líder.
@@ -98,6 +103,9 @@ class Vehiculo:
 		return base+velocidad*(reaccion+.045*velocidad)+cierre
 
 var flota: Array[Vehiculo] = []
+var conductor: Conduccion
+var libres: Dictionary[int,Transform3D] = {}
+var viaje_previo: Viaje
 var mapa: Mapa
 var lineal := false
 var resto := 0.0
@@ -172,6 +180,7 @@ var desvio: Desvio:
 			desvio.largos = LARGOS
 			desvio.batallas = BATALLAS
 			desvio.flota = flota
+			desvio.libres = libres
 
 
 func _init(
@@ -321,10 +330,169 @@ func direccion(v: Vehiculo, s: float) -> Vector3:
 
 
 func pose(v: Vehiculo,anticipar := true) -> Transform3D:
-	if desvio and desvio.urbanos.has(v.id):
-		return desvio.urbanos[v.id].pose(mapa)
-	var s := v.s+v.sentido*v.avance*resto/PASO if anticipar else v.s
-	return Transform3D(Basis.looking_at(direccion(v,s),Vector3.UP),mapa.carril(s,v.sentido))
+	var t: Transform3D
+	if libres.has(v.id):
+		t = libres[v.id]
+	elif desvio and desvio.urbanos.has(v.id):
+		t = desvio.urbanos[v.id].pose(mapa)
+	else:
+		var s := v.s+v.sentido*v.avance*resto/PASO if anticipar else v.s
+		t = Transform3D(Basis.looking_at(direccion(v,s),Vector3.UP),mapa.carril(s,v.sentido))
+	if v.mezcla>0.:
+		t.origin += v.ajuste.origin*v.mezcla
+		t.basis = t.basis.slerp(v.ajuste.basis,v.mezcla)
+	return t
+
+
+func tomar(id: int,visible: Transform3D,arboles: Callable) -> void:
+	if conductor or id<0 or id>=flota.size() or esta_en_reserva(id):
+		return
+	var v := flota[id]
+	conductor = Conduccion.new(mapa,id,v.tipo,visible,v.velocidad,arboles,desvio.ciudad.objetos if desvio else {})
+	if desvio:
+		viaje_previo = desvio.retirar(id)
+	libres[id] = visible
+	v.mezcla = 0.
+	v.lider = -1
+	v.bloqueador = -1
+	v.motivo = ""
+	v.cediendo = -1
+	v.espera = 0.
+	v.avance = 0.
+	v.estado = "conducción"
+	ordenar()
+
+
+func _cabe(v: Vehiculo,t: Transform3D,margen: float) -> bool:
+	var caja := Conduccion.carroceria(v.id,v.tipo,t)
+	caja.mitad.x += margen
+	caja.radio = caja.mitad.length()
+	for u in flota:
+		if u==v or u.en_reserva:
+			continue
+		var otra := pose(u,false)
+		if otra.origin.distance_squared_to(t.origin)<400. and caja.separacion(Conduccion.carroceria(u.id,u.tipo,otra))!=Vector2.ZERO:
+			return false
+	return true
+
+
+func reposicionar() -> void:
+	var v := flota[conductor.coche.id]
+	var origen := mapa.via.get_closest_offset(conductor.pose.origin)
+	# Si no hay un hueco cercano, enderezar donde está sin invadir otro coche.
+	var destino := conductor.pose
+	for i in 61:
+		var s := origen+float((i+1)/2)*(2. if i%2 else -2.)
+		if not lineal:
+			s = fposmod(s,mapa.longitud)
+		elif s<mapa.entrada+10. or s>mapa.salida-10.:
+			continue
+		var t := Transform3D(Basis.looking_at(direccion(v,s),Vector3.UP),mapa.carril(s,v.sentido))
+		if _cabe(v,t,2.):
+			destino = t
+			break
+	conductor.colocar(destino)
+	libres[v.id] = conductor.pose
+	v.velocidad = 0.
+	v.orientacion = -conductor.pose.basis.z
+
+
+func _reincorporar(v: Vehiculo,t: Transform3D) -> bool:
+	# Reanudar únicamente una trayectoria que ya coincida con la carrocería.
+	var s := mapa.via.get_closest_offset(t.origin)
+	var carril := Transform3D(Basis.looking_at(direccion(v,s),Vector3.UP),mapa.carril(s,v.sentido))
+	if carril.origin.distance_to(t.origin)<1.1 and carril.basis.z.dot(t.basis.z)>.88 and _cabe(v,carril,.2):
+		v.s = s
+	elif viaje_previo and viaje_previo.fase_est=="" and viaje_previo.vigente(desvio.ciudad.red):
+		var viaje := desvio.nuevo(v.id,viaje_previo.ids)
+		viaje.distancia = viaje.ruta.get_closest_offset(Vector2(t.origin.x,t.origin.z))
+		viaje.actualizar()
+		carril = viaje.pose(mapa)
+		if not viaje.tramos[viaje.indice].g.is_empty() or carril.origin.distance_to(t.origin)>1.:
+			return false
+		if carril.basis.z.dot(t.basis.z)<.9 or not _cabe(v,carril,.2):
+			return false
+		desvio._copiar_meta_viaje(viaje_previo,viaje)
+		desvio.urbanos[v.id] = viaje
+	else:
+		return false
+	v.ajuste = Transform3D(t.basis,t.origin-carril.origin)
+	v.mezcla = 1.
+	v.velocidad = clampf(conductor.velocidad.dot(conductor.coche.eje),0.,v.deseada)
+	v.estado = "crucero"
+	libres.erase(v.id)
+	return true
+
+
+func soltar(visible: Transform3D) -> void:
+	var v := flota[conductor.coche.id]
+	v.aceleracion = 0.
+	v.frenando = false
+	v.orientacion = -visible.basis.z
+	if not _reincorporar(v,visible):
+		libres[v.id] = visible
+		# Si F se pulsó en el aire, terminar el descenso sin desplazar el coche en XZ.
+		if not conductor.apoyado:
+			conductor.colocar(visible)
+			libres[v.id] = conductor.pose
+			v.ajuste = Transform3D(visible.basis,visible.origin-conductor.pose.origin)
+			v.mezcla = 1.
+		v.velocidad = 0.
+		v.estado = "estacionado"
+		if viaje_previo and viaje_previo.solicitud_id>=0 and desvio.demanda:
+			desvio.demanda.devolver_a_cola(viaje_previo.solicitud_id)
+	conductor = null
+	viaje_previo = null
+	for u in flota:
+		u.limite_manual = INF
+	ordenar()
+
+
+func _conducir() -> void:
+	var cajas: Array[Conduccion.Caja] = []
+	var vecinos: Array[Conduccion.Caja] = []
+	if conductor:
+		conductor.trafico.clear()
+	for id: int in libres:
+		if conductor and id==conductor.coche.id:
+			cajas.append(conductor.coche)
+		else:
+			var aparcado := Conduccion.carroceria(id,flota[id].tipo,libres[id])
+			cajas.append(aparcado)
+			if conductor:
+				conductor.trafico.append(aparcado)
+	for v in flota:
+		v.limite_manual = INF
+		if v.en_reserva or libres.has(v.id):
+			continue
+		var p: Vector2
+		if desvio and desvio.urbanos.has(v.id):
+			p = desvio.urbanos[v.id].punto
+		else:
+			var punto := mapa.eje(v.s)
+			p = Vector2(punto.x,punto.z)
+		for caja in cajas:
+			if caja.centro.distance_squared_to(p)<45.*45.:
+				var vecino := Conduccion.carroceria(v.id,v.tipo,pose(v,false))
+				vecinos.append(vecino)
+				if conductor:
+					conductor.trafico.append(vecino)
+				break
+	if conductor:
+		var v := flota[conductor.coche.id]
+		var antes := conductor.coche.centro
+		conductor.avanzar(PASO)
+		libres[v.id] = conductor.pose
+		v.recorrido += antes.distance_to(conductor.coche.centro)
+		v.aceleracion = (conductor.velocidad.length()-v.velocidad)/PASO
+		v.velocidad = conductor.velocidad.length()
+		v.orientacion = -conductor.pose.basis.z
+		v.frenando = conductor.frenando
+	for vecino in vecinos:
+		var u := flota[vecino.id]
+		for caja in cajas:
+			var vel := conductor.velocidad if conductor and caja==conductor.coche else Vector2.ZERO
+			u.limite_manual = minf(u.limite_manual,caja.limite_para(vecino,vel,PASO))
 
 
 func avanzar(dt: float,hora_sim := -1.) -> void:
@@ -337,6 +505,8 @@ func avanzar(dt: float,hora_sim := -1.) -> void:
 func _paso(hora_sim := -1.) -> void:
 	reloj += PASO
 	ticks += 1
+	if not libres.is_empty():
+		_conducir()
 	# Las entradas y salidas urbanas también cambian los líderes de la vía abierta.
 	var cambio := desvio!=null and desvio.paso(flota,PASO,hora_sim)
 	if cambio or (lineal and (suciedad_orden or ticks%30==0)):
@@ -344,7 +514,7 @@ func _paso(hora_sim := -1.) -> void:
 		suciedad_orden = false
 	# Leer todos los líderes antes de modificar sus velocidades.
 	for v in flota:
-		if v.en_reserva or (desvio and desvio.urbanos.has(v.id)):
+		if v.en_reserva or libres.has(v.id) or (desvio and desvio.urbanos.has(v.id)):
 			continue
 		var otro: Vehiculo = flota[v.lider] if v.lider>=0 else null
 		var libre := distancia(v)
@@ -373,15 +543,21 @@ func _paso(hora_sim := -1.) -> void:
 		v.aceleracion = clampf((minf(objetivo,seguir)-v.velocidad)*1.45,-v.freno,acelerar)
 		v.frenando = v.aceleracion<-.55
 	for v in flota:
+		v.mezcla = maxf(0.,v.mezcla-PASO*1.6)
 		if v.en_reserva:
 			v.espera_reserva += PASO
 			v.espera = v.espera_reserva
+			continue
+		if libres.has(v.id):
 			continue
 		if desvio and desvio.urbanos.has(v.id):
 			_progreso(v)
 			continue
 		v.velocidad = clampf(v.velocidad+v.aceleracion*PASO,0,maxf(0,v.separacion-1.6)/PASO)
 		v.velocidad = minf(v.velocidad,v.cruce/PASO)
+		if v.velocidad>v.limite_manual:
+			v.velocidad = v.limite_manual
+			v.frenando = true
 		if lineal and v.lider<0:
 			var hasta_fin: float = (mapa.longitud-v.s if v.sentido>0 else v.s)-LARGOS[v.tipo]*.5-RETIRO
 			v.velocidad = minf(v.velocidad,maxf(0.,hasta_fin)/PASO)
@@ -395,7 +571,7 @@ func _paso(hora_sim := -1.) -> void:
 	if lineal:
 		# Comprobar salida del mapa -> cola FIFO externa, y reinsertar solo el primero de cada cola.
 		for v in flota:
-			if v.en_reserva:
+			if v.en_reserva or libres.has(v.id):
 				continue
 			if v.lider<0 and not (desvio and desvio.urbanos.has(v.id)):
 				_reciclar(v)
@@ -422,7 +598,7 @@ func ordenar() -> void:
 	for signo: int in [-1,1]:
 		var carril: Array[Vehiculo] = []
 		for v in flota:
-			if v.sentido==signo and not v.en_reserva and not (desvio and desvio.urbanos.has(v.id)):
+			if v.sentido==signo and not v.en_reserva and not libres.has(v.id) and not (desvio and desvio.urbanos.has(v.id)):
 				carril.append(v)
 		carril.sort_custom(func(a: Vehiculo,b: Vehiculo) -> bool: return a.s*signo<b.s*signo)
 		for i in carril.size():
@@ -451,7 +627,7 @@ func _hueco_seguro_en(v: Vehiculo, destino: float) -> Dictionary:
 	var vecino := -1
 	var vecino_atras := -1
 	for u in flota:
-		if u==v or u.en_reserva or u.sentido!=v.sentido or (desvio and desvio.urbanos.has(u.id)):
+		if u==v or u.en_reserva or libres.has(u.id) or u.sentido!=v.sentido or (desvio and desvio.urbanos.has(u.id)):
 			continue
 		var d: float = (u.s-destino)*v.sentido
 		if d>=0. and d<delante:
@@ -467,6 +643,10 @@ func _hueco_seguro_en(v: Vehiculo, destino: float) -> Dictionary:
 	if libre and vecino_atras>=0:
 		var u := flota[vecino_atras]
 		libre = -detras-(LARGOS[v.tipo]+LARGOS[u.tipo])*.5>=HUECO_MINIMO
+	if libre and not libres.is_empty():
+		var punto := mapa.carril(destino,v.sentido)
+		var caja := Transform3D(Basis.looking_at(direccion(v,destino),Vector3.UP),punto)
+		libre = _cabe(v,caja,HUECO_MINIMO*.5)
 	return {"libre": libre, "vecino": vecino}
 
 func _reciclar(v: Vehiculo) -> void:

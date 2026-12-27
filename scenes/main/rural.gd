@@ -60,6 +60,13 @@ var mundo := SubViewport.new()
 var lienzo := TextureRect.new()
 var interfaz := CanvasLayer.new()
 var camara := Aerea.new()
+var perseguidora := preload("res://rendering/camera/conduccion.gd").new()
+var seleccionado := -1
+var interfaz_previa := true
+var pausa_previa := false
+var raton_previo := Input.MOUSE_MODE_VISIBLE
+var cursor_previo := Vector2.ZERO
+var soltar_teclas := false
 var sol := DirectionalLight3D.new()
 var ambiente := Environment.new()
 var terreno := Terreno.new()
@@ -114,6 +121,7 @@ func _ready() -> void:
 	encuadrar()
 	mundo.add_child(camara)
 	camara.restaurar()
+	mundo.add_child(perseguidora)
 	var cielo := WorldEnvironment.new()
 	cielo.environment = ambiente
 	ambiente.background_mode = Environment.BG_COLOR
@@ -197,6 +205,7 @@ func restaurar(preparado: Dictionary) -> void:
 	estadisticas()
 
 func generar(preparado := {}) -> void:
+	seleccionado = -1
 	if terreno.is_inside_tree():
 		terreno.free()
 		terreno = Terreno.new()
@@ -232,6 +241,7 @@ func generar(preparado := {}) -> void:
 
 
 func reiniciar() -> void:
+	seleccionado = -1
 	trafico = Transito.new(mapa,cantidad,kmh,Transito.CANTIDAD_TIPOS,densidad_transito if mapa.lineal else -1.)
 	if editor.ciudad:
 		trafico.desvio = preload("res://simulation/urbanismo/desvio.gd").new(editor.ciudad)
@@ -316,7 +326,7 @@ func actualizar_faros() -> void:
 		editor.fabrica.material.set_shader_parameter("noche",nivel_noche)
 		editor.mobiliario.actualizar_iluminacion(faros or oscuro,camara.foco)
 	if trafico:
-		flota.proyectar(trafico,camara,faros)
+		flota.proyectar(trafico,mundo.get_camera_3d(),faros)
 
 func encuadrar() -> void:
 	mundo.size = RES[preset]
@@ -330,6 +340,14 @@ func _process(dt: float) -> void:
 	if controlado:
 		return
 	menu.reloj(dt)
+	if trafico.conductor:
+		var motor := trafico.conductor
+		motor.gas = Input.get_axis("sur","norte")
+		motor.giro = Input.get_axis("oeste","este")
+		motor.mano = Input.is_action_pressed("pausa")
+		simular(minf(dt,.12))
+		perseguidora.seguir(flota.coches[motor.coche.id].transform,motor,dt)
+		return
 	avanzar_cuadro(dt)
 	intervalo += dt
 	if intervalo>.25:
@@ -347,6 +365,10 @@ func _process(dt: float) -> void:
 		return
 	if camara.seguimiento>=0 and trafico and trafico.esta_en_reserva(camara.seguimiento):
 		camara.seguimiento = -1
+	if soltar_teclas:
+		soltar_teclas = Input.get_vector("oeste","este","norte","sur")!=Vector2.ZERO
+		if soltar_teclas:
+			return
 	if camara.seguimiento>=0 and flota.coches[camara.seguimiento].visible:
 		camara.foco = flota.coches[camara.seguimiento].position
 	camara.mover(dt)
@@ -375,20 +397,101 @@ func simular(dt: float) -> void:
 		trafico.avanzar(dt,reloj.hora())
 	flota.actualizar(trafico)
 	if faros:
-		flota.proyectar(trafico,camara,true)
+		flota.proyectar(trafico,mundo.get_camera_3d(),true)
 	if editor and editor.is_inside_tree() and trafico and trafico.desvio:
 		editor.senaletica.actualizar_luces(editor.ciudad,trafico.desvio.control_trafico,float(trafico.desvio.pasos)/30.0)
 	estelas.visible = calidad>0
 	if estelas.visible:
-		estelas.actualizar(trafico,flota.coches,camara.foco,tiempo,direccion*viento)
+		var foco := trafico.conductor.pose.origin if trafico.conductor else camara.foco
+		estelas.actualizar(trafico,flota.coches,foco,tiempo,direccion*viento)
 	bosque.soplar(tiempo,viento,direccion,rapidez)
 
 
 func _notification(what: int) -> void:
 	if what==NOTIFICATION_WM_CLOSE_REQUEST and is_node_ready():
+		if trafico.conductor:
+			_abandonar()
 		if lab.visible:
 			alternar_lab()
 		menu.solicitar("salir")
+
+
+func _seleccionar(pos: Vector2) -> bool:
+	var rect := lienzo.get_global_rect()
+	if not rect.has_point(pos):
+		return false
+	var uv := (pos-rect.position)/rect.size*Vector2(mundo.size)
+	var previa := seleccionado
+	seleccionado = flota.elegir(camara,uv)
+	if seleccionado<0:
+		if previa>=0 and menu.aviso.text.ends_with("F para conducir"):
+			menu.aviso.hide()
+		return false
+	menu.notificar("%s   ·   F para conducir"%Transito.NOMBRES[trafico.flota[seleccionado].tipo])
+	return true
+
+
+func _conducir() -> void:
+	var coche := flota.coches[seleccionado]
+	if not coche.visible or trafico.esta_en_reserva(seleccionado):
+		seleccionado = -1
+		menu.notificar("El vehículo salió del mapa")
+		return
+	camara.arrastrando = false
+	camara.velocidad = Vector2.ZERO
+	pausa_previa = pausado
+	pausado = false
+	interfaz_previa = interfaz.visible
+	visibilidad(false)
+	menu.aviso.hide()
+	cursor_previo = get_viewport().get_mouse_position()
+	raton_previo = Input.mouse_mode
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	trafico.tomar(seleccionado,coche.transform,bosque.seleccionar)
+	flota.sincronizar(seleccionado,coche.transform)
+	_seguir_coche(coche)
+
+
+func _seguir_coche(coche: MeshInstance3D) -> void:
+	perseguidora.iniciar(coche.transform,coche.get_aabb())
+	perseguidora.seguir(coche.transform,trafico.conductor,0.)
+	perseguidora.make_current()
+	actualizar_faros()
+
+
+func _abandonar() -> void:
+	var t := flota.coches[seleccionado].transform
+	trafico.soltar(t)
+	flota.sincronizar(seleccionado,t)
+	seleccionado = -1
+	camara.make_current()
+	Input.mouse_mode = raton_previo
+	soltar_teclas = Input.get_vector("oeste","este","norte","sur")!=Vector2.ZERO
+	if raton_previo==Input.MOUSE_MODE_VISIBLE:
+		get_viewport().warp_mouse(cursor_previo)
+	visibilidad(interfaz_previa)
+	pausado = pausa_previa
+	mando_tiempo.actualizar()
+	menu.cambios = true
+	actualizar_faros()
+
+
+# Capturar antes de la GUI para que Espacio, R y los clics nunca lleguen al editor.
+func _input(e: InputEvent) -> void:
+	if not trafico or not trafico.conductor:
+		return
+	get_viewport().set_input_as_handled()
+	if e.is_action_pressed("conducir") or e.is_action_pressed("salir"):
+		_abandonar()
+		if e.is_action_pressed("salir"):
+			alternar_menu()
+	elif e is InputEventMouseMotion:
+		perseguidora.girar(e.relative)
+	elif e.is_action_pressed("restaurar"):
+		trafico.reposicionar()
+		flota.sincronizar(seleccionado,trafico.conductor.pose)
+		_seguir_coche(flota.coches[seleccionado])
+
 
 func _unhandled_input(e: InputEvent) -> void:
 	if e is InputEventKey and e.pressed and not e.echo and e.ctrl_pressed and e.keycode==KEY_F7 and not menu.visible and trafico.desvio:
@@ -409,6 +512,15 @@ func _unhandled_input(e: InputEvent) -> void:
 		return
 	if menu.visible and not e.is_action_pressed("salir"):
 		return
+	if not menu.visible and not lab.visible and not get_viewport().gui_get_focus_owner() is LineEdit:
+		if e.is_action_pressed("conducir") and seleccionado>=0:
+			_conducir()
+			get_viewport().set_input_as_handled()
+			return
+		if e is InputEventMouseButton and e.pressed and e.button_index==MOUSE_BUTTON_LEFT:
+			if (not editor.is_visible_in_tree() or editor.modo==0) and _seleccionar(e.position):
+				get_viewport().set_input_as_handled()
+				return
 	if urbano and e is InputEventKey and e.keycode in [KEY_F10,KEY_F11,KEY_F12]:
 		patron.accion(e)
 		return

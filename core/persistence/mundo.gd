@@ -62,11 +62,16 @@ func capturar(j: Node,id: String,nombre: String,creado: int) -> Dictionary:
 	for u in t.flota:
 		var v := extraer(u,MOVIL)
 		v.variante = u.variante
+		v.freno = u.freno
 		if u.en_reserva:
 			v.en_reserva = true
 			v.espera_reserva = u.espera_reserva
 		if u.espera>0.:
 			v.espera = u.espera
+		if t.libres.has(u.id):
+			v.estacionado = t.libres[u.id]
+			v.velocidad = 0.
+			v.estado = "estacionado"
 		if d.urbanos.has(u.id):
 			var viaje: RefCounted = d.urbanos[u.id]
 			if viaje.detenido:
@@ -289,6 +294,15 @@ func _trafico(s: Dictionary,t: Transito,c: Ciudad) -> bool:
 		u.espera_reserva = float(o.get("espera_reserva", 0.0)) if numero(o.get("espera_reserva", 0.0), 0.0, 1e12) else 0.0
 		if o.has("espera") and numero(o.espera, 0.0, 1e12):
 			u.espera = float(o.espera)
+		if o.has("estacionado"):
+			var pose: Variant = o.estacionado
+			if not pose is Transform3D or not pose.is_finite() or u.en_reserva or o.has("aislado") or o.has("urbano"):
+				return false
+			if absf(pose.origin.y)>32. or absf(pose.origin.x)>256.25 or absf(pose.origin.z)>256.25:
+				return false
+			if not is_equal_approx(pose.basis.determinant(),1.) or not pose.basis.is_equal_approx(pose.basis.orthonormalized()) or pose.basis.y.y<.4:
+				return false
+			t.libres[i] = pose
 		if o.has("aislado"):
 			var a: Variant = o.aislado
 			if not (a is Dictionary and punto(a.get("p")) and punto(a.get("dir")) and is_equal_approx(a.dir.length(),1.) and a.get("carril") is String and c.red.carriles.has(a.carril)):
@@ -362,10 +376,14 @@ func _trafico(s: Dictionary,t: Transito,c: Ciudad) -> bool:
 	for id_r in s.get("reserva_pos", []):
 		if not entero(id_r, 0, t.flota.size() - 1):
 			return false
+		if t.libres.has(int(id_r)) or t.reserva_pos.has(int(id_r)):
+			return false
 		t.reserva_pos.append(int(id_r))
 		t.flota[int(id_r)].en_reserva = true
 	for id_r in s.get("reserva_neg", []):
 		if not entero(id_r, 0, t.flota.size() - 1):
+			return false
+		if t.libres.has(int(id_r)) or t.reserva_pos.has(int(id_r)) or t.reserva_neg.has(int(id_r)):
 			return false
 		t.reserva_neg.append(int(id_r))
 		t.flota[int(id_r)].en_reserva = true

@@ -20,6 +20,7 @@ var rutas_unicas := 0
 var rutas_repetidas := 0
 var viajes_por_ambito := {paso=0,urbano=0,interurbano=0,patrulla=0}
 var urbanos := {}
+var libres: Dictionary[int,Transform3D] = {}
 var planes := {}
 var cierres := {}
 var conflictos := {}
@@ -202,6 +203,21 @@ func nuevo(id: int,ids: Array) -> Viaje:
 	var tipo: int = flota[id].tipo
 	return Viaje.new(id,ids,ciudad.red,ciudad.mapa,largos[tipo],batallas[tipo])
 
+func retirar(id: int) -> Viaje:
+	var anterior: Viaje = urbanos.get(id)
+	urbanos.erase(id)
+	estacionamiento.liberar_vehiculo(id)
+	for zona: Vector2i in ocupantes.keys():
+		if ocupantes[zona]==id:
+			ocupantes.erase(zona)
+	for nodo: Vector2i in reservas.keys():
+		if reservas[nodo].coche==id:
+			reservas.erase(nodo)
+	desde_permiso.erase(id)
+	suspendidos.erase(id)
+	verificando.erase(id)
+	return anterior
+
 # Reconstruir la secuencia sobre los intervalos de la misma vía y pista.
 # Al partir o fusionar un intervalo cambian sus extremos y por tanto su ID.
 func _migrar(v: Viaje) -> Viaje:
@@ -316,6 +332,10 @@ func ocupada(id: int) -> bool:
 	if id<=0 or not ciudad.vias.has(id):
 		return false
 	var via: Dictionary = ciudad.vias[id]
+	for t: Transform3D in libres.values():
+		var p := Vector2(t.origin.x,t.origin.z)
+		if p.distance_to(via.curva.get_closest_point(p))<=via.ancho*.5+1.05:
+			return true
 	for v: Viaje in urbanos.values():
 		if v.fase_est=="estacionado":
 			continue
@@ -367,9 +387,31 @@ func _interfiere(g: Dictionary,signo: int) -> bool:
 					break
 	return sentidos[clave]
 
+# Al pasar a conducción se retiran los permisos de ruta. La carrocería
+# sigue bloqueando el conector que ocupa, también después de guardar.
+func _bloqueo_manual(g: Dictionary,propio: int) -> int:
+	for id: int in libres:
+		if id==propio:
+			continue
+		var t: Transform3D = libres[id]
+		var p := Vector2(t.origin.x,t.origin.z)
+		var medio: float = largos[flota[id].tipo]*.5
+		if p.distance_squared_to(Vector2(g.nodo))>pow(19.+medio,2):
+			continue
+		var frente := Vector2(t.basis.z.x,t.basis.z.z).normalized()
+		for fraccion: float in [-1.,-.5,0.,.5,1.]:
+			var punto := p+frente*(medio*fraccion)
+			var eje: Curve2D = g.eje
+			if punto.distance_squared_to(eje.get_closest_point(punto))<4.:
+				return id
+	return -1
+
 func _obstaculo(s: float,g: Dictionary,propio: int) -> int:
+	var manual := _bloqueo_manual(g,propio)
+	if manual>=0:
+		return manual
 	for u in flota:
-		if u.id==propio or u.en_reserva or urbanos.has(u.id):
+		if u.id==propio or u.en_reserva or libres.has(u.id) or urbanos.has(u.id):
 			continue
 		var d := _distancia(u.s,s)
 		# Radio medido hasta los parachoques. Dejar pasar al que ya no puede frenar.
@@ -392,7 +434,7 @@ func _ingresar(n: Vector2i,s: float) -> bool:
 	if _vecina(n):
 		return false
 	for v in flota:
-		if v.en_reserva or urbanos.has(v.id):
+		if v.en_reserva or libres.has(v.id) or urbanos.has(v.id):
 			continue
 		var d := _delante((s-v.s)*v.sentido)
 		if d>6.:
@@ -633,6 +675,10 @@ func _admitir_zona(v: Viaje,k: int,zona: Vector2i) -> bool:
 
 func _paso_libre(v: Viaje,k: int) -> bool:
 	var giro: Dictionary = v.tramos[k].g
+	var manual := _bloqueo_manual(giro,v.coche)
+	if manual>=0:
+		flota[v.coche].bloqueador = manual
+		return false
 	if zonas.has(giro.nodo):
 		return _admitir_zona(v,k,zonas[giro.nodo])
 	var salida: Vector2 = v.ruta.sample_baked(v.tramos[k].hasta)
@@ -911,6 +957,7 @@ func paso(unidades: Array,dt: float,hora_sim := -1.) -> bool:
 			meta = minf(meta,v.tramos.back().vel)
 		var antes: float = u.velocidad
 		u.velocidad = minf(espacio/dt,move_toward(antes,meta,dt*(6. if antes>meta else 2.25)))
+		u.velocidad = minf(u.velocidad,u.limite_manual)
 		if u.motivo!="líder":
 			u.separacion = minf(espacio,ciudad.mapa.longitud)
 		u.aceleracion = (u.velocidad-antes)/dt

@@ -76,6 +76,31 @@ func registrar_penultima(datos: Transito) -> void:
 	instante = datos.reloj
 
 
+func elegir(camara: Camera3D,uv: Vector2) -> int:
+	var origen := camara.project_ray_origin(uv)
+	var direccion := camara.project_ray_normal(uv)
+	var elegido := -1
+	var distancia := INF
+	for id in coches.size():
+		var coche := coches[id]
+		if not coche.is_visible_in_tree():
+			continue
+		var inversa := coche.global_transform.affine_inverse()
+		var a := inversa*origen
+		var impacto: Variant = coche.get_aabb().grow(.12).intersects_ray(a,inversa.basis*direccion)
+		if impacto!=null and a.distance_squared_to(impacto)<distancia:
+			distancia = a.distance_squared_to(impacto)
+			elegido = id
+	return elegido
+
+
+# Al cambiar de mando no interpolar con el último paso de la IA ni con un salto de R.
+func sincronizar(id: int,t: Transform3D) -> void:
+	previas[id] = t
+	actuales[id] = t
+	coches[id].transform = t
+
+
 func actualizar(datos: Transito) -> void:
 	# Interpolar dos poses confirmadas evita extrapolar un paso al frenar.
 	# Si se recorrieron varios pasos en bloque, no cortar una curva larga.
@@ -134,7 +159,10 @@ func proyectar(datos: Transito,camara: Camera3D,encendidos: bool) -> void:
 			continue
 		var p := vista*coches[v.id].global_position
 		var margen: float = ALCANCE+Transito.LARGOS[v.tipo]*.5+1.
-		if absf(p.x)>mitad.x+margen or absf(p.y)>mitad.y+margen:
+		var borde := mitad
+		if camara.projection==Camera3D.PROJECTION_PERSPECTIVE:
+			borde = pantalla*(maxf(0.,-p.z)*tan(deg_to_rad(camara.fov)*.5)/escala)
+		if absf(p.x)>borde.x+margen or absf(p.y)>borde.y+margen:
 			continue
 		if -p.z<camara.near-margen or -p.z>camara.far+margen:
 			continue
