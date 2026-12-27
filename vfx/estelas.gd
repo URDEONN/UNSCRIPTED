@@ -28,7 +28,7 @@ func actualizar(trafico: Datos,coches: Array[MeshInstance3D],foco: Vector3,t: fl
 			continue
 		var p: Vector3 = pose.origin+pose.basis.z*(Datos.LARGOS[v.tipo]*.51)
 		var polvo := trafico.mapa.distancia(p.x,p.z)>3.48
-		if polvo and trafico.desvio and trafico.desvio.activo and trafico.desvio.coche==v.id:
+		if polvo and trafico.desvio and (trafico.libres.has(v.id) or trafico.desvio.coche==v.id):
 			var ciudad := trafico.desvio.ciudad
 			var r := ciudad.cerca(Vector2(p.x,p.z))
 			polvo = ciudad.vias[r.id].tipo=="Tierra" or r.d>3.48

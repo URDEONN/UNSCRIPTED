@@ -42,6 +42,10 @@ func capturar(j: Node,id: String,nombre: String,creado: int) -> Dictionary:
 	for u in t.flota:
 		var v := extraer(u,MOVIL)
 		v.variante = u.variante
+		if t.libres.has(u.id):
+			v.estacionado = t.libres[u.id]
+			v.velocidad = 0.
+			v.estado = "estacionado"
 		if d.urbanos.has(u.id):
 			var viaje: RefCounted = d.urbanos[u.id]
 			if viaje.detenido:
@@ -231,6 +235,15 @@ func _trafico(s: Dictionary,t: Transito,c: Ciudad) -> bool:
 			u[k] = o[k]
 		if o.has("variante"):
 			u.variante = int(o.variante)
+		if o.has("estacionado"):
+			var pose: Variant = o.estacionado
+			if not pose is Transform3D or not pose.is_finite() or o.has("aislado") or o.has("urbano"):
+				return false
+			if absf(pose.origin.y)>32. or absf(pose.origin.x)>256.25 or absf(pose.origin.z)>256.25:
+				return false
+			if not is_equal_approx(pose.basis.determinant(),1.) or not pose.basis.is_equal_approx(pose.basis.orthonormalized()) or pose.basis.y.y<.4:
+				return false
+			t.libres[i] = pose
 		if o.has("aislado"):
 			var a: Variant = o.aislado
 			if not (a is Dictionary and punto(a.get("p")) and punto(a.get("dir")) and is_equal_approx(a.dir.length(),1.) and a.get("carril") is String and c.red.carriles.has(a.carril)):

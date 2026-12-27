@@ -5,6 +5,7 @@ const Viaje = preload("res://simulation/urbanismo/viaje.gd")
 const Cat = preload("res://simulation/vehicles/catalogo_vehiculos.gd")
 var ciudad: Ciudad
 var urbanos := {}
+var libres: Dictionary[int,Transform3D] = {}
 var planes := {}
 var cierres := {}
 var conflictos := {}
@@ -147,6 +148,20 @@ func nuevo(id: int,ids: Array) -> Viaje:
 	var tipo: int = flota[id].tipo
 	return Viaje.new(id,ids,ciudad.red,ciudad.mapa,largos[tipo],batallas[tipo])
 
+func retirar(id: int) -> Viaje:
+	var anterior: Viaje = urbanos.get(id)
+	urbanos.erase(id)
+	for zona: Vector2i in ocupantes.keys():
+		if ocupantes[zona]==id:
+			ocupantes.erase(zona)
+	for nodo: Vector2i in reservas.keys():
+		if reservas[nodo].coche==id:
+			reservas.erase(nodo)
+	desde_permiso.erase(id)
+	suspendidos.erase(id)
+	verificando.erase(id)
+	return anterior
+
 # Reconstruir la secuencia sobre los intervalos de la misma vía y pista.
 # Al partir o fusionar un intervalo cambian sus extremos y por tanto su ID.
 func _migrar(v: Viaje) -> Viaje:
@@ -258,6 +273,10 @@ func ocupada(id: int) -> bool:
 	if id<=0 or not ciudad.vias.has(id):
 		return false
 	var via: Dictionary = ciudad.vias[id]
+	for t: Transform3D in libres.values():
+		var p := Vector2(t.origin.x,t.origin.z)
+		if p.distance_to(via.curva.get_closest_point(p))<=via.ancho*.5+1.05:
+			return true
 	for v: Viaje in urbanos.values():
 		for i in range(-2,3):
 			var p := v.punto+v.direccion*(i*v.largo*.25)
@@ -309,7 +328,7 @@ func _interfiere(g: Dictionary,signo: int) -> bool:
 
 func _obstaculo(s: float,g: Dictionary,propio: int) -> int:
 	for u in flota:
-		if u.id==propio or urbanos.has(u.id):
+		if u.id==propio or libres.has(u.id) or urbanos.has(u.id):
 			continue
 		var d := _distancia(u.s,s)
 		# Radio medido hasta los parachoques. Dejar pasar al que ya no puede frenar.
@@ -332,7 +351,7 @@ func _ingresar(n: Vector2i,s: float) -> bool:
 	if _vecina(n):
 		return false
 	for v in flota:
-		if urbanos.has(v.id):
+		if libres.has(v.id) or urbanos.has(v.id):
 			continue
 		var d := _delante((s-v.s)*v.sentido)
 		if d>6.:
@@ -619,6 +638,7 @@ func paso(unidades: Array,dt: float) -> bool:
 			meta = minf(meta,v.tramos.back().vel)
 		var antes: float = u.velocidad
 		u.velocidad = minf(espacio/dt,move_toward(antes,meta,dt*(6. if antes>meta else 2.25)))
+		u.velocidad = minf(u.velocidad,u.limite_manual)
 		if u.motivo!="líder":
 			u.separacion = minf(espacio,ciudad.mapa.longitud)
 		u.aceleracion = (u.velocidad-antes)/dt
