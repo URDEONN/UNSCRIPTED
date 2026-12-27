@@ -460,15 +460,22 @@ func sincronizar_desde_ciudad(objetos: Dictionary, mobiliario: Dictionary, subes
 			var nid_m := int(por_mob[mid])
 			nodos[nid_m].p = mp
 			nodos[nid_m].giro = mg
+			if m.has("altura_anclaje") and float(m.get("altura_anclaje", -1.0)) > 0.0:
+				nodos[nid_m]["altura_anclaje"] = float(m.get("altura_anclaje"))
 			if m.has("variante"):
 				nodos[nid_m]["variante"] = str(m.get("variante", "estandar"))
 			if m.has("anclajes_locales") and m.get("anclajes_locales") is Array:
 				nodos[nid_m]["anclajes_locales"] = (m.get("anclajes_locales") as Array).duplicate(true)
+			if m.has("modelo_d3"):
+				nodos[nid_m]["meta"]["modelo_d3"] = str(m.get("modelo_d3"))
 		else:
 			var var_m := str(m.get("variante", "estandar"))
 			var anc_m: Array = m.get("anclajes_locales", []) if m.get("anclajes_locales") is Array else []
-			var meta_m: Dictionary = m.get("meta_electrica", {}) if m.get("meta_electrica") is Dictionary else {}
-			var nm := registrar_nodo(t, mp, -1.0, int(m.get("via", -1)), -1, mid, -1, mg, var_m, anc_m, meta_m)
+			var meta_m: Dictionary = (m.get("meta_electrica", {}) as Dictionary).duplicate(true) if m.get("meta_electrica") is Dictionary else {}
+			if m.has("modelo_d3"):
+				meta_m["modelo_d3"] = str(m.get("modelo_d3"))
+			var alt_m := float(m.get("altura_anclaje", -1.0))
+			var nm := registrar_nodo(t, mp, alt_m, int(m.get("via", -1)), -1, mid, -1, mg, var_m, anc_m, meta_m)
 			if not nm.is_empty():
 				nuevos.append(int(nm.id))
 	# Retirar nodos y cables asociados de objetos eliminados.

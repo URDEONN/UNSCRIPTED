@@ -260,34 +260,34 @@ func _construir_nodo_senal(tipo_s: String, alt_poste: float, valor := 40, texto 
 
 func _construir_semaforo_modelo() -> Dictionary:
 	var root_l := Node3D.new()
-	var g := Geo.new()
-	# Poste en acera (4.35 m) + ménsula horizontal hacia la pista (-X).
-	g.vara(Vector3(0, 0, 0), Vector3(0, 4.35, 0), 0.08, 0.065, POSTE, 6)
-	g.vara(Vector3(0, 4.15, 0), Vector3(-0.68, 4.15, 0), 0.055, 0.048, POSTE, 5)
-	g.vara(Vector3(-0.35, 4.15, 0), Vector3(-0.35, 4.02, 0), 0.045, 0.045, POSTE, 5)
-	# Carcasa 3D del cabezal centrada en (-0.35, 3.55, 0.0), luces hacia +Z.
-	_caja(g, -0.35, 3.55, 0.0, 0.36, 0.98, 0.24, NEGRO)
-	# Viseras sobre cada lente.
-	for ly: float in [3.82, 3.55, 3.28]:
-		_caja(g, -0.35, ly + 0.11, 0.19, 0.24, 0.03, 0.14, NEGRO)
+	const CatInfra = preload("res://world/infraestructura_procedural/catalogo.gd")
+	var data := CatInfra.construir("semaforo_vehicular_vertical_cl_01", 1, 0, false, 4000)
+	var cont := Node3D.new()
+	cont.rotation.y = PI # Alinea frente -Z de D3 con frente +Z del sistema vial.
+	root_l.add_child(cont)
 	var mi := MeshInstance3D.new()
-	mi.mesh = g.malla()
+	mi.mesh = data.get("malla")
 	mi.material_override = material
-	root_l.add_child(mi)
+	cont.add_child(mi)
+	var luces: Array = (data.get("meta", {}) as Dictionary).get("luces", [])
 	var sph := SphereMesh.new()
-	sph.radius = 0.095
-	sph.height = 0.19
+	sph.radius = 0.118
+	sph.height = 0.236
 	sph.radial_segments = 10
 	sph.rings = 5
+	var rot_p := Basis(Vector3.UP, PI)
+	var pos_r := rot_p * (luces[0].pos as Vector3 if luces.size() >= 1 else Vector3(-0.62, 4.72, -0.12))
+	var pos_a := rot_p * (luces[1].pos as Vector3 if luces.size() >= 2 else Vector3(-0.62, 4.30, -0.12))
+	var pos_v := rot_p * (luces[2].pos as Vector3 if luces.size() >= 3 else Vector3(-0.62, 3.88, -0.12))
 	var m_r := MeshInstance3D.new()
 	m_r.mesh = sph
-	m_r.position = Vector3(-0.35, 3.82, 0.13)
+	m_r.position = pos_r
 	var m_a := MeshInstance3D.new()
 	m_a.mesh = sph
-	m_a.position = Vector3(-0.35, 3.55, 0.13)
+	m_a.position = pos_a
 	var m_v := MeshInstance3D.new()
 	m_v.mesh = sph
-	m_v.position = Vector3(-0.35, 3.28, 0.13)
+	m_v.position = pos_v
 	root_l.add_child(m_r)
 	root_l.add_child(m_a)
 	root_l.add_child(m_v)

@@ -1,14 +1,18 @@
 extends Node3D
 ## Equipamiento urbano procedural instanciado con MultiMeshInstance3D:
-## farol, poste_electrico, basurero, banca, paradero, bolardo, jardinera,
-## arbol_urbano, reja, hidrante, letrero_calle, barrera_vial.
-## Incluye alumbrado nocturno dirigido con cabezas emisivas rotadas y pools acotados:
-## hasta 36 SpotLight3D (faroles, plazas y reflectores) + 12 OmniLight3D suaves de ventana.
+## integra los 40 modelos chilenos del catalogo D3 (postes, luminarias, paraderos,
+## bancas, basureros, bolardo, jardinera, fuente con agua, barreras viales,
+## totem informativo y semaforos colocables) mas los elementos nativos existentes
+## (arbol_urbano con especies, reja, hidrante, juegos_plaza, kiosco, reloj_plaza,
+## bandera, bicicletero).
+## Incluye alumbrado nocturno dirigido con cabezas emisivas y pools acotados.
 
 const Geo = preload("res://rendering/geometria.gd")
 const Ciudad = preload("res://simulation/urbanismo/ciudad.gd")
 const CatEdif = preload("res://simulation/urbanismo/catalogo_edificios.gd")
 const Vivero = preload("res://world/vegetation/vivero.gd")
+const CatInfra = preload("res://world/infraestructura_procedural/catalogo.gd")
+const MatInfra = preload("res://world/infraestructura_procedural/materiales/materiales_infraestructura.gd")
 
 const MAX_LUCES_CALLE := 36
 const MAX_LUCES_VENTANA := 12
@@ -23,13 +27,74 @@ const AZUL := Color("335066")
 const AMARILLO := Color("b5923c")
 const HORMIGON := Color(.55, .53, .48, .7)
 const TIERRA_OSC := Color(.34, .28, .20, .9)
-const TRONCO := Color(.33, .24, .17, .1)
+
+## Mapeo completo de los 40 modelos procedurales D3 sobre TIPOS_MOBILIARIO existentes.
+const VARIANTES_D3 := {
+	"poste_electrico": [
+		"poste_hormigon_cl_01",
+		"poste_madera_cl_01",
+		"poste_transformador_cl_01",
+		"poste_hormigon_cruceta_cl_01",
+		"poste_madera_rural_cl_01",
+		"poste_hormigon_compacto_cl_01",
+		"gabinete_electrico_cl_01",
+		"transformador_caja_cl_01",
+		"fusible_cutout_cl_01",
+		"seccionador_cl_01",
+		"pararrayos_cl_01",
+	],
+	"farol": [
+		"luminaria_residencial_cl_01",
+		"luminaria_vial_alta_cl_01",
+		"luminaria_doble_brazo_cl_01",
+		"luminaria_peatonal_cl_01",
+		"luminaria_parque_cl_01",
+		"luminaria_columna_cl_01",
+	],
+	"paradero": [
+		"paradero_urbano_cl_01",
+		"paradero_urbano_simple_cl_01",
+		"paradero_bidireccional_cl_01",
+		"paradero_rural_cl_01",
+	],
+	"banca": [
+		"banca_urbana_cl_01",
+		"escano_plazoleta_cl_01",
+	],
+	"basurero": [
+		"basurero_urbano_cl_01",
+		"basurero_reciclaje_cl_01",
+	],
+	"bolardo": ["bolardo_acero_cl_01"],
+	"jardinera": ["jardinera_urbana_cl_01"],
+	"fuente_agua": ["fuente_plaza_cl_01"],
+	"barrera_vial": [
+		"barrera_hormigon_jerson_cl_01",
+		"defensa_metalica_cl_01",
+		"separador_carril_cl_01",
+		"delineador_vial_cl_01",
+		"poste_guia_vial_cl_01",
+		"barrera_peatonal_cl_01",
+	],
+	"letrero_calle": [
+		"clasico",
+		"totem_informativo_cl_01",
+		"semaforo_vehicular_vertical_cl_01",
+		"semaforo_vehicular_horizontal_cl_01",
+		"semaforo_peatonal_cl_01",
+		"semaforo_combinado_cl_01",
+		"semaforo_carretel_cl_01",
+	],
+}
+
+const ROT_D3 := PI ## Alinea frente -Z de D3 con frente +Z del sistema urbano.
 
 var material := ShaderMaterial.new()
 var _mat_agua := ShaderMaterial.new()
 var _mat_hojas := ShaderMaterial.new()
 var _vivero := Vivero.new()
 var _cache_especies: Dictionary = {}
+var _cache_d3: Dictionary = {}
 var _mallas_arbol: Array[ArrayMesh] = []
 var _malla_agua_mob: ArrayMesh = null
 var _mat_foco_calido_on := StandardMaterial3D.new()
@@ -46,9 +111,55 @@ var _pool_calle: Array[SpotLight3D] = []
 var _pool_ventanas: Array[OmniLight3D] = []
 var _focos_calidos: MultiMeshInstance3D = null
 var _focos_frios: MultiMeshInstance3D = null
+var _emisivas_farol: Array[Dictionary] = [] # {mmi, mat_on, mat_off}
 var _noche_actual := false
 var _ultimo_foco := Vector3.INF
 var _ultima_calidad := -1
+
+
+static func variantes_d3(tipo: String) -> Array:
+	return VARIANTES_D3.get(tipo, [])
+
+
+static func modelo_d3_defecto(tipo: String) -> String:
+	var vs := variantes_d3(tipo)
+	return str(vs[0]) if not vs.is_empty() else ""
+
+
+static func resolver_modelo_d3(tipo: String, pedido: String) -> String:
+	var vs := variantes_d3(tipo)
+	if vs.is_empty():
+		return ""
+	if not pedido.is_empty() and pedido in vs:
+		return pedido
+	return str(vs[0])
+
+
+static func nombre_variante_d3(id_d3: String) -> String:
+	if id_d3 == "clasico":
+		return "Nombre calle"
+	var info := CatInfra.info(id_d3)
+	return str(info.get("nombre", id_d3))
+
+
+static func altura_anclaje_d3(id_d3: String) -> float:
+	if id_d3.is_empty() or id_d3 == "clasico":
+		return -1.0
+	var info := CatInfra.info(id_d3)
+	if info.is_empty():
+		return -1.0
+	var res := CatInfra.construir(id_d3, 1, 2, false, 4000)
+	var meta: Dictionary = res.get("meta", {})
+	var h := float(meta.get("altura", 0.0))
+	if h <= 0.0:
+		return -1.0
+	var cat := str(info.get("categoria", ""))
+	if cat == "postes":
+		return maxf(4.5, h - 0.65)
+	if cat == "alumbrado":
+		return maxf(2.8, h - 0.45)
+	return maxf(1.2, h - 0.25)
+
 
 func _init() -> void:
 	material.shader = preload("res://rendering/shaders/arquitectura.gdshader")
@@ -94,6 +205,15 @@ func _init() -> void:
 		add_child(lv)
 		_pool_ventanas.append(lv)
 
+
+func _obtener_d3(id_d3: String, lod := 0) -> Dictionary:
+	var temp := 2700 if (id_d3.contains("parque") or id_d3.contains("peatonal")) else 4000
+	var key := "%s|%d" % [id_d3, lod]
+	if not _cache_d3.has(key):
+		_cache_d3[key] = CatInfra.construir(id_d3, 1, lod, true, temp)
+	return _cache_d3[key]
+
+
 func obtener_malla_arbol(especie: String, copa := "estandar", edad := "maduro", semilla := 0) -> ArrayMesh:
 	var esp_k := especie if Vivero.ESPECIES.has(especie) else "quillay"
 	var cop_k := copa if copa in Vivero.COPAS_ORDEN else "estandar"
@@ -104,12 +224,15 @@ func obtener_malla_arbol(especie: String, copa := "estandar", edad := "maduro", 
 		_cache_especies[clave] = _vivero.arbol_especie(esp_k, var_s, cop_k, ed_k)
 	return _cache_especies[clave]
 
+
 func sincronizar_revision(rev: int) -> void:
 	_revision_cache = rev
+
 
 func forzar_reconstruccion() -> void:
 	_revision_cache = -1
 	_ciudad_id_cache = -1
+
 
 func limpiar() -> void:
 	_revision_cache = -1
@@ -121,6 +244,7 @@ func limpiar() -> void:
 	_lum_mob.clear()
 	_lum_edif.clear()
 	_vent_pos.clear()
+	_emisivas_farol.clear()
 	_focos_calidos = null
 	_focos_frios = null
 	_ultimo_foco = Vector3.INF
@@ -129,71 +253,16 @@ func limpiar() -> void:
 	for lv: OmniLight3D in _pool_ventanas:
 		lv.visible = false
 
+
 func _malla(tipo: String) -> ArrayMesh:
 	if _mallas.has(tipo):
 		return _mallas[tipo]
 	var g := Geo.new()
 	match tipo:
-		"farol":
-			g.vara(Vector3(0, 0, 0), Vector3(0, 5.2, 0), 0.085, 0.055, ACERO, 6)
-			g.vara(Vector3(0, 5.1, 0), Vector3(0, 5.1, 1.05), 0.05, 0.04, ACERO, 5)
-			_caja(g, 0, 5.05, 1.15, 0.52, 0.14, 0.34, ACERO)
-		"poste_electrico":
-			g.vara(Vector3(0, 0, 0), Vector3(0, 7.6, 0), 0.12, 0.085, HORMIGON, 6)
-			_caja(g, 0, 7.1, 0, 1.85, 0.12, 0.12, MADERA)
-			for x: float in [-0.75, 0.0, 0.75]:
-				_caja(g, x, 7.22, 0, 0.12, 0.18, 0.12, GRIS)
-		"basurero":
-			g.vara(Vector3(0, 0, 0), Vector3(0, 0.92, 0), 0.24, 0.27, ACERO, 6)
-			_caja(g, 0, 0.96, 0, 0.52, 0.12, 0.52, VERDE)
-		"banca":
-			# Banca realista con patas de acero, apoyabrazos y listones separados de madera.
-			for sx: float in [-0.68, 0.68]:
-				_caja(g, sx, 0.22, 0.16, 0.075, 0.44, 0.085, ACERO)
-				_caja(g, sx, 0.42, -0.18, 0.075, 0.84, 0.085, ACERO)
-				_caja(g, sx, 0.40, 0.0, 0.065, 0.06, 0.42, ACERO)
-				_caja(g, sx, 0.62, 0.01, 0.055, 0.05, 0.44, ACERO)
-				_caja(g, sx, 0.52, 0.18, 0.055, 0.20, 0.055, ACERO)
-			for sz_b: float in [-0.12, 0.0, 0.12]:
-				_caja(g, 0, 0.46, sz_b, 1.65, 0.05, 0.095, MADERA)
-			for sy_b: float in [0.64, 0.80]:
-				_caja(g, 0, sy_b, -0.22, 1.65, 0.11, 0.048, MADERA)
-		"paradero":
-			_caja(g, 0, 0.06, 0, 3.6, 0.12, 1.6, HORMIGON)
-			for sx: float in [-1.6, 1.6]:
-				_caja(g, sx, 1.25, -0.58, 0.10, 2.4, 0.10, ACERO)
-			_caja(g, 0, 1.22, -0.62, 3.2, 2.1, 0.08, Color(.45, .58, .66, .6))
-			_caja(g, 0, 2.48, -0.05, 3.8, 0.14, 1.75, AZUL)
-			_caja(g, 0, 0.48, -0.2, 2.4, 0.08, 0.40, MADERA)
-			g.vara(Vector3(1.85, 0, 0.55), Vector3(1.85, 2.55, 0.55), 0.04, 0.04, GRIS, 5)
-			_caja(g, 1.85, 2.42, 0.55, 0.44, 0.56, 0.08, AZUL)
-		"bolardo":
-			g.vara(Vector3(0, 0, 0), Vector3(0, 0.85, 0), 0.09, 0.08, ACERO, 6)
-			g.vara(Vector3(0, 0.68, 0), Vector3(0, 0.78, 0), 0.095, 0.095, AMARILLO, 6)
-		"jardinera":
-			_caja(g, 0, 0.28, 0, 1.48, 0.56, 0.74, HORMIGON)
-			_caja(g, 0, 0.54, 0, 1.28, 0.08, 0.54, TIERRA_OSC)
-			var rng_j := RandomNumberGenerator.new()
-			rng_j.seed = 9183
-			for i in 4:
-				var px := lerpf(-0.44, 0.44, float(i) / 3.0) + rng_j.randf_range(-0.06, 0.06)
-				var pz := rng_j.randf_range(-0.10, 0.10)
-				var p_base := Vector3(px, 0.54, pz)
-				var verde_j := Color("525c34").lerp(Color("76824b"), rng_j.randf())
-				var alto_j := rng_j.randf_range(0.32, 0.58)
-				g.vara(p_base - Vector3.UP * 0.06, p_base + Vector3.UP * alto_j, 0.18, 0.10, verde_j.darkened(0.24), 5)
-				for j in 4:
-					var lado_j := Vector3.RIGHT.rotated(Vector3.UP, TAU * float(j) / 4.0 + rng_j.randf_range(-0.3, 0.3))
-					var cen_j := p_base + Vector3.UP * alto_j + lado_j * 0.08
-					var cruz_j := lado_j.cross(Vector3.UP) * 0.12
-					g.cara(cen_j - cruz_j - lado_j * 0.16, cen_j + cruz_j - lado_j * 0.16, cen_j + cruz_j + lado_j * 0.14 - Vector3.UP * 0.12, cen_j - cruz_j + lado_j * 0.14 - Vector3.UP * 0.12, verde_j, (Vector3.UP + lado_j * 0.7).normalized())
-				if i % 2 == 0:
-					g.vara(p_base + Vector3.UP * alto_j, p_base + Vector3.UP * (alto_j + 0.06), 0.055, 0.03, Color("cfba82"), 5)
 		"arbol_urbano":
 			_caja(g, 0, 0.06, 0, 1.18, 0.12, 1.18, HORMIGON)
 			_caja(g, 0, 0.10, 0, 0.88, 0.07, 0.88, TIERRA_OSC)
 		"reja":
-			# Módulo de reja residencial urbana (2.5 m) con zócalo, pilares y barrotes.
 			_caja(g, 0, 0.08, 0, 2.50, 0.16, 0.16, HORMIGON)
 			for sx: float in [-1.20, 1.20]:
 				_caja(g, sx, 0.58, 0, 0.12, 1.00, 0.12, ACERO)
@@ -211,16 +280,6 @@ func _malla(tipo: String) -> ArrayMesh:
 			g.vara(Vector3(0, 0, 0), Vector3(0, 2.55, 0), 0.045, 0.045, GRIS, 5)
 			_caja(g, 0.28, 2.42, 0, 0.88, 0.22, 0.06, AZUL)
 			_caja(g, 0, 2.22, 0.28, 0.06, 0.22, 0.88, AZUL)
-		"barrera_vial":
-			_caja(g, 0, 0.48, 0, 2.8, 0.34, 0.22, HORMIGON)
-			_caja(g, 0, 0.68, 0, 2.8, 0.16, 0.18, AMARILLO)
-		"fuente_agua":
-			# Solo estructura de piedra; la superficie de agua se renderiza con agua.gdshader.
-			g.vara(Vector3(0, 0, 0), Vector3(0, 0.48, 0), 1.45, 1.55, HORMIGON, 10)
-			g.vara(Vector3(0, 0.46, 0), Vector3(0, 0.52, 0), 1.58, 1.58, HORMIGON.lightened(.08), 10)
-			g.vara(Vector3(0, 0.08, 0), Vector3(0, 0.42, 0), 1.32, 1.32, HORMIGON.darkened(.26), 10)
-			g.vara(Vector3(0, 0.42, 0), Vector3(0, 1.24, 0), 0.26, 0.19, HORMIGON, 8)
-			g.vara(Vector3(0, 1.20, 0), Vector3(0, 1.42, 0), 0.62, 0.56, HORMIGON, 8)
 		"juegos_plaza":
 			_caja(g, -0.8, 0.04, 0.0, 3.8, 0.08, 2.6, Color(.64, .58, .44, .9))
 			for sx: float in [-2.2, -0.2]:
@@ -266,28 +325,17 @@ func _malla(tipo: String) -> ArrayMesh:
 				g.vara(Vector3(bx, 0.10, -0.32), Vector3(bx, 0.78, -0.32), 0.035, 0.035, ACERO, 5)
 				g.vara(Vector3(bx, 0.10, 0.32), Vector3(bx, 0.78, 0.32), 0.035, 0.035, ACERO, 5)
 				g.vara(Vector3(bx, 0.78, -0.32), Vector3(bx, 0.78, 0.32), 0.035, 0.035, ACERO, 5)
+		_:
+			var d3 := modelo_d3_defecto(tipo)
+			if not d3.is_empty() and d3 != "clasico":
+				var res := _obtener_d3(d3, 0)
+				var mm: ArrayMesh = res.get("malla")
+				if mm != null:
+					_mallas[tipo] = mm
+					return mm
 	_mallas[tipo] = g.malla()
 	return _mallas[tipo]
 
-func _obtener_malla_agua_mob() -> ArrayMesh:
-	if _malla_agua_mob != null:
-		return _malla_agua_mob
-	var ga := Geo.new()
-	var col_a := Color.WHITE
-	for i in 10:
-		var a0 := TAU * float(i) / 10.0
-		var a1 := TAU * float(i + 1) / 10.0
-		ga.cara(Vector3(0, 0.45, 0), Vector3(cos(a0) * 1.38, 0.45, sin(a0) * 1.38), Vector3(cos(a1) * 1.38, 0.45, sin(a1) * 1.38), Vector3(cos(a1) * 1.38, 0.45, sin(a1) * 1.38), col_a, Vector3.UP)
-		ga.cara(Vector3(0, 1.40, 0), Vector3(cos(a0) * 0.53, 1.40, sin(a0) * 0.53), Vector3(cos(a1) * 0.53, 1.40, sin(a1) * 0.53), Vector3(cos(a1) * 0.53, 1.40, sin(a1) * 0.53), col_a, Vector3.UP)
-	ga.vara(Vector3(0, 1.38, 0), Vector3(0, 2.02, 0), 0.075, 0.03, col_a, 6)
-	_malla_agua_mob = ga.malla()
-	return _malla_agua_mob
-
-func _disco(g: Geo, centro: Vector3, radio: float, col: Color, lados: int) -> void:
-	for i in lados:
-		var a0 := TAU * float(i) / float(lados)
-		var a1 := TAU * float(i + 1) / float(lados)
-		g.cara(centro, centro + Vector3(cos(a0) * radio, 0.0, sin(a0) * radio), centro + Vector3(cos(a1) * radio, 0.0, sin(a1) * radio), centro + Vector3(cos(a1) * radio, 0.0, sin(a1) * radio), col, Vector3.UP)
 
 func _caja(g: Geo, x: float, y: float, z: float, w: float, h: float, d: float, col: Color) -> void:
 	var p := Vector3(x, y, z)
@@ -299,6 +347,7 @@ func _caja(g: Geo, x: float, y: float, z: float, w: float, h: float, d: float, c
 		g.cara(p + vx * lado - vy - vz, p + vx * lado + vy - vz, p + vx * lado + vy + vz, p + vx * lado - vy + vz, col, Vector3.RIGHT * lado)
 		g.cara(p + vz * lado - vx - vy, p + vz * lado - vx + vy, p + vz * lado + vx + vy, p + vz * lado + vx - vy, col, Vector3.BACK * lado)
 
+
 func _orientar_spot(luz: SpotLight3D, pos: Vector3, dir: Vector3) -> void:
 	var d_n := dir.normalized()
 	if d_n.length_squared() < 0.001:
@@ -309,6 +358,7 @@ func _orientar_spot(luz: SpotLight3D, pos: Vector3, dir: Vector3) -> void:
 		luz.global_transform = xf
 	else:
 		luz.transform = xf
+
 
 func _extraer_luminarias_edificios(ciudad: Ciudad) -> void:
 	_lum_edif.clear()
@@ -352,6 +402,7 @@ func _extraer_luminarias_edificios(ciudad: Ciudad) -> void:
 				x_puerta = float(((puertas_r[0] as Dictionary).pos as Vector2).x)
 			_vent_pos.append(CatEdif.local_a_mundo_3d(o_ref, Vector3(x_puerta, 2.05, z_frente)))
 
+
 func _reconstruir_focos() -> void:
 	if _focos_calidos:
 		if _focos_calidos.get_parent() == self:
@@ -365,8 +416,6 @@ func _reconstruir_focos() -> void:
 		_focos_frios = null
 	var calidos: Array[Dictionary] = []
 	var frios: Array[Dictionary] = []
-	for lm: Dictionary in _lum_mob:
-		calidos.append(lm)
 	for lm: Dictionary in _lum_edif:
 		if bool(lm.get("es_frio", false)):
 			frios.append(lm)
@@ -401,12 +450,33 @@ func _reconstruir_focos() -> void:
 		_focos_frios.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(_focos_frios)
 
+
 func sincronizar_luminarias_edificios(ciudad: Ciudad) -> void:
 	if not ciudad:
 		return
 	_extraer_luminarias_edificios(ciudad)
 	_reconstruir_focos()
 	_ultimo_foco = Vector3.INF
+
+
+func _crear_mmi(malla: ArrayMesh, lista: Array, ciudad: Ciudad, mat: Material, rot_local: Basis, sombra: bool) -> MultiMeshInstance3D:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = malla
+	mm.instance_count = lista.size()
+	for i in lista.size():
+		var item: Dictionary = lista[i]
+		var p: Vector2 = item.p
+		var h := ciudad.altura(p)
+		var basis_i := Basis(Vector3.UP, -float(item.get("giro", 0.0))) * rot_local
+		mm.set_instance_transform(i, Transform3D(basis_i, Vector3(p.x, h, p.y)))
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	mmi.material_override = mat
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if sombra else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mmi)
+	return mmi
+
 
 func reconstruir(ciudad: Ciudad) -> void:
 	if not ciudad:
@@ -421,62 +491,85 @@ func reconstruir(ciudad: Ciudad) -> void:
 			remove_child(c)
 			c.queue_free()
 	_lum_mob.clear()
+	_emisivas_farol.clear()
 	_focos_calidos = null
 	_focos_frios = null
-	var por_tipo := {}
+
+	var grupos_d3: Dictionary = {} # "tipo|id_d3" -> Array
+	var por_tipo_nativo: Dictionary = {}
 	for m: Dictionary in ciudad.mobiliario.values():
 		var t: String = str(m.get("tipo", ""))
-		if not por_tipo.has(t):
-			por_tipo[t] = []
-		por_tipo[t].append(m)
-	for t: String in por_tipo:
-		var lista: Array = por_tipo[t]
-		var mm := MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.mesh = _malla(t)
-		mm.instance_count = lista.size()
-		for i in lista.size():
-			var item: Dictionary = lista[i]
-			var p: Vector2 = item.p
-			var h := ciudad.altura(p)
-			var basis_i := Basis(Vector3.UP, -float(item.get("giro", 0.0)))
-			var xf := Transform3D(basis_i, Vector3(p.x, h, p.y))
-			mm.set_instance_transform(i, xf)
-			if t == "farol":
-				var pos_f := xf * Vector3(0.0, 4.94, 1.15)
-				var dir_f := (basis_i * Vector3(0.0, -0.94, 0.34)).normalized()
-				_lum_mob.append({
-					"pos": pos_f,
-					"dir": dir_f,
-					"basis": basis_i,
-					"tipo": "farol",
-					"color": Color("ffc87a"),
-					"energia": 5.4,
-					"alcance": 15.5,
-					"angulo": 62.0,
-					"tam_foco": Vector3(0.46, 0.14, 0.28),
-					"es_frio": false,
-				})
-		var mmi := MultiMeshInstance3D.new()
-		mmi.multimesh = mm
-		mmi.material_override = material
-		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if t in ["bolardo", "basurero", "hidrante"] else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-		add_child(mmi)
-		if t == "fuente_agua":
-			var mm_ag := MultiMesh.new()
-			mm_ag.transform_format = MultiMesh.TRANSFORM_3D
-			mm_ag.mesh = _obtener_malla_agua_mob()
-			mm_ag.instance_count = lista.size()
-			for i in lista.size():
-				var item_ag: Dictionary = lista[i]
-				var pag: Vector2 = item_ag.p
-				var hag := ciudad.altura(pag)
-				mm_ag.set_instance_transform(i, Transform3D(Basis(Vector3.UP, -float(item_ag.get("giro", 0.0))), Vector3(pag.x, hag, pag.y)))
-			var mmi_ag := MultiMeshInstance3D.new()
-			mmi_ag.multimesh = mm_ag
-			mmi_ag.material_override = _mat_agua
-			mmi_ag.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			add_child(mmi_ag)
+		var id_d3 := resolver_modelo_d3(t, str(m.get("modelo_d3", "")))
+		if not id_d3.is_empty() and id_d3 != "clasico":
+			var clave_d3 := "%s|%s" % [t, id_d3]
+			if not grupos_d3.has(clave_d3):
+				grupos_d3[clave_d3] = []
+			grupos_d3[clave_d3].append(m)
+		else:
+			if not por_tipo_nativo.has(t):
+				por_tipo_nativo[t] = []
+			por_tipo_nativo[t].append(m)
+
+	var rot_d3 := Basis(Vector3.UP, ROT_D3)
+	for clave_d3: String in grupos_d3:
+		var partes := clave_d3.split("|")
+		var t := partes[0]
+		var id_d3 := partes[1]
+		var lista: Array = grupos_d3[clave_d3]
+		var res := _obtener_d3(id_d3, 0)
+		if res.is_empty():
+			continue
+		var sin_sombra := id_d3 in ["bolardo_acero_cl_01", "delineador_vial_cl_01", "poste_guia_vial_cl_01", "separador_carril_cl_01", "basurero_urbano_cl_01"]
+		var m_opaco: ArrayMesh = res.get("malla")
+		if m_opaco != null and m_opaco.get_surface_count() > 0:
+			_crear_mmi(m_opaco, lista, ciudad, material, rot_d3, not sin_sombra)
+		var m_vidrio: ArrayMesh = res.get("vidrio")
+		if m_vidrio != null and m_vidrio.get_surface_count() > 0:
+			_crear_mmi(m_vidrio, lista, ciudad, MatInfra.material_vidrio_translucido(), rot_d3, false)
+		var m_agua: ArrayMesh = res.get("agua")
+		if m_agua != null and m_agua.get_surface_count() > 0:
+			_crear_mmi(m_agua, lista, ciudad, _mat_agua, rot_d3, false)
+		var m_em: ArrayMesh = res.get("emisiva")
+		if m_em != null and m_em.get_surface_count() > 0:
+			var mat_on: Material = res.get("material_emisivo", _mat_foco_calido_on)
+			var es_farol := t == "farol"
+			var mmi_e := _crear_mmi(m_em, lista, ciudad, (mat_on if _noche_actual else _mat_foco_off) if es_farol else mat_on, rot_d3, false)
+			if es_farol:
+				_emisivas_farol.append({"mmi": mmi_e, "mat_on": mat_on, "mat_off": _mat_foco_off})
+
+		if t == "farol":
+			var meta: Dictionary = res.get("meta", {})
+			var pls: Array = meta.get("puntos_luz", [])
+			var es_calido := id_d3.contains("parque") or id_d3.contains("peatonal")
+			var rango := 18.0 if id_d3.contains("vial") else (12.0 if es_calido else 15.5)
+			var energia := 6.0 if id_d3.contains("vial") else (3.6 if es_calido else 5.2)
+			for item: Dictionary in lista:
+				var p: Vector2 = item.p
+				var h := ciudad.altura(p)
+				var basis_i := Basis(Vector3.UP, -float(item.get("giro", 0.0))) * rot_d3
+				var xf := Transform3D(basis_i, Vector3(p.x, h, p.y))
+				var pl_lim := 1 if id_d3.contains("parque") else pls.size()
+				for li in mini(pl_lim, pls.size()):
+					var pl: Dictionary = pls[li]
+					var pos_f := xf * (pl.pos as Vector3)
+					var dir_f := (basis_i * (pl.get("dir", Vector3.DOWN) as Vector3)).normalized()
+					_lum_mob.append({
+						"pos": pos_f,
+						"dir": dir_f,
+						"basis": basis_i,
+						"tipo": "farol",
+						"color": Color("ffd08c") if es_calido else Color("e4f0ff"),
+						"energia": energia,
+						"alcance": rango,
+						"angulo": 68.0 if es_calido else 62.0,
+						"tam_foco": Vector3(0.4, 0.14, 0.28),
+						"es_frio": not es_calido,
+					})
+
+	for t: String in por_tipo_nativo:
+		var lista: Array = por_tipo_nativo[t]
+		var sombra_n := not (t in ["bolardo", "basurero", "hidrante"])
+		_crear_mmi(_malla(t), lista, ciudad, material, Basis.IDENTITY, sombra_n)
 		if t == "arbol_urbano":
 			var grupos_arb: Dictionary = {}
 			var esp_def: Array[String] = ["quillay", "peumo", "maiten", "canelo"]
@@ -519,22 +612,53 @@ func reconstruir(ciudad: Ciudad) -> void:
 				mmi_a.material_override = _mat_hojas
 				mmi_a.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 				add_child(mmi_a)
+
 	_extraer_luminarias_edificios(ciudad)
 	_reconstruir_focos()
 	_ultimo_foco = Vector3.INF
 
+
 func crear_preview(tipo: String, cfg := {}) -> Node3D:
 	var root_m := Node3D.new()
-	var mi := MeshInstance3D.new()
-	mi.mesh = _malla(tipo)
-	mi.material_override = material
-	root_m.add_child(mi)
-	if tipo == "fuente_agua":
-		var agua_p := MeshInstance3D.new()
-		agua_p.mesh = _obtener_malla_agua_mob()
-		agua_p.material_override = _mat_agua
-		agua_p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		root_m.add_child(agua_p)
+	var id_d3 := resolver_modelo_d3(tipo, str(cfg.get("modelo_d3", "")))
+	if not id_d3.is_empty() and id_d3 != "clasico":
+		var res := _obtener_d3(id_d3, 0)
+		var cont := Node3D.new()
+		cont.rotation.y = ROT_D3
+		root_m.add_child(cont)
+		var m_op: ArrayMesh = res.get("malla")
+		if m_op != null and m_op.get_surface_count() > 0:
+			var mi := MeshInstance3D.new()
+			mi.mesh = m_op
+			mi.material_override = material
+			cont.add_child(mi)
+		var m_v: ArrayMesh = res.get("vidrio")
+		if m_v != null and m_v.get_surface_count() > 0:
+			var miv := MeshInstance3D.new()
+			miv.mesh = m_v
+			miv.material_override = MatInfra.material_vidrio_translucido()
+			miv.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			cont.add_child(miv)
+		var m_a: ArrayMesh = res.get("agua")
+		if m_a != null and m_a.get_surface_count() > 0:
+			var mia := MeshInstance3D.new()
+			mia.mesh = m_a
+			mia.material_override = _mat_agua
+			mia.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			cont.add_child(mia)
+		var m_e: ArrayMesh = res.get("emisiva")
+		if m_e != null and m_e.get_surface_count() > 0:
+			var mie := MeshInstance3D.new()
+			mie.mesh = m_e
+			mie.material_override = res.get("material_emisivo", _mat_foco_calido_on)
+			mie.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			cont.add_child(mie)
+		return root_m
+
+	var mi_n := MeshInstance3D.new()
+	mi_n.mesh = _malla(tipo)
+	mi_n.material_override = material
+	root_m.add_child(mi_n)
 	if tipo == "arbol_urbano":
 		var arb := MeshInstance3D.new()
 		var esp_p := str(cfg.get("especie", "quillay"))
@@ -547,18 +671,16 @@ func crear_preview(tipo: String, cfg := {}) -> Node3D:
 		arb.position = Vector3(0.0, 0.08, 0.0)
 		arb.scale = Vector3.ONE * (tam_p * 0.78)
 		root_m.add_child(arb)
-	if tipo == "farol":
-		var foco := MeshInstance3D.new()
-		foco.mesh = _malla_foco
-		foco.material_override = _mat_foco_calido_on
-		foco.position = Vector3(0.0, 4.94, 1.15)
-		foco.scale = Vector3(0.46, 0.14, 0.28)
-		root_m.add_child(foco)
 	return root_m
+
 
 func actualizar_iluminacion(encendido: bool, foco_camara: Vector3, calidad: int = 1) -> void:
 	var cal := clampi(calidad, 0, 2)
 	_noche_actual = encendido
+	for em: Dictionary in _emisivas_farol:
+		var mmi: MultiMeshInstance3D = em.mmi
+		if is_instance_valid(mmi):
+			mmi.material_override = em.mat_on if encendido else em.mat_off
 	if _focos_calidos:
 		_focos_calidos.material_override = _mat_foco_calido_on if encendido else _mat_foco_off
 	if _focos_frios:

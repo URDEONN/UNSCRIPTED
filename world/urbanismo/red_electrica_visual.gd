@@ -4,6 +4,7 @@ extends Node3D
 
 const Geo = preload("res://rendering/geometria.gd")
 const RedElectrica = preload("res://simulation/infrastructure/red_electrica.gd")
+const CatInfra = preload("res://world/infraestructura_procedural/catalogo.gd")
 
 const COLOR_CABLE := Color("202224")
 const SEGMENTOS := 8
@@ -13,6 +14,26 @@ var altura_fn: Callable = Callable()
 var _malla_inst: MeshInstance3D = null
 var _mat := StandardMaterial3D.new()
 var _rev_cache := -1
+var _cache_altura_d3: Dictionary = {}
+
+
+func _altura_d3_poste(id_d3: String) -> float:
+	if id_d3.is_empty() or id_d3 == "clasico":
+		return -1.0
+	if _cache_altura_d3.has(id_d3):
+		return float(_cache_altura_d3[id_d3])
+	var info := CatInfra.info(id_d3)
+	if info.is_empty():
+		_cache_altura_d3[id_d3] = -1.0
+		return -1.0
+	var res := CatInfra.construir(id_d3, 1, 2, false, 4000)
+	var h := float((res.get("meta", {}) as Dictionary).get("altura", 0.0))
+	var alt := -1.0
+	if h > 0.0:
+		var cat := str(info.get("categoria", ""))
+		alt = maxf(4.5, h - 0.65) if cat == "postes" else (maxf(2.8, h - 0.45) if cat == "alumbrado" else maxf(1.2, h - 0.25))
+	_cache_altura_d3[id_d3] = alt
+	return alt
 
 func _init() -> void:
 	_mat.albedo_color = COLOR_CABLE
@@ -88,6 +109,20 @@ func actualizar() -> void:
 	for cb: Dictionary in red.cables.values():
 		var pts_a: Array[Vector3] = red.puntos_anclaje_mundo(int(cb.a_id), altura_fn)
 		var pts_b: Array[Vector3] = red.puntos_anclaje_mundo(int(cb.b_id), altura_fn)
+		if red.nodos.has(int(cb.a_id)):
+			var na: Dictionary = red.nodos[int(cb.a_id)]
+			var hda := _altura_d3_poste(str((na.get("meta", {}) as Dictionary).get("modelo_d3", "")))
+			if hda > 0.0 and float(na.get("altura_anclaje", -1.0)) <= 7.25:
+				var ba := float(altura_fn.call(na.p)) if altura_fn.is_valid() else 0.0
+				for i in pts_a.size():
+					pts_a[i].y = ba + hda
+		if red.nodos.has(int(cb.b_id)):
+			var nb: Dictionary = red.nodos[int(cb.b_id)]
+			var hdb := _altura_d3_poste(str((nb.get("meta", {}) as Dictionary).get("modelo_d3", "")))
+			if hdb > 0.0 and float(nb.get("altura_anclaje", -1.0)) <= 7.25:
+				var bb := float(altura_fn.call(nb.p)) if altura_fn.is_valid() else 0.0
+				for i in pts_b.size():
+					pts_b[i].y = bb + hdb
 		var es_trif := (pts_a.size() >= 3 and pts_b.size() >= 3)
 		agregar_catenaria(g, pts_a, pts_b, COLOR_CABLE, 0.022 if es_trif else 0.017)
 	_malla_inst.mesh = g.malla()

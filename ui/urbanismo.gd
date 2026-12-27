@@ -43,6 +43,7 @@ var arbol_copa := "estandar"
 var arbol_edad := "maduro"
 var arbol_tamano := 1.0
 var arbol_semilla := 1
+var modelo_d3_sel: Dictionary = {}
 var sel_entidad: Dictionary = {}
 var _pendiente_confirmar_borrado: Dictionary = {}
 var _hist_extra_undo: Array[Dictionary] = []
@@ -910,8 +911,11 @@ func elegir(i: int) -> void:
 			b.descripcion = "Colocar en vereda o plaza · R / Mayús+R girar ±15°"
 		if extra_clave == "mob_arbol_urbano":
 			_poblar_controles_arbol()
-		elif sub_urbano == 0:
-			_poblar_controles_electrico()
+		else:
+			if sub_urbano == 0:
+				_poblar_controles_electrico()
+			if extra_clave.begins_with("mob_"):
+				_poblar_controles_variante_d3(extra_clave.trim_prefix("mob_"))
 		_elegir_extra(extra_clave, false)
 	elif i==TALA:
 		for radio: int in [0,6,14,24]:
@@ -1164,7 +1168,8 @@ func _actualizar_arrastre_postes(pm: Vector2) -> void:
 		_fantasmas_arrastre.clear()
 		for vp: Dictionary in validos_pos:
 			var pos_v: Vector2 = vp.p
-			var pv_n := mobiliario.crear_preview(tm)
+			var cfg_arr := _cfg_mob_preview(tm)
+			var pv_n := mobiliario.crear_preview(tm, cfg_arr)
 			if pv_n:
 				pv_n.position = Vector3(pos_v.x, ciudad.altura(pos_v), pos_v.y)
 				pv_n.rotation.y = -float(vp.giro)
@@ -1184,6 +1189,7 @@ func _confirmar_arrastre_postes() -> int:
 			continue
 		var res_p := ciudad.colocar_mobiliario(tm, ms.p as Vector2, float(ms.giro), int(ms.via), true)
 		if not res_p.is_empty():
+			_aplicar_meta_d3(res_p, tm)
 			colocados.append({"clase": "mobiliario", "id": int(res_p.id), "id_actual": int(res_p.id), "datos": res_p.duplicate(true)})
 	_omitir_refresco_capas = false
 	_limpiar_arrastre_postes()
@@ -1200,11 +1206,46 @@ func _colocar_poste_unico(p_pos: Vector2, g_pos: float, v_pos: int) -> void:
 	var tm := extra_clave.trim_prefix("mob_")
 	var res_p := ciudad.colocar_mobiliario(tm, p_pos, g_pos, v_pos, true)
 	if not res_p.is_empty():
+		_aplicar_meta_d3(res_p, tm)
+		mobiliario.forzar_reconstruccion()
+		mobiliario.reconstruir(ciudad)
 		_registrar_hist_extra("alta", [{"clase": "mobiliario", "id": int(res_p.id), "id_actual": int(res_p.id), "datos": res_p.duplicate(true)}])
 		juego.menu.cambios = true
 		resultado = "Colocado: %s" % _etiqueta_mobiliario(res_p)
 		mostrar_hasta = Time.get_ticks_msec() + 2200
 		detalle.text = resultado
+
+func _modelo_d3_actual(tm: String) -> String:
+	var pedido := str(modelo_d3_sel.get(tm, ""))
+	return mobiliario.resolver_modelo_d3(tm, pedido)
+
+func _cfg_mob_preview(tm: String) -> Dictionary:
+	if tm == "arbol_urbano":
+		return {"especie": arbol_especie, "copa": arbol_copa, "edad": arbol_edad, "tamano": arbol_tamano, "semilla": arbol_semilla}
+	var id_d3 := _modelo_d3_actual(tm)
+	return {"modelo_d3": id_d3} if not id_d3.is_empty() else {}
+
+func _aplicar_meta_d3(res_m: Dictionary, tm: String) -> void:
+	var id_d3 := _modelo_d3_actual(tm)
+	if not id_d3.is_empty():
+		res_m["modelo_d3"] = id_d3
+		var alt := mobiliario.altura_anclaje_d3(id_d3)
+		if alt > 0.0 and tm in ["poste_electrico", "farol"]:
+			res_m["altura_anclaje"] = alt
+
+func _poblar_controles_variante_d3(tm: String) -> void:
+	var vs: Array = mobiliario.variantes_d3(tm)
+	if vs.size() <= 1:
+		return
+	var act := _modelo_d3_actual(tm)
+	var idx := maxi(0, vs.find(act))
+	var b_var := boton(subbarra, "Var %d/%d: %s" % [idx + 1, vs.size(), mobiliario.nombre_variante_d3(act)], func() -> void:
+		var sig := (maxi(0, vs.find(_modelo_d3_actual(tm))) + 1) % vs.size()
+		modelo_d3_sel[tm] = str(vs[sig])
+		cursor = Vector2.INF
+		elegir(URBANO))
+	b_var.custom_minimum_size.y = 32
+	b_var.add_theme_font_size_override("font_size", 13)
 
 func _poblar_controles_arbol() -> void:
 	var b_esp := boton(subbarra, "Especie: " + Vivero.nombre_especie(arbol_especie), func() -> void:
@@ -1247,10 +1288,10 @@ func _poblar_controles_arbol() -> void:
 	b_sem.add_theme_font_size_override("font_size", 13)
 
 func _elegir_extra(clave: String, refrescar_ui := true) -> void:
-	var cambio_arbol := (clave == "mob_arbol_urbano") != (extra_clave == "mob_arbol_urbano")
+	var cambio_tipo := clave != extra_clave and modo == URBANO and (clave.begins_with("mob_") or extra_clave.begins_with("mob_"))
 	limpiar()
 	extra_clave = clave
-	if refrescar_ui and modo == URBANO and cambio_arbol:
+	if refrescar_ui and modo == URBANO and cambio_tipo:
 		elegir(URBANO)
 		return
 	if clave.begins_with("ctrl_"):
@@ -1326,6 +1367,9 @@ func _etiqueta_mobiliario(m: Dictionary) -> String:
 	if tm == "arbol_urbano":
 		var esp_k := str(m.get("especie", "quillay"))
 		return "Árbol (%s) #%d" % [Vivero.nombre_especie(esp_k), int(m.get("id", 0))]
+	var id_d3 := str(m.get("modelo_d3", ""))
+	if not id_d3.is_empty() and id_d3 != "clasico":
+		return "%s #%d" % [mobiliario.nombre_variante_d3(id_d3), int(m.get("id", 0))]
 	return "%s #%d" % [str(NOMBRES_EXTRA.get("mob_" + tm, tm)), int(m.get("id", 0))]
 
 func _buscar_entidad_en(p: Vector2) -> Dictionary:
@@ -1429,7 +1473,7 @@ func _aplicar_op_extra(op: Dictionary, invertir: bool) -> bool:
 			if es_alta:
 				var m_new := ciudad.colocar_mobiliario(str(datos.tipo), datos.p, float(datos.get("giro", 0.0)), int(datos.get("via", -1)), false)
 				if not m_new.is_empty():
-					for k_opt: String in ["especie", "tamano", "copa", "edad", "semilla"]:
+					for k_opt: String in ["especie", "tamano", "copa", "edad", "semilla", "modelo_d3", "altura_anclaje"]:
 						if datos.has(k_opt):
 							m_new[k_opt] = datos[k_opt]
 					it["id_actual"] = int(m_new.id)
@@ -1989,8 +2033,10 @@ func confirmar(p: Vector2) -> void:
 					res_m["copa"] = arbol_copa
 					res_m["edad"] = arbol_edad
 					res_m["semilla"] = arbol_semilla
-					mobiliario.forzar_reconstruccion()
-					mobiliario.reconstruir(ciudad)
+				else:
+					_aplicar_meta_d3(res_m, tm)
+				mobiliario.forzar_reconstruccion()
+				mobiliario.reconstruir(ciudad)
 				_registrar_hist_extra("alta", [{"clase": "mobiliario", "id": int(res_m.id), "id_actual": int(res_m.id), "datos": res_m.duplicate(true)}])
 				juego.menu.cambios = true
 				resultado = "Colocado%s: %s"%[" en plaza" if extra_en_plaza else "", _etiqueta_mobiliario(res_m)]
@@ -2951,8 +2997,8 @@ func _prever_extra(p: Vector2, g: Geo) -> void:
 				err_m = _validar_reja_segmento(extra_pos, Vector2.RIGHT.rotated(extra_giro), err_m)
 			extra_valido = err_m.is_empty()
 			detalle.text = str(NOMBRES_EXTRA.get(extra_clave,tm))+(" · Clic colocar · R / Mayús+R girar ±15° · G %s"%("imán" if ajuste else "libre") if extra_valido else " · "+err_m)
-		var cfg_arb := {"especie": arbol_especie, "copa": arbol_copa, "edad": arbol_edad, "tamano": arbol_tamano, "semilla": arbol_semilla} if tm == "arbol_urbano" else {}
-		var fk := extra_clave + ("|%s|%s|%s|%.2f|%d" % [arbol_especie, arbol_copa, arbol_edad, arbol_tamano, arbol_semilla] if tm == "arbol_urbano" else "")
+		var cfg_arb := _cfg_mob_preview(tm)
+		var fk := extra_clave + ("|%s|%s|%s|%.2f|%d" % [arbol_especie, arbol_copa, arbol_edad, arbol_tamano, arbol_semilla] if tm == "arbol_urbano" else ("|%s" % str(cfg_arb.get("modelo_d3", ""))))
 		var pv_m := _asegurar_fantasma_extra(fk, func() -> Node3D: return mobiliario.crear_preview(tm, cfg_arb))
 		if pv_m:
 			pv_m.position = Vector3(extra_pos.x,ciudad.altura(extra_pos),extra_pos.y)

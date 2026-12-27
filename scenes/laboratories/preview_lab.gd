@@ -42,9 +42,9 @@ func firma(categoria: String) -> String:
 	if categoria == "edif":
 		fuentes.append_array(["world/urbanismo/arquitectura.gd","rendering/shaders/arquitectura.gdshader","rendering/shaders/agua.gdshader","world/vegetation/vivero.gd"])
 	elif categoria == "sig":
-		fuentes.append_array(["world/urbanismo/senaletica.gd","rendering/shaders/arquitectura.gdshader"])
+		fuentes.append_array(["world/urbanismo/senaletica.gd","world/infraestructura_procedural/catalogo.gd","rendering/shaders/arquitectura.gdshader"])
 	elif categoria == "mob":
-		fuentes.append_array(["world/urbanismo/mobiliario.gd","rendering/shaders/arquitectura.gdshader","rendering/shaders/agua.gdshader","world/vegetation/vivero.gd"])
+		fuentes.append_array(["world/urbanismo/mobiliario.gd","world/infraestructura_procedural/catalogo.gd","rendering/shaders/arquitectura.gdshader","rendering/shaders/agua.gdshader","world/vegetation/vivero.gd"])
 	elif categoria == "pav":
 		fuentes.append_array(["world/urbanismo/pavimentos.gd","rendering/shaders/arquitectura.gdshader"])
 	else:
