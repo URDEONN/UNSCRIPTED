@@ -201,3 +201,8 @@ Partidas es opcional. Recibe -CarpetaPartidas con A.uns, B.uns y C.uns o localiz
 
 - Regresión en `tests/viviendas_02d_check.gd`: el tope del muro cortafuegos de R07 debe quedar bajo el alero (5.45 < 5.56). Verificado numéricamente sobre la malla etapa 5: cumbrera 6.81 sobre la medianera, muro 5.45, 0 NaN.
 - Capturas `despues` regeneradas (13 PNG) tras el cambio de techos R07 y portones.
+
+### Colisión del cerco (adición 02D-B)
+
+- `tests/viviendas_02d_check.gd`: para los 12 tipos verifica que `descriptor().huella_solida` incluye `cerco_frente` con centro Z igual a `cerco_z_local(tipo)` y que R07 queda centrado. Los rangos X replican `_cerco_frente` (verificado por inspección contra los generadores).
+- Pendiente verificación manual: conducir un auto contra el cerco en el juego.

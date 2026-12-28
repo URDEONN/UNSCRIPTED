@@ -637,6 +637,48 @@ static func puertas_locales(tipo: String, variante: int) -> Array[Dictionary]:
 			r.append({"id": "principal", "pos": Vector2(0.0, z), "normal": Vector2(0, 1), "ancho": 1.12, "alto": 2.18, "abrir_porton": false})
 	return r
 
+## Cajas de colisión del cerco frontal residencial, en coordenadas locales
+## (frente +Z). Replica los rangos X que usa _cerco_frente en arquitectura.gd;
+## los vanos peatonales quedan cerrados para vehículos (no hay paso vehicular
+## por el frente: los accesos de garaje son laterales).
+static func cerco_solido_local(tipo: String, variante: int) -> Array[Dictionary]:
+	var r: Array[Dictionary] = []
+	var def: Dictionary = TIPOS.get(tipo, {})
+	if def.is_empty() or not es_vivienda(tipo):
+		return r
+	var tam: Vector2 = def.tam
+	var w := tam.x
+	var z := cerco_z_local(tipo)
+	var sl := float(lado_garaje(tipo, variante))
+	var xa := 0.0
+	var xb := 0.0
+	match tipo:
+		"R01", "R02", "R06", "R07":
+			xa = -w * .48
+			xb = w * .48
+		"R05", "R10":
+			xa = -w * .5
+			xb = w * .5
+		"R04":
+			var ala4 := 4.6
+			if sl > 0:
+				xa = -w * .48
+				xb = w * .48 - ala4 - 0.15
+			else:
+				xa = -w * .48 + ala4 + 0.15
+				xb = w * .48
+		"R03", "R08", "R09", "R11", "R12":
+			var ala: float = float({"R03": 4.2, "R08": 3.6, "R09": 4.2, "R11": 3.8, "R12": 4.8}[tipo])
+			var x_c := -sl * ala * .5
+			var semi := (w - ala) * .48
+			xa = x_c - semi
+			xb = x_c + semi
+	if xb - xa < 0.5:
+		return r
+	r.append({"id": "cerco_frente", "centro": Vector2((xa + xb) * .5, z),
+		"tam": Vector2(xb - xa, 0.5), "alto": 1.7})
+	return r
+
 static func accesos_peatonales_locales(tipo: String, variante: int) -> Array[Dictionary]:
 	var r: Array[Dictionary] = []
 	var def: Dictionary = TIPOS.get(tipo, {})
@@ -747,6 +789,8 @@ static func descriptor(tipo: String, variante: int = 0) -> Dictionary:
 		zonas_transitables.append(limites)
 	else:
 		huella_solida.append({"id": "cuerpo_ppal", "centro": Vector2.ZERO, "tam": tam, "alto": alto_aprox})
+		for fc: Dictionary in cerco_solido_local(tipo, variante):
+			huella_solida.append(fc)
 	return {
 		"id": tipo,
 		"version": 2,

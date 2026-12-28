@@ -5,6 +5,7 @@ extends SceneTree
 const Arq = preload("res://world/urbanismo/arquitectura.gd")
 const Perfil = preload("res://world/urbanismo/viviendas/perfil.gd")
 const Cierres = preload("res://world/urbanismo/cierres/cierres_modulares.gd")
+const CatEdif = preload("res://simulation/urbanismo/catalogo_edificios.gd")
 const Geo = preload("res://rendering/geometria.gd")
 
 var _fallos := 0
@@ -86,6 +87,21 @@ func _initialize() -> void:
 		if absf(v7.x) < 0.2 and absf(v7.z) < 4.2:
 			tope_muro = maxf(tope_muro, v7.y)
 	_check(tope_muro < 5.56, "R07 muro cortafuegos bajo el alero (%.2f)" % tope_muro)
+	# Colisión del cerco frontal: huella sólida cubre la línea del cerco en los 12 tipos.
+	for t2: String in tipos:
+		var desc: Dictionary = CatEdif.descriptor(t2, 1)
+		var hay_cerco := false
+		for hs: Dictionary in desc.get("huella_solida", []):
+			if str(hs.get("id", "")) == "cerco_frente":
+				hay_cerco = true
+				var cz := CatEdif.cerco_z_local(t2)
+				_check(absf(float((hs.centro as Vector2).y) - cz) < 0.01,
+					"%s cerco_solido en z=%.2f" % [t2, cz])
+		_check(hay_cerco, "%s huella incluye cerco_frente" % t2)
+	# Sin garaje lateral el rango del cerco no debe invadir la acera: R07 simétrico.
+	var r07s: Array = CatEdif.cerco_solido_local("R07", 0)
+	_check(r07s.size() == 1 and absf(float((r07s[0].centro as Vector2).x)) < 0.01,
+		"R07 cerco centrado")
 	# Mismas mallas compartidas para misma receta (caché).
 	var a1: ArrayMesh = arq.modelo("R02", 5, 1, 777)
 	var a2: ArrayMesh = arq.modelo("R02", 5, 1, 777)

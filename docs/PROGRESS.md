@@ -171,3 +171,7 @@ Rama `feat/02d-arquitectura-residencial-v3` sobre `deb06e2` (base 02C). Objetivo
 
 - Techos R07: la cubierta a cuatro aguas de la receta dejaba la cumbrera a lo largo de Z y el muro cortafuegos (y=6.65) atravesaba ambas techumbres. `techo()` acepta `forzar_dos_aguas` y R07 la usa siempre; además el muro se bajó a coronación 5.45 (bajo el alero 5.56) por ser interior. Regresión añadida al check headless.
 - Portones peatonales: la abertura del sistema modular recupera las 3 variantes de la receta (`porton`: hoja ajar, metálica con barrotes, doble madera) y `_cerco_frente` las propaga desde `_rec`.
+
+### Colisión del cerco residencial
+
+- Los autos atravesaban el cerco frontal porque `huella_solida` solo cubría la parcela (`tam`) y el cerco queda 2.3–3.2 m más adelante. Nueva `CatEdif.cerco_solido_local(tipo, variante)` replica los rangos X de `_cerco_frente` por tipo (incluye el desplazamiento por `lado_garaje` y el hueco lateral de R04) y `descriptor()` añade la caja `cerco_frente` (alto 1.7) a `huella_solida` de las 12 viviendas. El índice de obstáculos de `conduccion.gd` la recoge sin cambios: los vehículos ya no cruzan la línea del cerco. Los vanos peatonales quedan cerrados para autos (no existe paso vehicular por el frente).
