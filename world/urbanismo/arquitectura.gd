@@ -6,6 +6,7 @@ const Geo = preload("res://rendering/geometria.gd")
 const Ciudad = preload("res://simulation/urbanismo/ciudad.gd")
 const CatEdif = preload("res://simulation/urbanismo/catalogo_edificios.gd")
 const Vivero = preload("res://world/vegetation/vivero.gd")
+const Perfil = preload("res://world/urbanismo/viviendas/perfil.gd")
 
 const MARCO := Color("d6ccb0")
 const VIDRIO := Color(.22, .29, .30, .6)
@@ -33,6 +34,33 @@ var _malla_agua_p06: ArrayMesh = null
 var _win_seq: int = 0
 var _colocar_piezas := false
 var cache := {}
+# Estado de la vivienda en generación (Sprint 02D-B): receta, nivel y marcas.
+var _residencial := false
+var _nivel_actual := 0
+var _rec: Dictionary = {}
+var _marca_nivel := 0
+var _vidrio := VIDRIO
+var _muro2 := Color.TRANSPARENT
+var _sendero_col := CONCRETO_PAD
+
+## En viviendas residenciales las etapas 1–4 construyen solo lo estructural
+## (muros, zócalos, estructura de cobertizos); techumbre, vanos, puertas,
+## cercos, jardín y accesorios son «terminaciones» de la etapa 5.
+func _omitir_terminaciones() -> bool:
+	return _residencial and _nivel_actual < 5
+
+## Regla de marcado por vértice: en etapa 4 residencial todo lo dibujado es
+## estructura; en etapa 5 solo se animan las terminaciones (_marcar_activo).
+func _debe_marca() -> bool:
+	return _colocar_piezas and (_marca_nivel > 0 or _nivel_actual != 5 or not _residencial)
+
+## Marcas anidables: los helpers de terminación habilitan el marcado solo
+## dentro de su cuerpo sin apagar las marcas del contexto que los invoca.
+func _marcar(on: bool) -> void:
+	if on:
+		_marca_nivel += 1
+	else:
+		_marca_nivel = maxi(0, _marca_nivel - 1)
 
 func _init() -> void:
 	material.shader = preload("res://rendering/shaders/arquitectura.gdshader")
@@ -58,7 +86,7 @@ func _pieza(p: Vector3, tam: Vector3, color: Color) -> void:
 		g.cara(a - y - z, a + y - z, a + y + z, a - y + z, color, Vector3.RIGHT * lado)
 		g.cara(b - x - y, b - x + y, b + x + y, b + x - y, color, Vector3.BACK * lado)
 
-	if _colocar_piezas:
+	if _debe_marca():
 		_marcar_colocacion(primero,p.y-y.y,p.x,p.z)
 
 
@@ -72,14 +100,26 @@ func _marcar_colocacion(primero: int, base: float, x: float, z: float, techo_tar
 
 
 func techo(x: float, y: float, z: float, w: float, d: float, h: float, color: Color, frente: bool) -> void:
+	if _omitir_terminaciones():
+		return
+	_marcar(true)
+	var h_ef := h
+	var forma := 0
+	if _residencial and not _rec.is_empty():
+		h_ef = h * float(_rec.get("techo_pendiente", 1.0))
+		forma = int(_rec.get("techo_forma", 0))
+	if forma == 1 and w > 3.2 and d > 3.2:
+		_techo_cuatro_aguas(x, y, z, w, d, h_ef, color)
+		_marcar(false)
+		return
 	var primero := g.puntos.size()
 	var centro := Vector3(x, y, z)
 	var largo := Vector3.BACK * (d * .5 + .42) if frente else Vector3.RIGHT * (w * .5 + .42)
 	var ancho := Vector3.RIGHT * (w * .5 + .44) if frente else Vector3.BACK * (d * .5 + .44)
-	var cima := centro + Vector3.UP * h
+	var cima := centro + Vector3.UP * h_ef
 	for lado: int in [-1, 1]:
 		var ala := centro + ancho * lado
-		var normal := (Vector3.UP + ancho.normalized() * lado * h / ancho.length()).normalized()
+		var normal := (Vector3.UP + ancho.normalized() * lado * h_ef / ancho.length()).normalized()
 		g.cara(ala - largo, ala + largo, cima + largo, cima - largo, color, normal)
 		g.vara(ala - largo, ala + largo, .10, .10, HIERRO, 6)
 		var filo := Vector3.DOWN * .15
@@ -90,16 +130,63 @@ func techo(x: float, y: float, z: float, w: float, d: float, h: float, color: Co
 		for borde: int in [-1, 1]:
 			g.vara(cima + extremo, centro + ancho * borde + extremo, .085, .085, MARCO)
 	g.vara(cima - largo, cima + largo, .13, .13, color.lightened(.12), 7)
-	if _colocar_piezas:
+	if _debe_marca():
+		_marcar_colocacion(primero,y-.15,x,z,true)
+	_marcar(false)
+
+## Cubierta a cuatro aguas (hip roof) para viviendas con pendiente de dos aguas
+## reemplazada por la receta. Cumbrera corta sobre el eje mayor.
+func _techo_cuatro_aguas(x: float, y: float, z: float, w: float, d: float, h: float, color: Color) -> void:
+	var primero := g.puntos.size()
+	var hw := w * .5 + .40
+	var hd := d * .5 + .40
+	var ala_mayor_x := w >= d
+	var largo_e := (w if ala_mayor_x else d)
+	var corto_e := (d if ala_mayor_x else w)
+	var rx := maxf(0.0, (largo_e - corto_e) * .5 - .30)
+	var e0 := Vector3(-hw, y, -hd)
+	var e1 := Vector3(hw, y, -hd)
+	var e2 := Vector3(hw, y, hd)
+	var e3 := Vector3(-hw, y, hd)
+	var r0 := Vector3(-rx, y + h, 0) if ala_mayor_x else Vector3(0, y + h, -rx)
+	var r1 := Vector3(rx, y + h, 0) if ala_mayor_x else Vector3(0, y + h, rx)
+	if ala_mayor_x:
+		# Dos aguas laterales trapezoidales y dos hastiales triangulares.
+		g.cara(e3, e2, r1, r0, color, (Vector3.UP + Vector3.BACK * (h / maxf(1.0, hd))).normalized())
+		g.cara(e1, e0, r0, r1, color, (Vector3.UP + Vector3.FORWARD * (h / maxf(1.0, hd))).normalized())
+		g.cara(e0, e3, r0, r0, color.darkened(.18), Vector3.LEFT)
+		g.cara(e2, e1, r1, r1, color.darkened(.18), Vector3.RIGHT)
+	else:
+		# Cumbrera a lo largo de Z: aguas hacia ±X y hastiales triangulares en ±Z.
+		g.cara(e2, e1, r1, r0, color, (Vector3.UP + Vector3.RIGHT * (h / maxf(1.0, hw))).normalized())
+		g.cara(e0, e3, r0, r1, color, (Vector3.UP + Vector3.LEFT * (h / maxf(1.0, hw))).normalized())
+		g.cara(e3, e2, r1, r1, color.darkened(.18), Vector3.BACK)
+		g.cara(e1, e0, r0, r0, color.darkened(.18), Vector3.FORWARD)
+	if r0.distance_to(r1) > .05:
+		g.vara(r0, r1, .11, .11, color.lightened(.12), 7)
+	# Canaleta perimetral disimulada bajo el alero.
+	var borde := Vector3.DOWN * .14
+	for i in 4:
+		var a: Vector3 = [e0, e1, e2, e3][i]
+		var b: Vector3 = [e1, e2, e3, e0][i]
+		g.cara(a, b, b + borde, a + borde, ACERO, Vector3.UP)
+	if _debe_marca():
 		_marcar_colocacion(primero,y-.15,x,z,true)
 
 ## Cubierta inclinada a un agua (usada en casas contemporáneas y cobertizos laterales).
 func techo_un_agua(x: float, y_bajo: float, y_alto: float, z: float, w: float, d: float, color: Color, alto_en_x_pos: bool) -> void:
+	if _omitir_terminaciones():
+		return
+	_marcar(true)
+	var y_alto_ef := y_alto
+	if _residencial and not _rec.is_empty():
+		var dy := y_alto - y_bajo
+		y_alto_ef = y_bajo + dy * float(_rec.get("techo_pendiente", 1.0))
 	var primero := g.puntos.size()
 	var hw := w * .5 + .35
 	var hd := d * .5 + .35
-	var yl := y_bajo if alto_en_x_pos else y_alto
-	var yr := y_alto if alto_en_x_pos else y_bajo
+	var yl := y_bajo if alto_en_x_pos else y_alto_ef
+	var yr := y_alto_ef if alto_en_x_pos else y_bajo
 	var p0 := Vector3(x - hw, yl, z - hd)
 	var p1 := Vector3(x - hw, yl, z + hd)
 	var p2 := Vector3(x + hw, yr, z + hd)
@@ -111,15 +198,16 @@ func techo_un_agua(x: float, y_bajo: float, y_alto: float, z: float, w: float, d
 	g.cara(p3, p0, p0 + esp, p3 + esp, ACERO, Vector3.FORWARD)
 	g.cara(p0, p1, p1 + esp, p0 + esp, ACERO, Vector3.LEFT)
 	g.cara(p2, p3, p3 + esp, p2 + esp, ACERO, Vector3.RIGHT)
-	if _colocar_piezas:
+	if _debe_marca():
 		_marcar_colocacion(primero,y_bajo-.16,x,z,true)
+	_marcar(false)
 
 func _cara_vidrio(a: Vector3, b: Vector3, c: Vector3, d: Vector3, n: Vector3, win_id: int, room_id: int, u0 := 0.0, v0 := 0.0, u1 := 1.0, v1 := 1.0, u2 := 1.0, v2 := 1.0, u3 := 0.0, v3 := 0.0) -> void:
 	var idx := g.puntos.size()
 	var n_eff := n if n != Vector3.ZERO else (c - a).cross(b - a).normalized()
 	for p: Vector3 in [a, b, c, d]:
 		g.puntos.append(p)
-		g.tonos.append(VIDRIO)
+		g.tonos.append(_vidrio)
 		g.normales.append(n_eff)
 	var wx := float(maxi(0, win_id))
 	var ry := float(maxi(0, room_id))
@@ -142,35 +230,114 @@ func _caja_vidrio(x: float, y: float, z: float, w: float, h: float, d: float, wi
 		_cara_vidrio(b - vx - vy, b - vx + vy, b + vx + vy, b + vx - vy, Vector3.BACK * lado, win_id, room_id, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 0.0)
 
 func ventana(x: float, y: float, z: float, w: float, h: float) -> void:
+	if _omitir_terminaciones():
+		return
+	_marcar(true)
 	_win_seq += 1
 	var room_id := maxi(0, int(floor(y / 2.9)))
-	caja(x, y, z, w + .22, h + .22, .14, MARCO)
+	var est := int(_rec.get("ventana_estilo", 0)) if _residencial else 0
+	var marco := MARCO
+	var zocalo := BASE
+	if _residencial and not _rec.is_empty():
+		marco = Perfil.MARCOS_VENTANA[int(_rec.get("ventana_marco_i", 0)) % Perfil.MARCOS_VENTANA.size()]
+		zocalo = _rec.get("zocalo", BASE)
+	caja(x, y, z, w + .22, h + .22, .14, marco)
 	_caja_vidrio(x, y, z + .08, w, h, .08, _win_seq, room_id)
-	caja(x, y, z + .14, .07, h, .07, MARCO)
-	caja(x, y - h * .5 - .09, z, w + .34, .10, .38, BASE)
+	var div := int(_rec.get("ventana_div", 0)) if _residencial else 0
+	caja(x, y, z + .14, .07, h, .07, marco)
+	if div == 1:
+		caja(x, y, z + .15, w, .055, .06, marco)
+	elif div == 2:
+		for i in 2:
+			var mx := x + (w * .25 if i == 0 else -w * .25)
+			caja(mx, y, z + .15, .055, h, .06, marco)
+	elif div == 3:
+		caja(x, y, z + .15, w, .055, .06, marco)
+		for i in 2:
+			var mx2 := x + (w * .25 if i == 0 else -w * .25)
+			caja(mx2, y, z + .15, .055, h, .06, marco)
+	if est == 5: # protección de fierro en viviendas sociales
+		for i in 3:
+			var bx := x + (i - 1) * w * .30
+			caja(bx, y, z + .17, .045, h * .96, .05, HIERRO)
+		caja(x, y + h * .48, z + .18, w * .86, .05, .05, HIERRO)
+		caja(x, y - h * .48, z + .18, w * .86, .05, .05, HIERRO)
+	# Alféizar con profundidad.
+	caja(x, y - h * .5 - .09, z, w + .34, .10, .38, zocalo)
+	_marcar(false)
 
 func ventana_lat(x: float, y: float, z: float, d: float, h: float, lado: int) -> void:
+	if _omitir_terminaciones():
+		return
+	_marcar(true)
 	_win_seq += 1
 	var room_id := maxi(0, int(floor(y / 2.9)))
 	var sx := float(lado)
-	caja(x + sx * .04, y, z, .16, h + .20, d + .20, MARCO)
+	var est := int(_rec.get("ventana_estilo", 0)) if _residencial else 0
+	var marco := MARCO
+	if _residencial and not _rec.is_empty():
+		marco = Perfil.MARCOS_VENTANA[int(_rec.get("ventana_marco_i", 0)) % Perfil.MARCOS_VENTANA.size()]
+	# Marco con profundidad + hoja de vidrio + montante central.
+	caja(x + sx * .04, y, z, .16, h + .20, d + .20, marco)
 	_caja_vidrio(x + sx * .11, y, z, .08, h, d, _win_seq, room_id)
-	caja(x + sx * .15, y, z, .06, h, .06, MARCO)
+	caja(x + sx * .15, y, z, .06, h * .92, .06, marco)
+	if est == 3 or est == 5: # corredera/protección: líneas divisorias
+		caja(x + sx * .15, y + h * .18, z, .06, .05, d * .9, marco)
+		caja(x + sx * .15, y - h * .18, z, .06, .05, d * .9, marco)
+	# Alféizar lateral.
+	caja(x + sx * .10, y - h * .5 - .08, z, .30, .09, d + .30, MARCO.darkened(.08))
+	_marcar(false)
 
 func puerta(x: float, y: float, z: float, color_hoja := MADERA) -> void:
+	if _omitir_terminaciones():
+		return
+	_marcar(true)
 	_win_seq += 1
 	var room_id := maxi(0, int(floor(y / 2.9)))
+	var est := 0
+	var hoja := color_hoja
+	if _residencial and not _rec.is_empty():
+		est = int(_rec.get("puerta_estilo", 0))
+		var pi := int(_rec.get("puerta_i", 0)) % Perfil.PUERTAS.size()
+		hoja = Perfil.PUERTAS[pi]
+		if est == 0 or est == 3:
+			hoja = hoja if hoja.a < .5 else MADERA
 	caja(x, y, z, 1.12, 2.18, .22, MARCO)
-	caja(x, y - .03, z + .11, .94, 2.08, .12, color_hoja)
-	_caja_vidrio(x, y + .44, z + .19, .58, .64, .05, _win_seq, room_id)
+	caja(x, y - .03, z + .11, .94, 2.08, .12, hoja)
+	var alto_vidrio := .64
+	var ancho_vidrio := .58
+	if est == 1: # metálica: vidrio reducido
+		alto_vidrio = .42
+		ancho_vidrio = .50
+	elif est == 3: # reforzada: marco exterior adicional
+		caja(x, y, z + .02, 1.20, 2.26, .12, HIERRO)
+	_caja_vidrio(x, y + (2.02 - alto_vidrio) * .5 + .10, z + .19, ancho_vidrio, alto_vidrio, .05, _win_seq, room_id)
+	# Umbral escalonado.
+	caja(x, y - 1.10, z + .22, 1.30, .10, .42, BASE.lightened(.10))
+	_marcar(false)
 
 func jardin(x: float, z: float, semilla: int) -> void:
+	if _omitir_terminaciones():
+		return
+	_marcar(true)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 4529 + semilla
-	for i in 5:
+	# Densidad y estado del jardín según la receta residencial.
+	var dens := 1.0
+	var tono := 1.0
+	if _residencial and not _rec.is_empty():
+		match int(_rec.get("jardin_nivel", 2)):
+			0: dens = 0.4
+			1: dens = 0.7
+			3: dens = 1.25
+			4: dens = 0.9; tono = 0.82
+	var n_plantas := maxi(1, int(round(5.0 * dens)))
+	for i in n_plantas:
 		var p := Vector3(x + rng.randf_range(-.36, .36), .08, z + rng.randf_range(-.30, .30))
 		var verde := Color("616838").lerp(Color("869354"), rng.randf())
-		var alto := rng.randf_range(.38, .88)
+		if tono < 1.0:
+			verde = Color(verde.r * tono, verde.g * tono, verde.b * tono, 1.0)
+		var alto := rng.randf_range(.38, .88) * dens
 		g.vara(p - Vector3.UP * .22, p + Vector3.UP * alto, .25, .15, verde.darkened(.23), 6)
 		for j in 4:
 			var lado := Vector3.RIGHT.rotated(Vector3.UP, TAU * j / 4.0)
@@ -179,6 +346,7 @@ func jardin(x: float, z: float, semilla: int) -> void:
 			g.cara(centro - cruz - lado * .20, centro + cruz - lado * .20, centro + cruz + lado * .15 - Vector3.UP * .14, centro - cruz + lado * .15 - Vector3.UP * .14, verde, (Vector3.UP + lado * .7).normalized())
 		if i % 2 == 0:
 			g.vara(p + Vector3.UP * alto, p + Vector3.UP * (alto + .08), .07, .035, Color("cfba82"))
+	_marcar(false)
 
 func azotea(w: float, d: float, y: float) -> void:
 	caja(0, y, 0, w + .45, .24, d + .45, Color(.355, .375, .35, .7))
@@ -223,7 +391,7 @@ func _tramo_cerco(xa: float, xb: float, z_cerco: float, estilo: int, variante: i
 	if largo < 0.35:
 		return
 	var cx := (xa + xb) * .5
-	match estilo % 4:
+	match estilo % 8:
 		0: # Reja fierro negra con zócalo bajo y pilares
 			caja(cx, .09, z_cerco, largo, .18, .18, BASE)
 			var n_pil := maxi(2, int(ceil(largo / 2.4)) + 1)
@@ -260,9 +428,53 @@ func _tramo_cerco(xa: float, xb: float, z_cerco: float, estilo: int, variante: i
 			for i in n_s:
 				var px := lerpf(xa + 0.25, xb - 0.25, float(i) / maxf(1.0, float(n_s - 1)))
 				jardin(px, z_cerco, variante * 31 + i * 17 + int(absf(px) * 5.0))
+		4: # Reja horizontal sobre zócalo (pandereta metálica liviana)
+			caja(cx, .10, z_cerco, largo, .20, .20, BASE)
+			var n_p4 := maxi(2, int(ceil(largo / 2.2)) + 1)
+			for i in n_p4:
+				var px4 := lerpf(xa, xb, float(i) / maxf(1.0, float(n_p4 - 1)))
+				caja(px4, .56, z_cerco, .09, 1.0, .09, HIERRO)
+			for ry: float in [.34, .58, .82]:
+				caja(cx, ry, z_cerco, largo, .045, .05, HIERRO)
+			caja(cx, .98, z_cerco, largo, .06, .07, ACERO)
+		5: # Malla soldada con postes (cierre liviano urbano)
+			caja(cx, .08, z_cerco, largo, .16, .16, BASE)
+			var n_p5 := maxi(2, int(ceil(largo / 2.6)) + 1)
+			for i in n_p5:
+				var px5 := lerpf(xa, xb, float(i) / maxf(1.0, float(n_p5 - 1)))
+				caja(px5, .52, z_cerco, .07, 1.04, .07, ACERO)
+			for ry5: float in [.30, .56, .82]:
+				caja(cx, ry5, z_cerco, largo, .04, .045, ACERO)
+			var n_v5 := maxi(2, int(round(largo / .45)))
+			for i in n_v5:
+				var vx5 := lerpf(xa + .10, xb - .10, float(i) / maxf(1.0, float(n_v5 - 1)))
+				caja(vx5, .56, z_cerco, .035, .88, .035, ACERO)
+		6: # Cerco rural: postes de madera con dos líneas de alambre
+			var col_r := MADERA_OSC if variante % 2 == 0 else MADERA_CLARA
+			var n_p6 := maxi(2, int(round(largo / 2.1)))
+			for i in n_p6:
+				var px6 := lerpf(xa + .08, xb - .08, float(i) / maxf(1.0, float(n_p6 - 1)))
+				g.vara(Vector3(px6, -.05, z_cerco), Vector3(px6, 1.10, z_cerco), .09, .09, col_r, 5)
+			for ry6: float in [.45, .88]:
+				g.vara(Vector3(xa, ry6, z_cerco), Vector3(xb, ry6, z_cerco), .022, .022, ACERO, 4)
+			if largo > 3.0:
+				g.vara(Vector3((xa + xb) * .5, .66, z_cerco), Vector3((xa + xb) * .5 + .9, .95, z_cerco), .022, .022, ACERO, 4)
+		7: # Pandereta: paneles de hormigón con juntas y moldura
+			var mat_p7 := LADRILLO.lightened(.18) if variante % 2 == 0 else PIEDRA.lightened(.12)
+			caja(cx, .48, z_cerco, largo, .96, .20, mat_p7)
+			caja(cx, .98, z_cerco, largo + .06, .07, .24, BASE)
+			caja(cx, .05, z_cerco, largo, .10, .22, BASE)
+			var n_j7 := maxi(1, int(round(largo / 1.7)))
+			for i in n_j7 + 1:
+				var jx := lerpf(xa + .15, xb - .15, float(i) / maxf(1.0, float(n_j7)))
+				caja(jx, .48, z_cerco + .11, .05, .92, .03, mat_p7.darkened(.22))
 
 func _porton_peatonal(x_c: float, ancho: float, z_cerco: float, estilo: int, variante: int) -> void:
+	if _omitir_terminaciones():
+		return
+	_marcar(true)
 	var hw := ancho * .5
+	var estilo_p := int(_rec.get("porton", 0)) if _residencial and not _rec.is_empty() else 0
 	var col_pil := (MADERA_OSC if (estilo % 4) == 1 else (LADRILLO if (estilo % 4) == 2 and variante % 2 == 0 else (PIEDRA if (estilo % 4) == 2 else HIERRO)))
 	var alto_pil := 1.12
 	for s: int in [-1, 1]:
@@ -270,15 +482,33 @@ func _porton_peatonal(x_c: float, ancho: float, z_cerco: float, estilo: int, var
 		var gr := .18 if (estilo % 4) == 2 else .13
 		caja(px, alto_pil * .5, z_cerco, gr, alto_pil, gr, col_pil)
 		caja(px, alto_pil + .04, z_cerco, gr + .05, .08, gr + .05, BASE if (estilo % 4) == 2 else HIERRO)
-	# Hoja peatonal entreabierta hacia el interior (-Z) para dar lectura clara de acceso abierto.
 	var col_hoja := MADERA_CLARA if (estilo % 4) == 1 else HIERRO
 	var hoja_w := maxf(.55, ancho * .68)
-	var x_bis := x_c - hw + .10
-	caja(x_bis + .06, .52, z_cerco - hoja_w * .5, .055, .90, hoja_w, col_hoja)
-	caja(x_bis + .06, .92, z_cerco - hoja_w * .5, .07, .06, hoja_w + .02, col_hoja)
-	caja(x_bis + .06, .18, z_cerco - hoja_w * .5, .07, .06, hoja_w + .02, col_hoja)
+	if estilo_p == 1: # portón peatonal metálico con barrotes
+		var x_met := x_c - hw + .08
+		caja(x_met, .50, z_cerco, .06, .92, hoja_w * .9, ACERO)
+		var n_bar_p := maxi(2, int(round(hoja_w * .9 / .22)))
+		for i in n_bar_p:
+			var bz := z_cerco - hoja_w * .45 + hoja_w * .9 * float(i) / float(n_bar_p - 1)
+			caja(x_met, .50, bz, .045, .86, .045, ACERO)
+		caja(x_met, .94, z_cerco - hoja_w * .5, .07, .07, hoja_w + .04, HIERRO)
+	elif estilo_p == 2: # doble hoja de madera
+		for s2: int in [-1, 1]:
+			var hw2 := hoja_w * .48
+			var x2 := x_c - hw + hw2 + hw2 * s2
+			caja(x2, .52, z_cerco, hw2 * 2.0, .92, .05, MADERA_CLARA)
+			caja(x2, .90, z_cerco - (hw2 if s2 < 0 else -hw2), .04, .05, hw2 * 2.0, MADERA_OSC)
+	else: # hoja única entreabierta hacia el interior (-Z)
+		var x_bis := x_c - hw + .10
+		caja(x_bis + .06, .52, z_cerco - hoja_w * .5, .055, .90, hoja_w, col_hoja)
+		caja(x_bis + .06, .92, z_cerco - hoja_w * .5, .07, .06, hoja_w + .02, col_hoja)
+		caja(x_bis + .06, .18, z_cerco - hoja_w * .5, .07, .06, hoja_w + .02, col_hoja)
+	_marcar(false)
 
 func _cerco_frente(x_ini: float, x_fin: float, z_cerco: float, estilo: int, variante: int, aberturas: Array[Vector2] = []) -> void:
+	if _omitir_terminaciones():
+		return
+	_marcar(true)
 	var xa := minf(x_ini, x_fin)
 	var xb := maxf(x_ini, x_fin)
 	if xb - xa < 0.8:
@@ -299,6 +529,7 @@ func _cerco_frente(x_ini: float, x_fin: float, z_cerco: float, estilo: int, vari
 		cursor = maxf(cursor, c_ab.y)
 	if xb - cursor >= .35:
 		_tramo_cerco(cursor, xb, z_cerco, estilo, variante)
+	_marcar(false)
 
 func _paleta_muro(tipo: String, variante: int) -> Color:
 	var v := variante % 3
@@ -441,8 +672,22 @@ func _acopio_obra(x: float, z: float, nivel: int) -> void:
 
 
 
-func modelo(tipo: String, nivel: int, variante := 0) -> ArrayMesh:
-	var clave := "%s/%s/%s" % [tipo, nivel, variante % 6]
+func modelo(tipo: String, nivel: int, variante := 0, semilla := -1) -> ArrayMesh:
+	# Estado por llamada: la instancia Arq se reutiliza entre edificios.
+	_residencial = Perfil.es_residencial(tipo)
+	_nivel_actual = nivel
+	_rec = {}
+	_marca_nivel = 0
+	_vidrio = VIDRIO
+	_muro2 = Color.TRANSPARENT
+	_sendero_col = CONCRETO_PAD
+	var sufijo := ""
+	if _residencial:
+		var sid := semilla if semilla >= 0 else (variante * 7919 + 13)
+		_rec = Perfil.resolver(tipo, variante, sid)
+		if not _rec.is_empty():
+			sufijo = "/r%s" % str(_rec.get("clave", 0))
+	var clave := "%s/%s/%s%s" % [tipo, nivel, variante % 6, sufijo]
 	if cache.has(clave):
 		return cache[clave]
 	g = Geo.new()
@@ -455,6 +700,13 @@ func modelo(tipo: String, nivel: int, variante := 0) -> ArrayMesh:
 	var lado := CatEdif.lado_garaje(tipo, v)
 	var muro := _paleta_muro(tipo, v)
 	var cubierta := _paleta_techo(tipo, v)
+	if _residencial and not _rec.is_empty():
+		muro = _rec.get("muro", muro)
+		cubierta = _rec.get("techo_color", cubierta)
+		_vidrio = _rec.get("ventana_vidrio", VIDRIO)
+		var m2: Color = _rec.get("muro2", muro)
+		_muro2 = m2 if m2.a > 0.01 else muro
+		_sendero_col = Perfil.SENDEROS[int(_rec.get("sendero", 0)) % Perfil.SENDEROS.size()]
 
 	var abierto := tipo in ["P05", "P06", "P07", "P10", "P11"]
 	if nivel == 1:
@@ -479,8 +731,12 @@ func modelo(tipo: String, nivel: int, variante := 0) -> ArrayMesh:
 		var x := -float(lado) * (w * .5 - .75)
 		_acopio_obra(x, z + (.78 if nivel == 4 and not abierto else -.78), nivel)
 
-	_colocar_piezas = nivel==4
+	# En viviendas la etapa 5 también genera la malla terminada (muros + terminaciones);
+	# el marcado por vértice separa estructura (instantánea) de terminaciones (animadas).
+	_colocar_piezas = nivel == 4 or (_residencial and nivel == 5)
 	if nivel >= 4:
+		if _residencial and not _rec.is_empty():
+			_ampliacion_si_corresponde(tipo, w, d, z, lado)
 		match tipo:
 			"R01": _gen_r01(w, d, z, muro, cubierta, lado, v, nivel)
 			"R02": _gen_r02(w, d, z, muro, cubierta, lado, v, nivel)
@@ -513,6 +769,8 @@ func modelo(tipo: String, nivel: int, variante := 0) -> ArrayMesh:
 			"P09": _gen_p09(w, d, z, muro, cubierta, nivel)
 			"P10": _gen_p10(w, d, z, nivel)
 			"P11": _gen_p11(w, d, z, nivel)
+		if _residencial and nivel == 5 and not _rec.is_empty():
+			_dotar_patio(w, d, z, tipo, v, lado)
 
 	_colocar_piezas = false
 	cache[clave] = g.malla()
@@ -552,11 +810,11 @@ func _gen_r01(w: float, d: float, z: float, muro: Color, cubierta: Color, lado: 
 		caja(px, .06, z + 1.05, 1.65, .12, .55, BASE)
 		# Sendero peatonal desde la puerta hasta el portón en la reja.
 		var z_c01 := CatEdif.cerco_z_local("R01")
-		caja(px, .045, (z + z_c01) * .5, 1.12, .08, maxf(.5, z_c01 - z), CONCRETO_PAD)
+		caja(px, .045, (z + z_c01) * .5, 1.12, .08, maxf(.5, z_c01 - z), _sendero_col)
 		# Antejardín y cerco variado con portón peatonal alineado a la puerta.
 		jardin(wx, z + 1.6, v * 13 + 3)
 		jardin(px - sl * 1.6, z + 1.5, v * 19 + 7)
-		_cerco_frente(-w * .48, w * .48, z_c01, v, v, _aberturas_de_puertas(puertas_r01))
+		_cerco_frente(-w * .48, w * .48, z_c01, _estilo_cerco(v), v, _aberturas_de_puertas(puertas_r01))
 		# Patio trasero discreto.
 		caja(-sl * 1.2, .05, -z - 1.1, 3.4, .10, 2.1, MADERA_CLARA)
 
@@ -587,7 +845,7 @@ func _gen_r02(w: float, d: float, z: float, muro: Color, cubierta: Color, lado: 
 		var z_c02 := CatEdif.cerco_z_local("R02")
 		caja(px_r02, .09, z + 2.25, 1.8, .18, .55, BASE)
 		jardin(bx, z + 1.8, v * 23 + 5)
-		_cerco_frente(-w * .48, w * .48, z_c02, v + 1, v, _aberturas_de_puertas(puertas_r02))
+		_cerco_frente(-w * .48, w * .48, z_c02, _estilo_cerco(v + 1), v, _aberturas_de_puertas(puertas_r02))
 		caja(0, .05, -z - 1.3, 4.8, .10, 2.4, CONCRETO_PAD)
 
 ## 3. CASA SUREÑA CONTEMPORÁNEA (R03) — Madera oscura, piedra, gran alero y garaje lateral integrado.
@@ -620,7 +878,7 @@ func _gen_r03(w: float, d: float, z: float, muro: Color, cubierta: Color, lado: 
 	if nivel == 5:
 		var z_c03 := CatEdif.cerco_z_local("R03")
 		jardin(x - sl * 2.6, z + 2.4, v * 31 + 2)
-		_cerco_frente(x - ancho * .48, x + ancho * .48, z_c03, v + 2, v, _aberturas_de_puertas(puertas_r03))
+		_cerco_frente(x - ancho * .48, x + ancho * .48, z_c03, _estilo_cerco(v + 2), v, _aberturas_de_puertas(puertas_r03))
 		caja(x, .06, -z - 1.5, 5.8, .12, 2.8, MADERA)
 
 ## 4. CASA MEDITERRÁNEA DE DOS PISOS (R04) — Volúmenes escalonados, terraza y garaje lateral.
@@ -631,7 +889,7 @@ func _gen_r04(w: float, d: float, z: float, muro: Color, cubierta: Color, lado: 
 	var x := -sl * ala * .5
 	var gx := sl * (w * .5 - ala * .5)
 	caja(x, 1.82, 0, ancho, 2.94, d, muro)
-	caja(x - sl * .4, 4.68, -.7, ancho - 1.6, 2.82, d - 1.5, muro)
+	caja(x - sl * .4, 4.68, -.7, ancho - 1.6, 2.82, d - 1.5, _muro2 if _muro2.a > 0.01 else muro)
 	caja(x, 3.30, 0, ancho + .4, .22, d + .45, MARCO)
 	caja(x - sl * .4, 6.12, -.7, ancho - 1.2, .22, d - 1.1, cubierta)
 	# Parapeto terraza mediterránea.
@@ -655,7 +913,7 @@ func _gen_r04(w: float, d: float, z: float, muro: Color, cubierta: Color, lado: 
 		jardin(x - sl * 3.0, z + 2.1, v * 17)
 		var c_izq_04 := -w * .48 if lado > 0 else (-w * .48 + ala + 0.15)
 		var c_der_04 := (w * .48 - ala - 0.15) if lado > 0 else w * .48
-		_cerco_frente(c_izq_04, c_der_04, z_c04, v + 3, v, _aberturas_de_puertas(puertas_r04))
+		_cerco_frente(c_izq_04, c_der_04, z_c04, _estilo_cerco(v + 3), v, _aberturas_de_puertas(puertas_r04))
 
 ## 5. VIVIENDA RURAL CON CORREDOR (R05) — Estilo campo chileno, teja, pilares y galería frontal.
 func _gen_r05(w: float, d: float, z: float, muro: Color, cubierta: Color, lado: int, v: int, nivel: int) -> void:
@@ -681,7 +939,7 @@ func _gen_r05(w: float, d: float, z: float, muro: Color, cubierta: Color, lado: 
 		var z_c05 := CatEdif.cerco_z_local("R05")
 		jardin(-3.4, z + 2.6, v * 29)
 		jardin(3.4, z + 2.6, v * 37)
-		_cerco_frente(-w * .5, w * .5, z_c05, 1, v, _aberturas_de_puertas(puertas_r05))
+		_cerco_frente(-w * .5, w * .5, z_c05, _estilo_cerco(1), v, _aberturas_de_puertas(puertas_r05))
 
 ## 6. VIVIENDA SOCIAL DE UN PISO (R06) — Compacta, funcional, dos aguas bajas y entrada lateral.
 func _gen_r06(w: float, d: float, z: float, muro: Color, cubierta: Color, lado: int, v: int, nivel: int) -> void:
@@ -701,9 +959,9 @@ func _gen_r06(w: float, d: float, z: float, muro: Color, cubierta: Color, lado: 
 	if nivel == 5:
 		var z_c06 := CatEdif.cerco_z_local("R06")
 		caja(px_r06, .08, z + .45, 1.35, .16, .55, BASE)
-		caja(px_r06, .045, (z + z_c06) * .5, 1.05, .08, maxf(.5, z_c06 - z), CONCRETO_PAD)
+		caja(px_r06, .045, (z + z_c06) * .5, 1.05, .08, maxf(.5, z_c06 - z), _sendero_col)
 		jardin(sl * 1.45, z + 1.4, v * 11)
-		_cerco_frente(-w * .48, w * .48, z_c06, v % 2, v, _aberturas_de_puertas(puertas_r06))
+		_cerco_frente(-w * .48, w * .48, z_c06, _estilo_cerco(v % 2), v, _aberturas_de_puertas(puertas_r06))
 
 ## 7. VIVIENDA SOCIAL PAREADA DE DOS PISOS (R07) — Sin garaje, dos unidades simétricas con muro cortafuego central.
 func _gen_r07(w: float, d: float, z: float, muro: Color, cubierta: Color, v: int, nivel: int) -> void:
@@ -734,12 +992,12 @@ func _gen_r07(w: float, d: float, z: float, muro: Color, cubierta: Color, v: int
 			var px_u: float = (puertas_r07[i].pos as Vector2).x
 			caja(px_u, .10, z + .42, 1.48, .20, .62, BASE)
 			var largo_s := maxf(.5, z_c07 - (z + .30))
-			caja(px_u, .04, z + .30 + largo_s * .5, 1.12, .08, largo_s, CONCRETO_PAD)
+			caja(px_u, .04, z + .30 + largo_s * .5, 1.12, .08, largo_s, _sendero_col)
 			# Jardinería lateral bajo las ventanas sin obstruir las puertas ni los senderos.
 			jardin(float(sx) * 3.75, z + 1.35, v * 17 + sx * 5)
 		# Murete divisorio central entre antejardines de ambas viviendas pareadas.
 		caja(0.0, .34, (z + z_c07) * .5, .14, .68, maxf(.5, z_c07 - z - .15), BASE)
-		_cerco_frente(-w * .48, w * .48, z_c07, v % 3, v, _aberturas_de_puertas(puertas_r07, 1.46))
+		_cerco_frente(-w * .48, w * .48, z_c07, _estilo_cerco(v % 3), v, _aberturas_de_puertas(puertas_r07, 1.46))
 
 ## 8. CASA FAMILIAR CONTEMPORÁNEA (R08) — Techo a un agua, volúmenes puros madera/estuco.
 func _gen_r08(w: float, d: float, z: float, muro: Color, cubierta: Color, lado: int, v: int, nivel: int) -> void:
@@ -749,7 +1007,7 @@ func _gen_r08(w: float, d: float, z: float, muro: Color, cubierta: Color, lado: 
 	var x := -sl * ala * .5
 	var gx := sl * (w * .5 - ala * .5)
 	caja(x, 1.86, 0, ancho, 3.04, d, muro)
-	caja(x, 4.72, -.35, ancho - .6, 2.75, d - .9, MADERA if v % 2 == 0 else muro.darkened(.08))
+	caja(x, 4.72, -.35, ancho - .6, 2.75, d - .9, _muro2 if _muro2.a > 0.01 else (MADERA if v % 2 == 0 else muro.darkened(.08)))
 	techo_un_agua(x, 6.08, 6.95, -.35, ancho - .2, d - .4, cubierta, lado > 0)
 	# Garaje lateral contemporáneo con alero horizontal negro/acero.
 	caja(gx, 1.72, -.2, ala, 2.74, d - .8, ACERO.lightened(.18))
@@ -762,7 +1020,7 @@ func _gen_r08(w: float, d: float, z: float, muro: Color, cubierta: Color, lado: 
 	if nivel == 5:
 		var z_c08 := CatEdif.cerco_z_local("R08")
 		jardin(x - sl * 2.0, z + 1.8, v * 41)
-		_cerco_frente(x - ancho * .48, x + ancho * .48, z_c08, 0, v, _aberturas_de_puertas(puertas_r08))
+		_cerco_frente(x - ancho * .48, x + ancho * .48, z_c08, _estilo_cerco(0), v, _aberturas_de_puertas(puertas_r08))
 
 ## 9. VIVIENDA MEDIA-ALTA GARAJE LATERAL (R09) — Piedra, estuco, cubierta quebrada 2 pisos.
 func _gen_r09(w: float, d: float, z: float, muro: Color, cubierta: Color, lado: int, v: int, nivel: int) -> void:
@@ -773,7 +1031,7 @@ func _gen_r09(w: float, d: float, z: float, muro: Color, cubierta: Color, lado: 
 	var gx := sl * (w * .5 - ala * .5)
 	caja(x, 1.84, 0, ancho, 3.00, d, muro)
 	caja(x, .72, 0, ancho + .14, .82, d + .14, PIEDRA)
-	caja(x, 4.72, -.5, ancho - .8, 2.82, d - 1.2, muro)
+	caja(x, 4.72, -.5, ancho - .8, 2.82, d - 1.2, _muro2 if _muro2.a > 0.01 else muro)
 	techo(x, 6.14, -.5, ancho - .6, d - 1.0, 1.85, cubierta, false)
 	# Garaje lateral techado con portón seccional.
 	caja(gx, 1.78, -.2, ala, 2.88, d - .5, muro.darkened(.06))
@@ -789,7 +1047,7 @@ func _gen_r09(w: float, d: float, z: float, muro: Color, cubierta: Color, lado: 
 	if nivel == 5:
 		var z_c09 := CatEdif.cerco_z_local("R09")
 		jardin(x - sl * 2.4, z + 2.2, v * 53)
-		_cerco_frente(x - ancho * .48, x + ancho * .48, z_c09, 2, v, _aberturas_de_puertas(puertas_r09))
+		_cerco_frente(x - ancho * .48, x + ancho * .48, z_c09, _estilo_cerco(2), v, _aberturas_de_puertas(puertas_r09))
 
 ## 10. CASA DE PARCELA AMPLIA (R10) — Planta en L con quincho trasero y garaje lateral separado.
 func _gen_r10(w: float, d: float, z: float, muro: Color, cubierta: Color, lado: int, v: int, nivel: int) -> void:
@@ -815,7 +1073,7 @@ func _gen_r10(w: float, d: float, z: float, muro: Color, cubierta: Color, lado: 
 		var z_c10 := CatEdif.cerco_z_local("R10")
 		jardin(-sl * 3.2, z + 1.6, v * 19)
 		jardin(sl * 3.2, z + 1.6, v * 47)
-		_cerco_frente(-w * .5, w * .5, z_c10, 1, v, _aberturas_de_puertas(puertas_r10))
+		_cerco_frente(-w * .5, w * .5, z_c10, _estilo_cerco(1), v, _aberturas_de_puertas(puertas_r10))
 
 ## 11. CASA SUBURBANA CRAFTSMAN (R11, Norteamérica) — Aleros profundos, pilares de piedra y gable frontal.
 func _gen_r11(w: float, d: float, z: float, muro: Color, cubierta: Color, lado: int, v: int, nivel: int) -> void:
@@ -847,7 +1105,7 @@ func _gen_r11(w: float, d: float, z: float, muro: Color, cubierta: Color, lado: 
 	if nivel == 5:
 		var z_c11 := CatEdif.cerco_z_local("R11")
 		jardin(x - sl * 2.6, z + 2.5, v * 31)
-		_cerco_frente(x - ancho * .48, x + ancho * .48, z_c11, 1, v, _aberturas_de_puertas(puertas_r11))
+		_cerco_frente(x - ancho * .48, x + ancho * .48, z_c11, _estilo_cerco(1), v, _aberturas_de_puertas(puertas_r11))
 
 ## 12. CASA SUBURBANA RANCH (R12, Norteamérica) — Horizontal baja, gran ventanal y garaje doble lateral.
 func _gen_r12(w: float, d: float, z: float, muro: Color, cubierta: Color, lado: int, v: int, nivel: int) -> void:
@@ -873,7 +1131,7 @@ func _gen_r12(w: float, d: float, z: float, muro: Color, cubierta: Color, lado: 
 	if nivel == 5:
 		var z_c12 := CatEdif.cerco_z_local("R12")
 		jardin(x + sl * 1.4, z + 1.5, v * 43)
-		_cerco_frente(x - ancho * .48, x + ancho * .48, z_c12, 3, v, _aberturas_de_puertas(puertas_r12))
+		_cerco_frente(x - ancho * .48, x + ancho * .48, z_c12, _estilo_cerco(3), v, _aberturas_de_puertas(puertas_r12))
 
 func _gen_c01(w: float, d: float, z: float, muro: Color, nivel: int) -> void:
 	caja(0, 1.8, 0, w, 2.9, d, muro)
@@ -1614,12 +1872,335 @@ func _gen_p11(w: float, d: float, z: float, _nivel: int) -> void:
 		g.vara(Vector3(lp11.x, 0.10, lp11.y), Vector3(lp11.x, 4.35, lp11.y), 0.07, 0.05, ACERO, 6)
 		caja(lp11.x, 4.42, lp11.y, 0.42, 0.16, 0.28, ACERO)
 
+## Estilo de cerco efectivo: la receta residencial manda; el argumento es respaldo.
+func _estilo_cerco(respaldo: int) -> int:
+	if _residencial and not _rec.is_empty():
+		return int(_rec.get("cerco", 0))
+	return respaldo
+
+## Anexo posterior de vivienda ampliada/consolidada: muros de material distinto
+## (etapa 4), techumbre y vanos (etapa 5). Sobresale levemente del fondo del solar,
+## como los cobertizos laterales existentes.
+func _ampliacion_si_corresponde(tipo: String, w: float, d: float, z: float, lado: int) -> void:
+	if not bool(_rec.get("ampliacion", false)):
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = (int(_rec.get("clave", 0)) * 31 + 7) & 0x7FFFFFFF
+	var an_w := minf(w * .52, rng.randf_range(3.6, 5.2))
+	var an_d := rng.randf_range(2.6, 3.3)
+	var dx := rng.randf_range(-w * .18, w * .18)
+	match tipo:
+		"R10":
+			dx = rng.randf_range(w * .10, w * .30) # el ala en L ocupa el fondo izquierdo
+		"R03":
+			dx = (1.0 if rng.randf() < .5 else -1.0) * rng.randf_range(w * .18, w * .30)
+	var x_an := dx
+	var z_an := -d * .5 - an_d * .30
+	var m2: Color = _rec.get("muro2", _rec.get("muro", BASE))
+	var cubierta: Color = _rec.get("techo_color", Color(.4, .4, .4, .4))
+	# Muros y zócalo del anexo (estructura: visibles ya en etapa 4).
+	caja(x_an, 1.32, z_an, an_w, 2.64, an_d, m2)
+	caja(x_an, .16, z_an, an_w + .12, .32, an_d + .12, _rec.get("zocalo", BASE))
+	# Techumbre de una agua hacia el fondo (terminación: etapa 5).
+	techo_un_agua(x_an, 2.70, 3.28, z_an, an_w + .5, an_d + .6, cubierta.darkened(.04), false)
+	# Puerta trasera y ventanas laterales.
+	puerta(x_an + rng.randf_range(-an_w * .22, an_w * .22), 1.30, z_an - an_d * .5 - .02, MADERA)
+	if an_w > 3.4:
+		ventana_lat(x_an - an_w * .5 - .06, 1.45, z_an, an_d * .62, 1.05, -1)
+		ventana_lat(x_an + an_w * .5 + .06, 1.45, z_an, an_d * .62, 1.05, 1)
+
+## Dotación doméstica del patio según la receta: senderos, accesorios y vida
+## implícita. Solo etapa 5 residencial; todo lo dibujado se marca para animar.
+func _dotar_patio(w: float, d: float, z: float, tipo: String, v: int, lado: int) -> void:
+	var acc := int(_rec.get("accesorios", 0))
+	var fam := str(_rec.get("familia", ""))
+	var arbol := bool(_rec.get("arbol", false))
+	var n_arb := int(_rec.get("arbustos", 0))
+	var hay_anexo := bool(_rec.get("ampliacion", false))
+	if acc == 0 and not arbol and n_arb == 0 and not bool(_rec.get("luz_acceso", false)) and not bool(_rec.get("antena", false)):
+		return
+	_marcar(true)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = (int(_rec.get("clave", 0)) * 131 + 17) & 0x7FFFFFFF
+	var zc := CatEdif.cerco_z_local(tipo)
+	var puertas := CatEdif.puertas_locales(tipo, v)
+	var px_p := 0.0
+	if not puertas.is_empty():
+		px_p = float((puertas[0].pos as Vector2).x)
+	# Sendero peatonal de cada puerta hasta el portón (material de la receta).
+	var z_ini := z + .55
+	var z_fin := zc - .15
+	if z_fin - z_ini > .6:
+		for pt: Dictionary in puertas:
+			var px_s := float((pt.pos as Vector2).x)
+			caja(px_s, .05, (z_ini + z_fin) * .5, 1.0, .06, z_fin - z_ini, _sendero_col)
+	# Ranuras candidatas para accesorios (frente, lateral libre y fondo).
+	var zf := minf(z + 1.5, zc - .6)
+	var slots_frente: Array[Vector2] = [
+		Vector2(px_p + 1.8, zf), Vector2(px_p - 1.8, zf),
+		Vector2(-w * .44, zc - .7), Vector2(w * .44, zc - .7),
+		Vector2(px_p * .45, zc - .55),
+	]
+	var s_libre := -float(lado)
+	var slots_lado: Array[Vector2] = [
+		Vector2(s_libre * (w * .5 + 1.7), d * .30),
+		Vector2(s_libre * (w * .5 + 1.7), -d * .12),
+		Vector2(s_libre * (w * .5 + 1.7), -d * .48),
+	]
+	var slots_fondo: Array[Vector2] = []
+	if not hay_anexo:
+		slots_fondo = [Vector2(w * .26, -d * .5 - 1.2), Vector2(-w * .26, -d * .5 - 1.2)]
+	else:
+		slots_fondo = [Vector2(-w * .40, -d * .5 - 1.2), Vector2(w * .40, -d * .5 - 1.2)]
+	var usados: Array[Vector2] = []
+	if acc & (1 << 0):
+		_ac_maceteros(_tomar_slot(slots_frente, usados, rng), rng)
+	if acc & (1 << 1):
+		_ac_plantas(_tomar_slot(slots_frente, usados, rng), px_p, z, rng)
+	if acc & (1 << 2) and fam not in ["F", "G"]:
+		_ac_mesa_sillas(_tomar_slot(slots_frente, usados, rng), rng)
+	if acc & (1 << 3) and fam not in ["F", "G"]:
+		_ac_tendedero(_tomar_slot(slots_lado, usados, rng), rng)
+	if acc & (1 << 4):
+		_ac_bicicleta(_tomar_slot(slots_frente, usados, rng), rng)
+	if acc & (1 << 5):
+		_ac_basurero(_tomar_slot(slots_frente, usados, rng))
+	if acc & (1 << 6):
+		_ac_medidor(px_p - 1.35, z + .16)
+	if acc & (1 << 7):
+		_ac_numero_y_buzon(px_p + 1.35, z + .14, px_p + .95, z + .30)
+	if acc & (1 << 8):
+		_ac_lenera(_tomar_slot(slots_lado, usados, rng), rng)
+	if acc & (1 << 9):
+		_ac_bodega(_tomar_slot(slots_lado if rng.randf() < .6 else slots_fondo, usados, rng), rng)
+	if acc & (1 << 10):
+		_ac_materiales(_tomar_slot(slots_fondo, usados, rng), rng)
+	if acc & (1 << 11):
+		_ac_arbustos(_tomar_slot(slots_frente, usados, rng), rng, 2)
+	if arbol:
+		_ac_arbol(_tomar_slot(slots_lado if rng.randf() < .55 else slots_fondo, usados, rng), rng)
+	for i in n_arb:
+		_ac_arbustos(_tomar_slot(slots_frente, usados, rng), rng, 3)
+	if bool(_rec.get("luz_acceso", false)):
+		_ac_farol(Vector2(px_p + 1.15, minf(z + 1.1, zc - .4)), rng)
+	if bool(_rec.get("antena", false)):
+		_ac_antena(w, d, z, tipo)
+	_marcar(false)
+
+func _tomar_slot(slots: Array[Vector2], usados: Array[Vector2], rng: RandomNumberGenerator) -> Vector2:
+	var orden := range(slots.size())
+	orden.shuffle()
+	for i: int in orden:
+		var p: Vector2 = slots[i]
+		var libre := true
+		for u: Vector2 in usados:
+			if p.distance_to(u) < 1.25:
+				libre = false
+				break
+		if libre:
+			usados.append(p)
+			return p
+	# Sin ranura libre: devuelve la primera corrida levemente.
+	var p2: Vector2 = slots[0]
+	usados.append(p2)
+	return p2 + Vector2(0.0, -0.5)
+
+# --- Accesorios domésticos (todos en coordenadas locales, suelo y=0) ---
+
+func _ac_maceteros(p: Vector2, rng: RandomNumberGenerator) -> void:
+	var n := rng.randi_range(2, 3)
+	for i in n:
+		var mx := p.x + (i - (n - 1) * .5) * .58
+		caja(mx, .15, p.y, .46, .30, .40, PIEDRA.lightened(.06))
+		caja(mx, .33, p.y, .40, .08, .34, BASE.darkened(.15))
+		var verde := Color("4a6b35").lerp(Color("6d8a4a"), rng.randf())
+		g.vara(Vector3(mx, .35, p.y), Vector3(mx, .35 + rng.randf_range(.32, .58), p.y), .15, .13, verde, 5)
+		g.vara(Vector3(mx, .35 + .18, p.y), Vector3(mx + .16, .35 + .34, p.y + .08), .05, .04, verde.lightened(.08), 4)
+
+func _ac_plantas(p: Vector2, px_p: float, z: float, rng: RandomNumberGenerator) -> void:
+	for i in rng.randi_range(1, 3):
+		var q := Vector2(p.x + (i - 1) * .42, p.y)
+		caja(q.x, .17, q.y, .30, .34, .30, Color("8a5a3a"))
+		caja(q.x, .36, q.y, .26, .06, .26, BASE.darkened(.2))
+		var verde := Color("55703c").lerp(Color("7a9a55"), rng.randf())
+		g.vara(Vector3(q.x, .36, q.y), Vector3(q.x, .36 + rng.randf_range(.28, .5), q.y), .10, .09, verde, 5)
+		g.vara(Vector3(q.x, .5, q.y), Vector3(q.x + .10, .68, q.y - .06), .04, .03, verde.lightened(.1), 4)
+
+func _ac_mesa_sillas(p: Vector2, rng: RandomNumberGenerator) -> void:
+	caja(p.x, .40, p.y, .85, .05, .85, MADERA_CLARA)
+	for sx: float in [-1, 1]:
+		for sz: float in [-1, 1]:
+			caja(p.x + sx * .34, .19, p.y + sz * .34, .05, .38, .05, MADERA_OSC)
+	for s: int in [-1, 1]:
+		var qx := p.x + s * .62
+		caja(qx, .24, p.y, .36, .05, .36, MADERA_CLARA)
+		for sx2: float in [-1, 1]:
+			caja(qx + sx2 * .14, .11, p.y, .04, .22, .04, MADERA_OSC)
+		caja(qx, .50, p.y - .16, .36, .42, .04, MADERA_CLARA)
+
+func _ac_tendedero(p: Vector2, rng: RandomNumberGenerator) -> void:
+	var ang := rng.randf_range(-.4, .4)
+	var dir := Vector2(cos(ang), sin(ang))
+	var a := p - dir * .85
+	var b := p + dir * .85
+	g.vara(Vector3(a.x, .05, a.y), Vector3(a.x, 1.75, a.y), .05, .05, MADERA_OSC, 4)
+	g.vara(Vector3(b.x, .05, b.y), Vector3(b.x, 1.75, b.y), .05, .05, MADERA_OSC, 4)
+	g.vara(Vector3(a.x, 1.70, a.y), Vector3(b.x, 1.70, b.y), .02, .02, ACERO, 4)
+	var colores := [Color("d8d4c8"), Color("9db4c8"), Color("c8a0a0"), Color("a8c8a0")]
+	for i in 3:
+		var t := .18 + i * .26
+		var q := a.lerp(b, t)
+		var w_ro := rng.randf_range(.45, .6)
+		var c: Color = colores[(i + int(p.x * 7.0)) % colores.size()]
+		caja(q.x, 1.32, q.y, w_ro, .62, .03, c)
+		# pinza inferior
+		caja(q.x, 1.0, q.y, w_ro * .9, .04, .035, BASE)
+
+func _rueda(cx: float, cy: float, cz: float, r: float, grosor: float, color: Color) -> void:
+	var n := 8
+	for i in n:
+		var a0 := TAU * i / n
+		var a1 := TAU * (i + 1) / n
+		var p0 := Vector3(cx + cos(a0) * r, cy + sin(a0) * r, cz)
+		var p1 := Vector3(cx + cos(a1) * r, cy + sin(a1) * r, cz)
+		var mid := (p0 + p1) * .5
+		var nrm := Vector3(mid.x - cx, mid.y - cy, 0).normalized()
+		g.cara(p0 - Vector3.BACK * grosor, p1 - Vector3.BACK * grosor, p1 + Vector3.BACK * grosor, p0 + Vector3.BACK * grosor, color, nrm)
+
+func _ac_bicicleta(p: Vector2, rng: RandomNumberGenerator) -> void:
+	var dir := Vector2.from_angle(rng.randf() * TAU)
+	var cx := p.x
+	var cz := p.y
+	# Ruedas en plano vertical orientado por dir (aproximación: plano XZ→ruedas en XZ rotadas).
+	# Se dibujan en el plano vertical que contiene dir.
+	for lado_s: float in [-0.42, 0.42]:
+		var off := Vector2(-dir.y, dir.x) * lado_s
+		# rueda: octógono en plano (dir, up)
+		var r := .34
+		for i in 8:
+			var a0 := TAU * i / 8.0
+			var a1 := TAU * (i + 1) / 8.0
+			var c0 := Vector3(cx + off.x + dir.x * cos(a0) * r, r + sin(a0) * r, cz + off.y + dir.y * cos(a0) * r)
+			var c1 := Vector3(cx + off.x + dir.x * cos(a1) * r, r + sin(a1) * r, cz + off.y + dir.y * cos(a1) * r)
+			var wdir := Vector3(dir.x, 0, dir.y)
+			var side := wdir.cross(Vector3.UP).normalized() * .02
+			g.cara(c0 - side, c1 - side, c1 + side, c0 + side, HIERRO, side.normalized())
+	# Cuadro: líneas delgadas.
+	var w3 := Vector3(dir.x, 0, dir.y)
+	g.vara(Vector3(cx - w3.x * .42, .34, cz - w3.z * .42), Vector3(cx, .78, cz), .03, .03, Color("b03a2e"), 4)
+	g.vara(Vector3(cx, .78, cz), Vector3(cx + w3.x * .42, .34, cz + w3.z * .42), .03, .03, Color("b03a2e"), 4)
+	g.vara(Vector3(cx - w3.x * .42, .34, cz - w3.z * .42), Vector3(cx + w3.x * .42, .34, cz + w3.z * .42), .03, .03, Color("b03a2e"), 4)
+	g.vara(Vector3(cx, .78, cz), Vector3(cx, 1.02, cz), .03, .03, HIERRO, 4)
+	g.vara(Vector3(cx - .06, 1.02, cz), Vector3(cx + .10, 1.02, cz), .03, .03, HIERRO, 4)
+
+func _ac_basurero(p: Vector2) -> void:
+	var col := Color("3f4a3a") if int(p.x * 13.0) % 2 == 0 else Color("4a4f55")
+	caja(p.x, .42, p.y, .56, .84, .56, col)
+	caja(p.x, .87, p.y, .60, .08, .60, col.darkened(.25))
+	caja(p.x + .18, .55, p.y + .29, .10, .22, .03, MARCO)
+
+func _ac_medidor(px: float, zz: float) -> void:
+	caja(px, 1.15, zz, .34, .52, .16, HIERRO)
+	caja(px, 1.22, zz + .09, .20, .24, .04, Color("cfd8dc"))
+	caja(px, .82, zz + .06, .40, .10, .22, BASE)
+
+func _ac_numero_y_buzon(px: float, zz: float, bx: float, bz: float) -> void:
+	caja(px, 1.62, zz, .26, .34, .06, MARCO)
+	caja(px, 1.62, zz + .04, .16, .20, .03, Color("e8e4da"))
+	# Buzón sobre poste junto a la puerta.
+	caja(bx, 1.02, bz, .07, 1.05, .07, MADERA_OSC)
+	caja(bx, 1.28, bz, .34, .22, .26, Color("2e4f6e"))
+	caja(bx, 1.42, bz, .36, .05, .28, Color("2e4f6e").darkened(.2))
+
+func _ac_lenera(p: Vector2, rng: RandomNumberGenerator) -> void:
+	var dir := Vector2.from_angle(rng.randf() * TAU)
+	var per := Vector2(-dir.y, dir.x)
+	var a := p - dir * .7
+	var b := p + dir * .7
+	for s: float in [-1, 1]:
+		var q := p + per * s * .62
+		g.vara(Vector3(q.x, .05, q.y), Vector3(q.x, 1.15, q.y), .06, .06, MADERA_OSC, 4)
+	for fila in 2:
+		for i in 4:
+			var t := .12 + i * .25 + fila * .06
+			var q0 := a.lerp(b, t)
+			var q1 := a.lerp(b, t + .18)
+			var y0 := .28 + fila * .17
+			g.vara(Vector3(q0.x, y0, q0.y), Vector3(q1.x, y0 + .03, q1.y), .085, .085, MADERA.darkened(.05 + fila * .06), 5)
+
+func _ac_bodega(p: Vector2, rng: RandomNumberGenerator) -> void:
+	var bw := rng.randf_range(1.7, 2.1)
+	var bd := rng.randf_range(1.5, 1.9)
+	var bh := 2.0
+	var mat := _muro2 if _muro2.a > 0.01 else (MADERA if str(_rec.get("familia", "")) in ["F", "G"] else ESTUCO_CREMA)
+	caja(p.x, bh * .5, p.y, bw, bh, bd, mat)
+	caja(p.x, .12, p.y, bw + .1, .24, bd + .1, BASE)
+	techo_un_agua(p.x, bh + .02, bh + .55, p.y, bw + .4, bd + .5, _rec.get("techo_color", Color(.4, .35, .3, .4)).darkened(.08), rng.randf() < .5)
+	# Puerta manual (vanos de una planta baja).
+	caja(p.x, .95, p.y + bd * .5 + .02, .86, 1.8, .08, MARCO)
+	caja(p.x, .92, p.y + bd * .5 + .08, .68, 1.66, .06, MADERA)
+
+func _ac_materiales(p: Vector2, rng: RandomNumberGenerator) -> void:
+	# Dos palets con sacos y una pila de ladrillos.
+	for i in 2:
+		var q := p + Vector2((i - .5) * 1.1, (i % 2) * .4)
+		for l in 3:
+			caja(q.x, .06 + l * .09, q.y, 1.0, .05, .7, MADERA_CLARA.darkened(.08))
+		for s in 3:
+			caja(q.x - .3 + s * .3, .30 + (s % 2) * .16, q.y, .42, .28, .5, Color("9a8a70"))
+	var bx := p.x + 1.0
+	for f in 3:
+		for c in 4:
+			caja(bx + c * .24 - .3, .12 + f * .11, p.y - .7, .22, .10, .5, LADRILLO.lightened(.05))
+
+func _ac_arbustos(p: Vector2, rng: RandomNumberGenerator, n: int) -> void:
+	for i in n:
+		var q := p + Vector2(rng.randf_range(-.7, .7), rng.randf_range(-.4, .4))
+		var verde := Color("4f6b34").lerp(Color("7d9455"), rng.randf())
+		g.vara(Vector3(q.x, .05, q.y), Vector3(q.x, .05 + rng.randf_range(.35, .6), q.y), .18, .16, verde.darkened(.2), 5)
+		g.vara(Vector3(q.x, .3, q.y), Vector3(q.x + .12, .5, q.y + .05), .08, .06, verde, 4)
+
+func _ac_arbol(p: Vector2, rng: RandomNumberGenerator) -> void:
+	var esc := rng.randf_range(.8, 1.25)
+	var h_tr := rng.randf_range(1.9, 2.6) * esc
+	var tronco := MADERA.darkened(.12)
+	g.vara(Vector3(p.x, -.05, p.y), Vector3(p.x, h_tr, p.y), .16 * esc, .13 * esc, tronco, 5)
+	var copa := Color("4a6b33").lerp(Color("6f8f4b"), rng.randf())
+	for i in 4:
+		var a := TAU * i / 4.0 + rng.randf() * .5
+		var q := Vector3(p.x + cos(a) * .45 * esc, h_tr + .25 * esc + (i % 2) * .3 * esc, p.y + sin(a) * .45 * esc)
+		var verde2 := copa.lightened(rng.randf() * .12)
+		for j in 4:
+			var lado2 := Vector3.RIGHT.rotated(Vector3.UP, TAU * j / 4.0)
+			var centro := q + lado2 * .12 * esc
+			var cruz := lado2.cross(Vector3.UP) * .16 * esc
+			g.cara(centro - cruz - lado2 * .28 * esc, centro + cruz - lado2 * .28 * esc,
+				centro + cruz + lado2 * .22 * esc - Vector3.UP * .18 * esc,
+				centro - cruz + lado2 * .22 * esc - Vector3.UP * .18 * esc, verde2, (Vector3.UP + lado2 * .7).normalized())
+
+func _ac_farol(p: Vector2, rng: RandomNumberGenerator) -> void:
+	g.vara(Vector3(p.x, .05, p.y), Vector3(p.x, 2.25, p.y), .05, .05, HIERRO, 4)
+	caja(p.x, 2.28, p.y, .30, .10, .30, HIERRO)
+	_win_seq += 1
+	_caja_vidrio(p.x, 2.16, p.y, .20, .20, .20, _win_seq, 0)
+	caja(p.x, 2.34, p.y, .26, .05, .26, HIERRO)
+
+func _ac_antena(w: float, d: float, z: float, tipo: String) -> void:
+	var pisos := int(CatEdif.TIPOS.get(tipo, {}).get("pisos", 1))
+	var y_cum := .4 + float(pisos) * 2.9 + 1.9
+	var x_ant := w * .22
+	var z_ant := -d * .18
+	g.vara(Vector3(x_ant, y_cum - .8, z_ant), Vector3(x_ant, y_cum + 1.1, z_ant), .035, .03, HIERRO, 4)
+	g.vara(Vector3(x_ant - .55, y_cum + .55, z_ant), Vector3(x_ant + .55, y_cum + .55, z_ant), .025, .025, HIERRO, 4)
+	g.vara(Vector3(x_ant - .4, y_cum + .85, z_ant), Vector3(x_ant + .4, y_cum + .85, z_ant), .022, .022, HIERRO, 4)
+	caja(x_ant, y_cum + 1.14, z_ant, .06, .08, .06, Color("c0392b"))
+
 func instancia(o: Dictionary) -> MeshInstance3D:
 	var nodo := MeshInstance3D.new()
 	nodo.position = Vector3(o.p.x, o.cota, o.p.y)
 	nodo.rotation.y = -o.giro
 	var var_o: int = int(o.get("variante", int(o.id) % 6))
-	nodo.mesh = modelo(o.tipo, o.etapa, var_o)
+	nodo.mesh = modelo(o.tipo, o.etapa, var_o, int(o.id))
 	nodo.material_override = material
 	if o.tipo == "P06" and int(o.etapa) >= 4:
 		var agua_mi := MeshInstance3D.new()

@@ -183,3 +183,11 @@ En Windows PowerShell, `.\tools\Sprint-02B3.ps1` sin argumentos abre el juego. J
 Pruebas recorre la escena con eventos de ratón y teclado, mide cien ciclos de pausa y F8 tras el calentamiento, prueba pantalla completa con reversión y compara dos renders del catálogo. Capturas añade los PNG privados de las escenas. Comparar acepta -Referencias con una carpeta externa y usa las capturas before y after de `.local/captures/sprint_02b3/`. La referencia conceptual se revisa a ojo. Rendimiento registra dos series con VSync desactivado. Regresion invoca la batería 02B.2 y Validar combina la comprobación visual con esa batería.
 
 Partidas es opcional. Recibe -CarpetaPartidas con A.uns, B.uns y C.uns o localiza los casos por contenido. Crea copias privadas, las abre mediante el catálogo y comprueba la recarga en otro proceso. Solo se admite evidencia local.
+
+## Sprint 02D-B · Arquitectura residencial V3
+
+- `tests/viviendas_02d_check.gd` (headless, `--script`): verifica receta determinista por id, familia asignada, al menos 4 recetas únicas entre 8 ids por tipo, etapas 1–5 con geometría no vacía, etapa 5 con más vértices que etapa 4 y reutilización de malla por caché. Resultado: `VIVIENDAS_02D_CHECK_FALLOS=0`.
+- `tests/capturas_viviendas_02d.gd` (gráfico, `--script ... -- --fase=antes|despues`): monta una calle residencial con forzado de tipos/variantes y captura 13 vistas (aérea, fachadas día/noche/atardecer, pareadas R07, R01, R02, R05, obras). Requiere modo gráfico real; las imágenes quedan en `captures/viviendas_02d/<fase>/` (excluidas de Git).
+- `tools/galeria_viviendas_02d.py`: genera `docs/galeria_viviendas_02d.html` con pares antes/después; abrir directamente en el navegador.
+- Regresión: `Validar-Proyecto.ps1` → SCRIPTS 203 FALLOS 0, RURAL_TEST_OK, VALIDACION_OK. `Diagnostico.ps1` → Godot 4.8 stable, Vulkan Forward+, RTX 3050 Laptop.
+- Limitación conocida: la previsualización fantasma de `ui/urbanismo.gd` llama a `modelo()` sin id y usa la semilla de respaldo; puede diferir levemente de la vivienda final. Archivo UI fuera del alcance del sprint.

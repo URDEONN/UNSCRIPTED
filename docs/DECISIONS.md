@@ -64,3 +64,13 @@ Se mantiene el formato v4 y se acepta v3. La pose estacionada se guarda sin asig
 ## 02B.3 · Interfaz y estado
 
 Los controles del CanvasLayer comparten un Theme nativo. La cabecera reutiliza la textura limpia del mundo detenido. Las vistas de construcción se generan fuera del juego y se identifican por perfil, geometría, sentido o variante. La comparación de F8 conserva el estado vivo y separa la flota y el terreno cuando se aplican parámetros de simulación. Las preferencias del cliente son independientes del esquema 3.
+
+## 02D-B · Arquitectura residencial V3
+
+|Decisión|Motivo y alternativa evaluada|Consecuencia y revisión|
+|---|---|---|
+|01 · Receta determinista por (tipo, variante, id) en módulo aparte|Sub-generadores por dominio evitan que el jardín regenere la techumbre y permiten caché por clave de contenido. Se descartó seguir con `variante % 6` y colores sueltos.|La identidad sobrevive a guardado, cámara y reconstrucción. El id es la semilla; las partidas antiguas obtienen receta estable por id existente.|
+|02 · Etapa 4 = estructura, etapa 5 = terminaciones en residenciales|Antes toda la geometría se marcaba en etapa 4 y la etapa 5 solo añadía jardín/cierres. Ahora el marcado por vértice separa muros (visibles en etapa 4) de techumbre/vanos/accesorios (animados en etapa 5).|Sin sustituir las cinco etapas ni el reloj. No residencial conserva el comportamiento previo.|
+|03 · Colores por índice de paleta en la receta|La clave de caché usa índices discretos; las viviendas con la misma receta comparten la misma ArrayMesh.|Reduce el número de mallas únicas frente a una semilla por color continuo.|
+|04 · Accesorios de patio como geometría fusionada en la misma malla|Un solo ArrayMesh por edificio mantiene el coste de nodos igual que antes; los objetos se eligen por máscara de bits y ranuras que evitan la puerta.|Detalle cercano sin nodos extra ni procesos por vivienda. Representación lejana sigue siendo volumen+color.|
+|05 · Anexo de ampliación solo en familias D/H y pocos E/F/G, nunca R07|La casa pareada comparte medianero y no admite anexos laterales; el fondo del solar admite un volumen de una planta sin tocar el trazado vial.|Cumple «casas ampliadas» sin riesgo de colisión con la vivienda vecina trasera en la mayoría de parcelas.|

@@ -150,3 +150,13 @@ Se verificó la cadena c7d582d → 3866f67. Se conserva el trabajo urbano remoto
 02A.10 · PERFIL_OK, casos A–H hasta 100 edificios. La caché regional redujo P95 de edición repetida de 49,73 ms a 9,91 ms. URBANO_OK comprueba la altura de la malla real. Se confirmó la retícula en una nueva toma. Tras medir el reparto se preservan dos solares libres junto a los 19 edificios y Poblar vía puede reutilizarlos. RED_URBANA_OK con la comprobación nueva.
 
 Cierre 02A · [Informe y 54 criterios](SPRINT_02A_REPORT.md). [PR #2 en borrador](https://github.com/URDEONN/UNSCRIPTED/pull/2) contra la rama rural. Última pasada SPRINT_02A_OK y GALERIA_VALIDADA 47. Pendientes aprobación visual, ampliación de tráfico concurrente y contención adaptativa. No comenzar 02B sin autorización.
+
+## 02D-B · Arquitectura residencial procedural V3 (en curso)
+
+Rama `feat/02d-arquitectura-residencial-v3` sobre `deb06e2` (base 02C). Objetivo: identidad chilena por vivienda y fin de las filas clonadas.
+
+- Nuevo módulo `world/urbanismo/viviendas/perfil.gd`: receta determinista por (tipo, variante, id) con sub-generadores independientes (volumen, materiales, techumbre, vanos, cierres, sendero, jardín, accesorios, conservación). Ocho familias visuales A–H asignadas a R01–R12. La clave de la receta indexa la caché de mallas.
+- `arquitectura.gd`: `modelo()` acepta `semilla` (id del edificio desde `instancia()`); etapa 4 residencial = estructura (muros, zócalos, cobertizos) y etapa 5 = terminaciones (techumbre, vanos, puertas, cercos, jardín, accesorios) con marcado por vértice independiente. Nuevos componentes: cubierta a cuatro aguas, anexo posterior de ampliación, 4 estilos de cerco adicionales (reja horizontal, malla, cerco rural, pandereta), 3 variantes de portón, ventanas con marcos/divisiones/protecciones/alféizares, puertas metálicas/vidrio/reforzadas, dotación de patio (maceteros, plantas, mesa, tendedero, bicicleta, basurero, medidor, buzón, leñera, bodega, materiales, árboles, farol de acceso, antena).
+- Verificación: `tests/viviendas_02d_check.gd` (determinismo, 8 recetas únicas por tipo, etapas 1–5 no vacías, etapa 5 > etapa 4, caché) → 0 fallos. `tests/capturas_viviendas_02d.gd` → 13 PNG antes/después en `captures/viviendas_02d/` y galería `docs/galeria_viviendas_02d.html` (`python tools/galeria_viviendas_02d.py`).
+- Validación: `Validar-Proyecto.ps1` → SCRIPTS 203 FALLOS 0, RURAL_TEST_OK, VALIDACION_OK. `Diagnostico.ps1` → entorno correcto.
+- Pendiente: revisión visual humana de la galería, medición de rendimiento comparativa, commit final.
