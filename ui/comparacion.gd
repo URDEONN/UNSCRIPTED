@@ -81,5 +81,6 @@ func restaurar(j: Node) -> void:
 		j.capa(inicial.capa)
 	for k: String in ["saturacion","contraste"]:
 		j.lienzo.material.set_shader_parameter(k,inicial[k])
+	j.entorno.configurar_ensayo(inicial)
 	j.ciclo()
 	j.menu.cambios = cambios

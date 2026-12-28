@@ -1,5 +1,11 @@
 # Continuidad
 
+## Sprint 02D-C · ambiente y conducción
+
+El recorrido `barrio-02c` incorpora cielo dinámico, nubes vinculadas a sus sombras, bruma diferenciada por cámara y ajustes desde F8. La escena conserva la grilla visual pixel-art. El pavimento usa rodadura longitudinal y reparaciones contenidas. El hormigón separa juntas y solera. El cableado mantiene la catenaria y suaviza su cobertura al proyectarla. Los ramilletes facetados conservan el presupuesto de triángulos.
+
+La conducción conserva sus puntos de entrada y recuperación. La cámara predeterminada es Normal y C alterna las tres distancias desde un control reasignable. El motor expone `superficie` como Asfalto, Tierra o Hierba y conserva `cabeceo` y `balanceo` para la representación. Los postes automáticos usan el listado de señalética y los lomos de toro se consideran apoyo de rueda.
+
 ## Sprint 02C · conducción e infraestructura
 
 La escena rural integra los 40 modelos D3, el catálogo de 59 vehículos y la conducción en tercera persona. El argumento de usuario barrio-02c añade un barrio de recorrido con viviendas en obra y mobiliario D3. El siguiente paso es una sesión de juego manual centrada en cámara, derrapes, progresión de obra y tráfico urbano prolongado.

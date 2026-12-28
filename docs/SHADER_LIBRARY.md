@@ -16,6 +16,7 @@
 |02A / V2|rendering/shaders/arquitectura.gdshader|Color de vértice sRGB y familia en alfa. Madera, ladrillo, piedra, zinc, teja, vidrio, hormigón, metal y estuco. Uniforms `noche` (0..1) y `hora_solar` (0..24) con `UV` codificando `(win_id, room_id)` + coordenada local `(0..1, 0..1)` por vano en `tipo==6`: estado coherente por ventana/habitación y franja horaria, tonos cálidos/fríos y 3 estilos intencionales de cortina/persiana sin fragmentación aleatoria. Fallback compatible para vidrios legacy (`uv.x < 0`). El detalle se atenúa según derivadas.|Material compartido entre mallas, miniaturas y avance de obra. Los UV negativos de las piezas activas codifican apoyo y demora. Reloj y comienzo de la etapa gobiernan la colocación, y el suministro controla las ventanas.|
 |02C|rendering/shaders/nube_solar.gdshaderinc|Campo de cobertura compartido por suelo, vegetación, arquitectura y mallas D3. \`nube_solar.xy\` traslada el patrón en metros de mundo y \`nube_solar.z\` regula su intensidad. La elevación del receptor desplaza la proyección según la dirección solar.|Dos octavas de ruido sin texturas, evaluadas para luz direccional durante el día.|
 |02C|rendering/shaders/vidrio_infraestructura.gdshader|Vidrio y policarbonato translúcidos de D3 con tinte, reflejo direccional, Fresnel y sombra de nube compartida.|Pasada translúcida de doble cara sin escrituras de profundidad.|
+|02D-C|rendering/shaders/cable.gdshader|Proyecta una franja por conductor a partir de la catenaria y su tangente. Mantiene cobertura subpíxel y atenúa el contraste al alejarse.|Una malla por red, actualizada por revisión. Sin reconstrucción por cuadro ni sombras propias.|
 |Propuesto S02|Humo y llama|Atlas, edad, fase, color, profundidad y brillo.|Coste según área de transparencias y solapamiento.|
 |Propuesto S02|Distorsión térmica|Ruido, pantalla, intensidad, máscara y tiempo.|Copia de pantalla y lecturas extra. Desactivable en calidad baja.|
 
@@ -29,3 +30,11 @@ En rendering/shaders, vidrio.gdshader muestrea la textura del mundo en cada pane
 ## Entorno 02C
 
 El cielo procedural ilumina el hemisferio superior e inferior con colores distintos. El SubViewport usa sombras ortogonales en Baja, PSSM de dos divisiones en Media y cuatro en Alta, con alcances distintos para vista aérea y conducción. La niebla de profundidad y altura se aplica en el Environment. Suelo, follaje, edificios, mobiliario D3 y vidrio de infraestructura reciben la sombra procedural compartida. El asfalto conserva la cubierta y las marcas viales existentes, con variación de rodada, parche y grano de borde. La emisión del follaje sigue el ciclo solar.
+
+## Atmósfera 02D
+
+- `cielo_rural.gdshader` combina un gradiente de dispersión, discos solar y lunar y estrellas a partir del ciclo de `ambiente_rural.gd`. El fondo visible escribe en un plano en el extremo del rango de profundidad, proyecta la cámara sobre una capa a 134 m y lee hasta dos muestras del campo de nubes. La radiancia se calcula por separado en 32 × 32 al cambiar la fase de luz.
+- `campo_nubes.gdshaderinc` comparte proyección, escala y cobertura entre el cielo y `nube_solar.gdshaderinc`. El campo es una textura procedural periódica de 256 × 256 con mipmaps. `nube_solar.xy` conserva el desplazamiento en metros, `nube_solar.z` escala la sombra y `umbral_nubes` regula la cobertura. Cada receptor muestrea una vez para la luz direccional. Las emisiones conservan su aporte.
+- Environment Lab mantiene el ciclo solar y separa hora y nubosidad. Los ajustes del ensayo se restauran al cerrarlo, salvo que se elija Mantener.
+
+En 02D-C, `estela.gdshader` distingue polvo, frenado y roce en las instancias existentes del pool.

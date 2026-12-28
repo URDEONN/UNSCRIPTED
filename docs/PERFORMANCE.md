@@ -1,5 +1,19 @@
 # Rendimiento
 
+## Sprint 02D-C
+
+`barrio-02c`, semilla 37127, 56 vehículos, 108 176 instancias de vegetación, calidad Media, 960 × 540, Vulkan, RTX 3050 Laptop y VSync desactivado. 240 cuadros por vista tras 100 de calentamiento. Última pasada, FPS y p95 en milisegundos.
+
+| Vista fija | 02C FPS | 02D-C FPS | 02C p95 | 02D-C p95 |
+| --- | ---: | ---: | ---: | ---: |
+| Aérea | 173,1 | 160,1 | 5,92 | 6,50 |
+| Cruce | 140,0 | 163,8 | 7,26 | 6,74 |
+| Residencial | 138,1 | 193,2 | 7,55 | 6,05 |
+| Rural | 105,9 | 166,0 | 10,08 | 6,62 |
+| Noche | 105,0 | 179,8 | 10,24 | 6,85 |
+
+En la pasada anterior, el sprint registró de 60,1 a 144,8 FPS y el orden de ejecución se invirtió entre pasadas. La variación limita la atribución de mejoras y deja sin confirmar el presupuesto de regresión del 15 %. Godot informó unos 133 MiB en la base y hasta 139,2 MiB en las tomas fijas del sprint. La captura adicional de conducción activa registró 184,3 FPS, p95 de 6,13 ms y 143,7 MiB. Las trayectorias de conducción activa pueden diferir entre versiones.
+
 ## Sprint 02B.2
 
 Con Godot 4.8 estable, Vulkan Forward+, RTX 3050 Laptop, 1920 × 1080, imagen interna 960 × 540, calidad 1, 56 vehículos y VSync desactivado, la mediana de tres ejecuciones de integración fue 265,8 FPS en 02B.1 y 270,6 FPS en 02B.2. El P95 pasó de 5,12 a 5,35 ms y la memoria estática de 258 a 259 MiB. En el barrio simple se observaron 277,0 y 275,2 FPS. Son muestras cortas de 180 cuadros tras 60 de calentamiento con ensayos headless concurrentes. La variación entre ejecuciones impide atribuir diferencias pequeñas a una optimización concreta.

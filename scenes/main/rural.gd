@@ -49,11 +49,6 @@ var kmh := 64.0
 # Densidad de la travesía en vehículos por kilómetro y carril.
 var densidad_transito := 32.0
 const RES := [Vector2i(480,270),Vector2i(640,360),Vector2i(960,540),Vector2i(1920,1080),Vector2i(720,720)]
-const HORAS := [
-	[-36,-45,1.05,0.52,"ffdda8"],[-56,-34,0.89,0.49,"fff1df"],
-	[-27,65,1.22,0.43,"ffcb8e"],[-55,-28,0.42,0.82,"e3e6e7"],
-	[-7,-80,.115,.31,"a0bdea"]
-]
 const SEMILLA := 37127
 const AVISO_SEMILLA := "Este mundo contiene construcciones. Utiliza Nuevo mundo para generar otro terreno sin sobrescribir tu partida."
 var mundo := SubViewport.new()
@@ -74,6 +69,9 @@ const EstiloConduccion = preload("res://ui/estilo_comarca.gd")
 var hud_conduccion := PanelContainer.new()
 var velocimetro := Label.new()
 var ayuda_conduccion := Label.new()
+var _salida_hud: Tween
+var _aviso_camara := ""
+var _aviso_camara_restante := 0.
 var aviso_conduccion := Label.new()
 var _velocidad_hud := 0.
 var _ayuda_restante := 0.
@@ -313,10 +311,6 @@ func iluminar() -> void:
 	if not ensayo_luz or hora_temporal>=0.:
 		_solar()
 	else:
-		var h: Array = HORAS[hora]
-		sol.rotation_degrees = Vector3(h[0],h[1],0)
-		sol.light_energy = h[2]
-		sol.light_color = Color(h[4])
 		entorno.actualizar_preset(ambiente,sol,terreno.material,bosque,hora)
 	actualizar_faros()
 
@@ -331,7 +325,6 @@ func ciclo() -> void:
 func _solar() -> void:
 	ultima_luz = reloj.segundos
 	var h := reloj.hora() if hora_temporal<0. else hora_temporal
-	entorno.viento_nubes = direccion*tiempo*(.25+.35*viento)
 	entorno.actualizar(ambiente,sol,terreno.material,bosque,h)
 
 
@@ -413,10 +406,16 @@ func avanzar_cuadro(dt: float) -> void:
 
 func simular(dt: float) -> void:
 	tiempo += dt
+	entorno.viento_nubes += direccion * dt * (.24 + .43 * viento)
 	reloj.segundos += dt
-	if not ensayo_luz and absf(reloj.segundos-ultima_luz)>=.10:
-		_solar()
-		actualizar_faros()
+	if absf(reloj.segundos-ultima_luz)>=.10:
+		if ensayo_luz and hora_temporal<0.:
+			ultima_luz = reloj.segundos
+			entorno.actualizar_preset(ambiente,sol,terreno.material,bosque,hora)
+		else:
+			_solar()
+		if not ensayo_luz:
+			actualizar_faros()
 	if editor.ciudad:
 		var avance := editor.ciudad.avance_obras
 		editor.ciudad.avanzar(dt)
@@ -483,8 +482,9 @@ func _montar_hud_conduccion() -> void:
 	for texto: Label in [velocimetro,aviso_conduccion,ayuda_conduccion]:
 		texto.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		textos.add_child(texto)
-	velocimetro.add_theme_font_size_override("font_size",21)
-	ayuda_conduccion.text = "F  Salir     R  Recuperar"
+	velocimetro.add_theme_font_size_override("font_size", 24)
+	ayuda_conduccion.add_theme_font_size_override("font_size", 13)
+	ayuda_conduccion.modulate = Color(.84, .88, .93)
 	hud_conduccion.hide()
 
 
@@ -492,16 +492,25 @@ func _mostrar_conduccion(motor: RefCounted,dt: float) -> void:
 	_velocidad_hud = lerpf(_velocidad_hud,motor.velocidad.length()*3.6,1.-exp(-12.*dt))
 	_ayuda_restante = maxf(0.,_ayuda_restante-dt)
 	var opacidad := smoothstep(0.,.75,_ayuda_restante)
-	aviso_conduccion.modulate.a = opacidad
-	ayuda_conduccion.modulate.a = opacidad
-	aviso_conduccion.visible = opacidad>0.
-	ayuda_conduccion.visible = opacidad>0.
+	_aviso_camara_restante = maxf(0., _aviso_camara_restante - dt)
+	ayuda_conduccion.modulate.a = 1. if _aviso_camara_restante > 0. else opacidad
+	ayuda_conduccion.visible = ayuda_conduccion.modulate.a > 0.
 	_actualizar_hud -= dt
 	if _actualizar_hud>0.:
 		return
 	_actualizar_hud = .095
 	var estado := "  ·  Freno de mano" if motor.mano else ("  ·  Reversa" if motor.retroceso else "")
-	velocimetro.text = "%d km/h%s"%[roundi(_velocidad_hud),estado]
+	velocimetro.text = "%d km/h%s" % [roundi(_velocidad_hud), estado]
+	velocimetro.modulate = Color("ffd79d") if motor.mano else Color.WHITE
+	if _aviso_camara_restante > 0.:
+		ayuda_conduccion.text = _aviso_camara
+
+
+func _atajo_conduccion(accion: String) -> String:
+	var eventos := InputMap.action_get_events(accion)
+	if eventos.is_empty() or not eventos[0] is InputEventKey:
+		return "—"
+	return OS.get_keycode_string((eventos[0] as InputEventKey).keycode)
 
 
 func _conducir() -> void:
@@ -521,6 +530,7 @@ func _conducir() -> void:
 	raton_previo = Input.mouse_mode
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	trafico.tomar(seleccionado,coche.transform,bosque.seleccionar)
+	trafico.conductor.usar_postes(editor.senaletica.posiciones_postes())
 	flota.sincronizar(seleccionado,coche.transform)
 	perseguidora.iniciar(coche.transform,coche.get_aabb())
 	perseguidora.descender(camara)
@@ -529,15 +539,21 @@ func _conducir() -> void:
 	entorno.ajustar_camara(ambiente,mundo)
 	_velocidad_hud = trafico.conductor.velocidad.length()*3.6
 	_ayuda_restante = 5.
+	_aviso_camara_restante = 0.
 	_actualizar_hud = 0.
 	aviso_conduccion.text = Transito.NOMBRES[trafico.flota[seleccionado].tipo]
+	ayuda_conduccion.text = "%s Cámara   %s Salir   %s Recuperar" % [
+		_atajo_conduccion("camara_conduccion"), _atajo_conduccion("conducir"), _atajo_conduccion("restaurar")]
+	if _salida_hud:
+		_salida_hud.kill()
+	hud_conduccion.modulate.a = 1.
 	hud_conduccion.show()
 	_mostrar_conduccion(trafico.conductor,0.)
 	actualizar_faros()
 
 
 func _seguir_coche(coche: MeshInstance3D) -> void:
-	perseguidora.iniciar(coche.transform,coche.get_aabb())
+	perseguidora.iniciar(coche.transform, coche.get_aabb(), false)
 	perseguidora.seguir(coche.transform,trafico.conductor,0.)
 	perseguidora.make_current()
 	actualizar_faros()
@@ -546,7 +562,12 @@ func _seguir_coche(coche: MeshInstance3D) -> void:
 func _abandonar() -> void:
 	var t := flota.coches[seleccionado].transform
 	trafico.soltar(t)
-	hud_conduccion.hide()
+	if EstiloConduccion.animar:
+		_salida_hud = create_tween()
+		_salida_hud.tween_property(hud_conduccion, "modulate:a", 0., .17)
+		_salida_hud.tween_callback(hud_conduccion.hide)
+	else:
+		hud_conduccion.hide()
 	flota.sincronizar(seleccionado,t)
 	seleccionado = -1
 	camara.make_current()
@@ -575,6 +596,11 @@ func _input(e: InputEvent) -> void:
 			alternar_menu()
 	elif e is InputEventMouseMotion:
 		perseguidora.girar(e.relative)
+	elif e.is_action_pressed("camara_conduccion"):
+		_aviso_camara = "Cámara " + perseguidora.cambiar_distancia().to_lower()
+		_aviso_camara_restante = 1.5
+		_ayuda_restante = 0.
+		_actualizar_hud = 0.
 	elif e.is_action_pressed("restaurar"):
 		trafico.reposicionar()
 		flota.sincronizar(seleccionado,trafico.conductor.pose)
@@ -677,7 +703,7 @@ func _unhandled_input(e: InputEvent) -> void:
 		preset = anterior if preset == nuevo else nuevo
 		encuadrar()
 	elif e.is_action_pressed("hora"):
-		hora = (hora+1)%HORAS.size()
+		hora = (hora+1)%entorno.HORAS_PRESET.size()
 		hora_temporal = -1.
 		if lab.visible:
 			lab.campos.hora.select(hora)
@@ -690,7 +716,7 @@ func configurar_medicion(o: Dictionary) -> bool:
 	var previa := calidad
 	ensayo_luz = true
 	preset = int(o.get("preset",preset))
-	hora = clampi(int(o.get("hora",hora)),0,HORAS.size()-1)
+	hora = clampi(int(o.get("hora",hora)),0,entorno.HORAS_PRESET.size()-1)
 	calidad = int(o.get("calidad",calidad))
 	cantidad = int(o.get("cantidad",cantidad))
 	if o.has("densidad_transito"):
@@ -902,11 +928,13 @@ func explicar() -> void:
 	ubicar_leyenda()
 
 func ajustes() -> Dictionary:
-	return {"foco":camara.foco,"preset":preset,"hora":hora,"calidad":calidad,"capa":guias.modo,"semilla":semilla,
+	var valores := {"foco":camara.foco,"preset":preset,"hora":hora,"calidad":calidad,"capa":guias.modo,"semilla":semilla,
 		"zoom":camara.objetivo,"giro":wrapf(camara.giro,-180,180),"angulo":camara.angulo,
 		"sombras":int(sombras),"faros":modo_faros,"contraste":contraste,"saturacion":saturacion,
 		"arboles":densidad.x,"pasto":densidad.y,"flores":densidad.z,"viento":viento,"cantidad":cantidad,"kmh":kmh,
 		"escenario":1 if generador==Comarca.TRAVESIA else 0,"densidad_transito":densidad_transito}
+	valores.merge(entorno.controles)
+	return valores
 
 
 func _proteger_semilla() -> void:
@@ -959,6 +987,7 @@ func aplicar(v: Dictionary) -> void:
 	lienzo.material.set_shader_parameter("saturacion",saturacion)
 	lienzo.material.set_shader_parameter("contraste",contraste)
 	hora_temporal = -1.
+	entorno.configurar_ensayo(v)
 	configurar_medicion({"modo":"lab","hora":v.hora,"preset":v.preset,"zoom":v.zoom,"angulo":v.angulo,"giro":v.giro})
 	paso_fijo = false
 	capa(v.capa)

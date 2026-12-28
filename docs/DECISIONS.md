@@ -1,5 +1,9 @@
 # Registro de decisiones
 
+## Sprint 02D-C · atmósfera y contacto
+
+La proyección de nubes y la atenuación de luz direccional comparten campo, escala y desfase. Los receptores que ya incluyen `rendering/shaders/nube_solar.gdshaderinc` conservan el contrato y los reciben desde `AmbienteRural.conectar_receptores`. El sistema de contacto usa oclusión de alcance corto además de las sombras solares existentes. Las ramas de vehículos y viviendas se pueden integrar sin cambios de malla ni formato de partida.
+
 ## Sprint 02C · mundo y presentación
 
 Se mantiene el formato v4 y se acepta v3. La pose estacionada se guarda sin asignar una ruta inválida. Los permisos de IA se liberan al tomar el control, mientras que la carrocería sigue ocupando espacio en cruces y plazas. Los perfiles de sombra usan ortogonal en Baja, dos cascadas en Media y cuatro en Alta, con alcance según la cámara. La construcción conserva cinco etapas lógicas y anima componentes según el tiempo de la obra. Los semáforos conservan su funcionamiento independiente del suministro eléctrico.

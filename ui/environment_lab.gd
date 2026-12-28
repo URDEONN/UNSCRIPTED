@@ -28,7 +28,8 @@ var conf := ConfigFile.new()
 
 
 const Estilo = preload("res://ui/estilo_comarca.gd")
-const SECCIONES := ["LUZ","CÁMARA","NATURALEZA","TRÁFICO","DIAGNÓSTICO","ENSAYOS"]
+const SECCIONES := ["LUZ","CÁMARA","NATURALEZA","TRÁFICO","DIAGNÓSTICO","ENSAYOS","ATMÓSFERA"]
+const CLIMA := [.12, .54, .90]
 var juego: Node
 var nombre := LineEdit.new()
 var paginas: Array[VBoxContainer] = []
@@ -48,6 +49,7 @@ var sincronizando := false
 var preset_solar := false
 var columna_actual: VBoxContainer
 var informe := Label.new()
+var atmosfera_scroll := ScrollContainer.new()
 
 func montar(j: Node) -> void:
 	juego = j
@@ -121,6 +123,7 @@ func montar(j: Node) -> void:
 					capa.emit(4))
 				_boton(columna_actual,"Exportar diagnóstico · Ctrl + F7",_exportar)
 			5: _ensayos()
+			6: _atmosfera()
 	columna.add_child(mensaje)
 	mensaje.add_theme_color_override("font_color",Estilo.NIEBLA)
 	mensaje.add_theme_font_size_override("font_size",16)
@@ -149,6 +152,7 @@ func montar(j: Node) -> void:
 func _ajustar() -> void:
 	custom_minimum_size.x = clampf(get_viewport_rect().size.x*.30,468.,565.)
 	var compacto := get_viewport_rect().size.y<670
+	atmosfera_scroll.custom_minimum_size.y = clampf(get_viewport_rect().size.y - 265.0, 200.0, 310.0)
 	columna.add_theme_constant_override("separation",4 if compacto else 11)
 	for p in paginas:
 		p.add_theme_constant_override("separation",5 if compacto else 11)
@@ -224,12 +228,14 @@ func _numero(clave: String,n: String,minimo: float,maximo: float,paso: float) ->
 		r.value_changed.emit(r.value)
 		if clave in ["saturacion","contraste","angulo","giro","altura","zoom","viento"]:
 			r.value_changed.connect(_vista)
+		if clave in juego.entorno.CONTROLES:
+			r.value_changed.connect(_ajuste_atmosfera)
 
 func _luz() -> void:
 	columna_actual.add_child(Estilo.rotulo("VISTA TEMPORAL",19))
 	var f := _fila(columna_actual)
 	var op := OptionButton.new()
-	for h: String in ["Mañana","Mediodía","Tarde","Nublado","Noche"]:
+	for h: String in ["Amanecer","Mediodía","Atardecer","Nublado","Noche"]:
 		op.add_item(h)
 	campos.hora = op
 	op.custom_minimum_size.y = 38
@@ -277,6 +283,46 @@ func _luz() -> void:
 	_numero("saturacion","Saturación",0,1.8,.05)
 	_numero("contraste","Contraste",.5,1.6,.05)
 
+func _atmosfera() -> void:
+	atmosfera_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	columna_actual.add_child(atmosfera_scroll)
+	columna_actual = VBoxContainer.new()
+	columna_actual.size_flags_horizontal = SIZE_EXPAND_FILL
+	atmosfera_scroll.add_child(columna_actual)
+	var clima := _opcion("clima", "Nubosidad", ["Despejado", "Parcialmente nublado", "Nublado", "Personalizado"])
+	clima.set_item_disabled(CLIMA.size(), true)
+	clima.item_selected.connect(_clima)
+	_numero("cobertura", "Cobertura", 0, 1, .01)
+	_numero("sombra_nubes", "Sombra de nubes", 0, .75, .01)
+	_numero("niebla", "Bruma", 0, 2, .05)
+	_numero("altura_bruma", "Altura bruma m", -2, 8, .25)
+	_numero("luz_solar", "Luz solar", .25, 1.65, .05)
+	_numero("luz_ambiente", "Luz ambiental", .25, 1.65, .05)
+	_numero("oclusion", "Oclusión", 0, 1.35, .05)
+
+
+func _clima(i: int) -> void:
+	if i < CLIMA.size():
+		campos.cobertura.value = CLIMA[i]
+
+
+func _mostrar_clima() -> void:
+	var seleccion := CLIMA.size()
+	for i in CLIMA.size():
+		if is_equal_approx(campos.cobertura.value, CLIMA[i]):
+			seleccion = i
+			break
+	campos.clima.select(seleccion)
+
+
+func _ajuste_atmosfera(_valor: float) -> void:
+	if sincronizando:
+		return
+	_mostrar_clima()
+	juego.entorno.configurar_ensayo(valores())
+	juego.iluminar()
+
+
 func _ensayos() -> void:
 	nombre.placeholder_text = "Nombre del ensayo"
 	nombre.max_length = 42
@@ -304,7 +350,7 @@ func sincronizar(v: Dictionary) -> void:
 	for k: String in campos:
 		if not v.has(k) and k in ["escenario","densidad_transito"]:
 			continue
-		var valor = v.get(k,foco.y if k=="altura" else 0)
+		var valor = v.get(k, foco.y if k=="altura" else juego.entorno.CONTROLES.get(k, 0))
 		if campos[k] is Range:
 			campos[k].value = valor
 		elif campos[k] is OptionButton:
@@ -320,6 +366,7 @@ func sincronizar(v: Dictionary) -> void:
 	if not preset_solar:
 		campos.hora.select(_periodo(sol.value))
 	_mostrar_sol()
+	_mostrar_clima()
 	_trafico(campos.cantidad.value)
 	sincronizando = false
 
@@ -338,7 +385,7 @@ func _mostrar_sol() -> void:
 	estado_sol.texture = Estilo.icono("sol" if sol.value>=360 and sol.value<1080 else "luna",24)
 
 func _hora(i: int) -> void:
-	sol.set_value_no_signal([540,720,960,780,1320][i])
+	sol.set_value_no_signal(roundi(juego.entorno.HORAS_PRESET[i]*60.0))
 	_mostrar_sol()
 	preset_solar = true
 	juego.hora = i
