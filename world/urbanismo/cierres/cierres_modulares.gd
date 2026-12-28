@@ -399,16 +399,40 @@ static func _abertura(g: Geo, estilo: int, a: Vector3, b: Vector3, datos: Dictio
 		_riel(g, a, b, .30, .35, .05, .05, HIERRO)
 		_riel(g, a, b, .62, .67, .05, .05, HIERRO)
 	else:
-		# Peatonal: dintel + hoja entreabierta hacia el interior.
-		var hw_g := minf(.62, largo * .7)
-		var off := interior * .20
+		# Peatonal: marco + hoja según estilo de portón de la receta
+		# (0 hoja única ajar, 1 metálica con barrotes, 2 doble hoja de madera).
+		var porton := int(datos.get("porton", opciones.get("porton", 0)))
+		var off := interior * .06
 		var ga := a + off
 		var gb := b + off
-		_base_vec(g, ga + Vector3.UP * (h - .06), gb + Vector3.UP * (h - .06), .06, .07, HIERRO)
-		# Hoja: viga horizontal con sección alta y fina (panel de puerta).
-		var hinge := a + off + dir * .06
-		var leaf_end := hinge + dir * hw_g + interior * .28
-		_base_vec(g, hinge + Vector3.UP * .14, leaf_end + Vector3.UP * .14, .035, .78, HIERRO)
+		_base_vec(g, ga + Vector3.UP * (h - .05), gb + Vector3.UP * (h - .05), .07, .08, HIERRO)
+		_base_vec(g, ga + Vector3.UP * .05, gb + Vector3.UP * .05, .05, .06, HIERRO)
+		if porton == 1:
+			# Hoja metálica con barrotes, entreabierta hacia el interior.
+			var hw_g := minf(.58, largo * .44)
+			var hinge := a + off + dir * .05
+			var leaf_end := hinge + dir * hw_g + interior * .30
+			_riel(g, hinge, leaf_end, .22, .27, .04, .04, ACERO)
+			_riel(g, hinge, leaf_end, .68, .73, .04, .04, ACERO)
+			var n_bar := maxi(3, int(round(leaf_end.distance_to(hinge) / .20)))
+			for i in n_bar:
+				_barrote(g, hinge, leaf_end, float(i) / float(n_bar - 1), .10, .86, .035, ACERO)
+		elif porton == 2:
+			# Doble hoja de madera, cada una abierta hacia su lado.
+			var hoja_w := minf(.62, largo * .46)
+			for s2: int in [-1, 1]:
+				var hinge2 := (a if s2 < 0 else b) + off + dir * (.05 if s2 < 0 else -.05)
+				var leaf2 := hinge2 + dir * (hoja_w * (.55 if s2 < 0 else -.55)) + interior * (.26 * s2)
+				_base_vec(g, hinge2 + Vector3.UP * .10, leaf2 + Vector3.UP * .10, .05, .80, MADERA_CLARA)
+				_base_vec(g, hinge2 + Vector3.UP * .86, leaf2 + Vector3.UP * .86, .06, .05, MADERA_OSC)
+		else:
+			# Hoja única entreabierta hacia el interior.
+			var hw_g := minf(.60, largo * .46)
+			var hinge := a + off + dir * .05
+			var leaf_end := hinge + dir * hw_g + interior * .28
+			_base_vec(g, hinge + Vector3.UP * .10, leaf_end + Vector3.UP * .10, .04, .80, HIERRO)
+			_base_vec(g, hinge + Vector3.UP * .86, leaf_end + Vector3.UP * .86, .05, .05, HIERRO)
+			_base_vec(g, hinge + Vector3.UP * .14, leaf_end + Vector3.UP * .14, .05, .05, HIERRO)
 	# Los pilares de borde los emite trazar() de forma unificada.
 	if not rango.is_empty():
 		rango.append({"i0": primero, "x": (a.x + b.x) * .5, "z": (a.z + b.z) * .5})

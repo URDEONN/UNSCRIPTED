@@ -100,7 +100,7 @@ func _marcar_colocacion(primero: int, base: float, x: float, z: float, techo_tar
 		g.uv[i] = Vector2(-16.-base,demora)
 
 
-func techo(x: float, y: float, z: float, w: float, d: float, h: float, color: Color, frente: bool) -> void:
+func techo(x: float, y: float, z: float, w: float, d: float, h: float, color: Color, frente: bool, forzar_dos_aguas := false) -> void:
 	if _omitir_terminaciones():
 		return
 	_marcar(true)
@@ -109,7 +109,7 @@ func techo(x: float, y: float, z: float, w: float, d: float, h: float, color: Co
 	if _residencial and not _rec.is_empty():
 		h_ef = h * float(_rec.get("techo_pendiente", 1.0))
 		forma = int(_rec.get("techo_forma", 0))
-	if forma == 1 and w > 3.2 and d > 3.2:
+	if not forzar_dos_aguas and forma == 1 and w > 3.2 and d > 3.2:
 		_techo_cuatro_aguas(x, y, z, w, d, h_ef, color)
 		_marcar(false)
 		return
@@ -400,7 +400,8 @@ func _cerco_frente(x_ini: float, x_fin: float, z_cerco: float, estilo: int, vari
 		var pts := [Vector3(xa, 0.0, z_cerco), Vector3(xb, 0.0, z_cerco)]
 		var ops: Array = []
 		for ab: Vector2 in aberturas:
-			ops.append({"dist": ab.x - ab.y * .5 - xa, "ancho": ab.y, "tipo": "peatonal"})
+			ops.append({"dist": ab.x - ab.y * .5 - xa, "ancho": ab.y, "tipo": "peatonal",
+				"porton": int(_rec.get("porton", 0)) if not _rec.is_empty() else 0})
 		var sem := variante * 97 + estilo * 13 + int(absf(z_cerco) * 7.0)
 		var res := Cierres.trazar(g, pts, estilo, {"semilla": sem, "aberturas": ops})
 		for r: Dictionary in res.get("rangos", []):
@@ -843,9 +844,12 @@ func _gen_r06(w: float, d: float, z: float, muro: Color, cubierta: Color, lado: 
 func _gen_r07(w: float, d: float, z: float, muro: Color, cubierta: Color, v: int, nivel: int) -> void:
 	caja(0, 2.95, 0, w, 5.2, d, muro)
 	# Muro cortafuego central característico de la vivienda pareada chilena.
-	caja(0, 3.55, 0, .28, 6.2, d + .28, BASE.lightened(.08))
-	techo(-w * .25, 5.56, 0, w * .49, d, 1.28, cubierta, false)
-	techo(w * .25, 5.56, 0, w * .49, d, 1.28, cubierta.darkened(.06), false)
+	# Coronación bajo el alero (5.45 < 5.56): es interior y nunca asoma por la techumbre.
+	caja(0, 2.95, 0, .28, 5.0, d + .28, BASE.lightened(.08))
+	# Dos aguas obligatorio: el muro cortafuegos sobresale del alero y los
+	# hastiales altos lo cubren; una cubierta a cuatro aguas lo atravesaría.
+	techo(-w * .25, 5.56, 0, w * .49, d, 1.28, cubierta, false, true)
+	techo(w * .25, 5.56, 0, w * .49, d, 1.28, cubierta.darkened(.06), false, true)
 	var puertas_r07 := CatEdif.puertas_locales("R07", v)
 	for i in 2:
 		var sx := -1 if i == 0 else 1

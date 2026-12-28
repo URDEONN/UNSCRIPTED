@@ -78,6 +78,14 @@ func _initialize() -> void:
 	var m2 := Cierres.malla([Vector3(0, 0, 0), Vector3(5, 0, 0)], Cierres.PANDERETA, {"semilla": 5})
 	_check(m1.surface_get_arrays(0)[Mesh.ARRAY_VERTEX].size() == m2.surface_get_arrays(0)[Mesh.ARRAY_VERTEX].size(),
 		"cierres: malla determinista")
+	# Regresión R07: el muro cortafuegos es interior y no debe asomar por el alero.
+	var m7: ArrayMesh = arq.modelo("R07", 5, 1, 777)
+	var vv7: PackedVector3Array = m7.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	var tope_muro := 0.0
+	for v7: Vector3 in vv7:
+		if absf(v7.x) < 0.2 and absf(v7.z) < 4.2:
+			tope_muro = maxf(tope_muro, v7.y)
+	_check(tope_muro < 5.56, "R07 muro cortafuegos bajo el alero (%.2f)" % tope_muro)
 	# Mismas mallas compartidas para misma receta (caché).
 	var a1: ArrayMesh = arq.modelo("R02", 5, 1, 777)
 	var a2: ArrayMesh = arq.modelo("R02", 5, 1, 777)

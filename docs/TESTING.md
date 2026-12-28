@@ -197,3 +197,7 @@ Partidas es opcional. Recibe -CarpetaPartidas con A.uns, B.uns y C.uns o localiz
 - `tests/viviendas_02d_check.gd` (headless): 15 comprobaciones nuevas — 10 m de REJA planifica 5 módulos (4 nominales + paramétrico), una abertura peatonal reduce módulos y aparece como `abertura`, un perímetro cerrado de 4 lados genera exactamente 3 esquinas internas, los 10 estilos producen geometría sobre una polilínea con pendiente, la malla es determinista con misma semilla. Resultado global: `VIVIENDAS_02D_CHECK_FALLOS=0`.
 - `tests/cierres_modulares_demo.gd` (gráfico real, `--script res://tests/cierres_modulares_demo.gd`): escena mínima con suelo/luz/cámara; captura 4 vistas en `captures/cierres_02d/`: `01_tramo_recto` (reja, pandereta, malla, madera), `02_esquina_perimetro` (rural en L cerrada + muro ladrillo en perímetro), `03_pendiente` (reja ascendente y murete descendente sobre polilínea 3D), `04_porton_peatonal` (aberturas vehicular y peatonal sobre murete+reja). Imágenes excluidas de Git; revisión visual pendiente del usuario.
 - Nota: los estilos del módulo (0–9) son compatibles con los cierres residenciales de `perfil.gd` (0–7); los residenciales solo usan los primeros.
+### Correcciones post-entrega 02D-B
+
+- Regresión en `tests/viviendas_02d_check.gd`: el tope del muro cortafuegos de R07 debe quedar bajo el alero (5.45 < 5.56). Verificado numéricamente sobre la malla etapa 5: cumbrera 6.81 sobre la medianera, muro 5.45, 0 NaN.
+- Capturas `despues` regeneradas (13 PNG) tras el cambio de techos R07 y portones.
