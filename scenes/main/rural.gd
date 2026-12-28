@@ -69,14 +69,14 @@ var cursor_previo := Vector2.ZERO
 var soltar_teclas := false
 var sol := DirectionalLight3D.new()
 var ambiente := Environment.new()
-var _salida_hud: Tween
-var _aviso_camara := ""
-var _aviso_camara_restante := 0.
 var entorno := preload("res://rendering/ambiente_rural.gd").new()
 const EstiloConduccion = preload("res://ui/estilo_comarca.gd")
 var hud_conduccion := PanelContainer.new()
 var velocimetro := Label.new()
 var ayuda_conduccion := Label.new()
+var _salida_hud: Tween
+var _aviso_camara := ""
+var _aviso_camara_restante := 0.
 var aviso_conduccion := Label.new()
 var _velocidad_hud := 0.
 var _ayuda_restante := 0.
@@ -530,27 +530,27 @@ func _conducir() -> void:
 	interfaz_previa = interfaz.visible
 	visibilidad(false)
 	menu.aviso.hide()
-	trafico.conductor.usar_postes(editor.senaletica.posiciones_postes())
 	cursor_previo = get_viewport().get_mouse_position()
 	raton_previo = Input.mouse_mode
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	trafico.tomar(seleccionado,coche.transform,bosque.seleccionar)
+	trafico.conductor.usar_postes(editor.senaletica.posiciones_postes())
 	flota.sincronizar(seleccionado,coche.transform)
 	perseguidora.iniciar(coche.transform,coche.get_aabb())
 	perseguidora.descender(camara)
 	perseguidora.seguir(coche.transform,trafico.conductor,0.)
-	_aviso_camara_restante = 0.
 	perseguidora.make_current()
 	entorno.ajustar_camara(ambiente,mundo)
+	_velocidad_hud = trafico.conductor.velocidad.length()*3.6
+	_ayuda_restante = 5.
+	_aviso_camara_restante = 0.
+	_actualizar_hud = 0.
+	aviso_conduccion.text = Transito.NOMBRES[trafico.flota[seleccionado].tipo]
 	ayuda_conduccion.text = "%s Cámara   %s Salir   %s Recuperar" % [
 		_atajo_conduccion("camara_conduccion"), _atajo_conduccion("conducir"), _atajo_conduccion("restaurar")]
 	if _salida_hud:
 		_salida_hud.kill()
 	hud_conduccion.modulate.a = 1.
-	_velocidad_hud = trafico.conductor.velocidad.length()*3.6
-	_ayuda_restante = 5.
-	_actualizar_hud = 0.
-	aviso_conduccion.text = Transito.NOMBRES[trafico.flota[seleccionado].tipo]
 	hud_conduccion.show()
 	_mostrar_conduccion(trafico.conductor,0.)
 	actualizar_faros()
@@ -596,15 +596,15 @@ func _input(e: InputEvent) -> void:
 	get_viewport().set_input_as_handled()
 	if e.is_action_pressed("conducir") or e.is_action_pressed("salir"):
 		_abandonar()
+		if e.is_action_pressed("salir"):
+			alternar_menu()
+	elif e is InputEventMouseMotion:
+		perseguidora.girar(e.relative)
 	elif e.is_action_pressed("camara_conduccion"):
 		_aviso_camara = "Cámara " + perseguidora.cambiar_distancia().to_lower()
 		_aviso_camara_restante = 1.5
 		_ayuda_restante = 0.
 		_actualizar_hud = 0.
-		if e.is_action_pressed("salir"):
-			alternar_menu()
-	elif e is InputEventMouseMotion:
-		perseguidora.girar(e.relative)
 	elif e.is_action_pressed("restaurar"):
 		trafico.reposicionar()
 		flota.sincronizar(seleccionado,trafico.conductor.pose)
