@@ -58,7 +58,7 @@ func es_compatible_con_plaza(tipo_vehiculo: int, plaza: Dictionary) -> bool:
 
 ## Intenta reservar una plaza libre y compatible en `edificio_id` para `vehiculo_id`.
 ## Devuelve Dictionary vacío si no hay plaza libre o el vehículo no es compatible.
-func reservar_plaza(ciudad: Ciudad, edificio_id: int, vehiculo_id: int, tipo_vehiculo: int) -> Dictionary:
+func reservar_plaza(ciudad: Ciudad, edificio_id: int, vehiculo_id: int, tipo_vehiculo: int, obstaculo: Callable = Callable()) -> Dictionary:
 	var plazas := plazas_de(ciudad, edificio_id)
 	if plazas.is_empty():
 		return {}
@@ -67,8 +67,10 @@ func reservar_plaza(ciudad: Ciudad, edificio_id: int, vehiculo_id: int, tipo_veh
 		var k := clave_plaza(edificio_id, i)
 		if ocupadas.has(k) and int(ocupadas[k]) != vehiculo_id:
 			continue
-		habia_libre = true
 		var plaza: Dictionary = plazas[i]
+		if obstaculo.is_valid() and obstaculo.call(plaza,vehiculo_id):
+			continue
+		habia_libre = true
 		if not es_compatible_con_plaza(tipo_vehiculo, plaza):
 			rechazos_categoria += 1
 			continue

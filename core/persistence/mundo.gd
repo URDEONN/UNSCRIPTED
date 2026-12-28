@@ -127,7 +127,7 @@ func cabecera(s: Dictionary) -> bool:
 	error = "Parámetros del mundo fuera de rango"
 	if not numero(m.get("densidad_transito",32.),4.,200.):
 		return false
-	if not (entero(m.semilla,1,2147483647) and entero(m.cantidad,0,512 if s.generador==Ciudad.Mapa.TRAVESIA else 64) and s.vehiculos.size()==m.cantidad*2 and numero(m.kmh,10,95) and numero(m.tiempo,0,1e12) and numero(m.viento,0,2) and entero(m.hora,0,3)):
+	if not (entero(m.semilla,1,2147483647) and entero(m.cantidad,0,512 if s.generador==Ciudad.Mapa.TRAVESIA else 64) and s.vehiculos.size()==m.cantidad*2 and numero(m.kmh,10,95) and numero(m.tiempo,0,1e12) and numero(m.viento,0,2) and entero(m.hora,0,4)):
 		return false
 	if not (m.densidad is Vector3 and m.densidad.is_finite() and m.densidad==m.densidad.clamp(Vector3.ZERO,Vector3.ONE*2)):
 		return false

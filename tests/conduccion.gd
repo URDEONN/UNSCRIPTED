@@ -71,6 +71,8 @@ func foto(nombre: String) -> void:
 
 
 func _probar() -> void:
+	if DisplayServer.get_name()=="headless":
+		root.size = Vector2i(960,540)
 	juego = load("res://scenes/main/rural.tscn").instantiate()
 	root.add_child(juego)
 	current_scene = juego
@@ -186,7 +188,7 @@ func _terreno() -> void:
 	var cam := juego.perseguidora
 	cam.iniciar(t,juego.flota.coches[0].get_aabb())
 	var desnivel := 0.
-	for i in 420:
+	for i in 660:
 		motor.avanzar(1./30.)
 		desnivel = maxf(desnivel,absf(motor.pose.origin.y-t.origin.y))
 		cam.girar(Vector2(21.,-50.))
@@ -280,7 +282,7 @@ func _travesia() -> void:
 	comprobar(juego.seleccionado==id and t.conductor!=null,"conducir en la travesía y en sentido inverso")
 	if not t.conductor:
 		return
-	avanzar(15)
+	avanzar(28)
 	await foto("noche")
 	comprobar(id in juego.flota.cercanos,"faros desde cámara de perspectiva")
 	var eje := t.conductor.coche.eje

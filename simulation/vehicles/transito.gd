@@ -348,9 +348,14 @@ func tomar(id: int,visible: Transform3D,arboles: Callable) -> void:
 	if conductor or id<0 or id>=flota.size() or esta_en_reserva(id):
 		return
 	var v := flota[id]
-	conductor = Conduccion.new(mapa,id,v.tipo,visible,v.velocidad,arboles,desvio.ciudad.objetos if desvio else {})
+	conductor = Conduccion.new(mapa,id,v.tipo,visible,v.velocidad,arboles,{},desvio.ciudad if desvio else null)
 	if desvio:
 		viaje_previo = desvio.retirar(id)
+		if viaje_previo and viaje_previo.solicitud_id>=0 and desvio.demanda:
+			desvio.demanda.devolver_a_cola(viaje_previo.solicitud_id)
+			viaje_previo.solicitud_id = -1
+			viaje_previo.hitos.clear()
+			viaje_previo.hitos_cumplidos = 0
 	libres[id] = visible
 	v.mezcla = 0.
 	v.lider = -1
@@ -388,7 +393,7 @@ func reposicionar() -> void:
 		elif s<mapa.entrada+10. or s>mapa.salida-10.:
 			continue
 		var t := Transform3D(Basis.looking_at(direccion(v,s),Vector3.UP),mapa.carril(s,v.sentido))
-		if _cabe(v,t,2.):
+		if _cabe(v,t,2.) and conductor.puede_colocar(Conduccion.carroceria(v.id,v.tipo,t)):
 			destino = t
 			break
 	conductor.colocar(destino)
@@ -439,8 +444,6 @@ func soltar(visible: Transform3D) -> void:
 			v.mezcla = 1.
 		v.velocidad = 0.
 		v.estado = "estacionado"
-		if viaje_previo and viaje_previo.solicitud_id>=0 and desvio.demanda:
-			desvio.demanda.devolver_a_cola(viaje_previo.solicitud_id)
 	conductor = null
 	viaje_previo = null
 	for u in flota:

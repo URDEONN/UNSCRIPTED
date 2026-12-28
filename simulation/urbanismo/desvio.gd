@@ -664,7 +664,13 @@ func _admitir_zona(v: Viaje,k: int,zona: Vector2i) -> bool:
 			return true
 		flota[v.coche].bloqueador = ocupantes[zona]
 		return false
-	var t: Dictionary = v.tramos[_fin_zona(v,k,zona)]
+	var fin := _fin_zona(v,k,zona)
+	for i in range(k,fin+1,2):
+		var manual := _bloqueo_manual(v.tramos[i].g,v.coche)
+		if manual>=0:
+			flota[v.coche].bloqueador = manual
+			return false
+	var t: Dictionary = v.tramos[fin]
 	var salida := v.ruta.sample_baked(t.hasta)
 	for otro: Viaje in urbanos.values():
 		if otro!=v and otro.tramos[otro.indice].id==t.g.hasta and otro.punto.distance_to(salida)<(v.largo+otro.largo)*.5+5.:
@@ -799,6 +805,23 @@ func _limite(v: Viaje,dt: float) -> float:
 		v.espera = 0
 	return margen
 
+func _plaza_con_coche_manual(plaza: Dictionary, propio: int) -> bool:
+	var punto: Vector2 = plaza.punto
+	var dir: Vector2 = plaza.dir
+	for id: int in libres:
+		if id==propio:
+			continue
+		var t: Transform3D = libres[id]
+		var delta := Vector2(t.origin.x,t.origin.z)-punto
+		if delta.length_squared()>100.:
+			continue
+		var eje := Vector2(t.basis.z.x,t.basis.z.z).normalized()
+		var mitad: float = largos[flota[id].tipo]*.5
+		if absf(delta.dot(dir))<2.55+absf(eje.dot(dir))*mitad and absf(delta.cross(dir))<1.37+absf(eje.cross(dir))*mitad:
+			return true
+	return false
+
+
 func _verificar_hitos(v: Viaje,u: RefCounted) -> void:
 	if v.hitos.is_empty() or v.hitos_cumplidos>=v.hitos.size():
 		return
@@ -818,7 +841,7 @@ func _verificar_hitos(v: Viaje,u: RefCounted) -> void:
 		if es_est and v.fase_est=="" and not v.tramos[v.indice].g.is_empty():
 			continue
 		if es_est and v.fase_est=="" and v.tramos[v.indice].g.is_empty():
-			var plaza := estacionamiento.reservar_plaza(ciudad,int(h.get("edificio",0)),v.coche,u.tipo)
+			var plaza := estacionamiento.reservar_plaza(ciudad,int(h.get("edificio",0)),v.coche,u.tipo,_plaza_con_coche_manual)
 			if not plaza.is_empty():
 				var p_ent: Vector2 = plaza.get("entrada_calzada", p_h)
 				if v.punto.distance_to(p_ent)>9.5:
