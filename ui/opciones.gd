@@ -3,7 +3,7 @@ const Estilo = preload("res://ui/estilo_comarca.gd")
 const Preferencias = preload("res://ui/preferencias.gd")
 const Mandos = preload("res://core/mandos.gd")
 const NOMBRES := ["GRÁFICOS","PANTALLA","INTERFAZ","CONTROLES","ACCESIBILIDAD"]
-const ACCIONES := {"norte":"Avanzar","sur":"Retroceder","oeste":"Izquierda","este":"Derecha","izquierda":"Girar a la izquierda","derecha":"Girar a la derecha","invertir_via":"Invertir sentido"}
+const ACCIONES := {"norte":"Avanzar","sur":"Retroceder","oeste":"Izquierda","este":"Derecha","izquierda":"Girar a la izquierda","derecha":"Girar a la derecha","invertir_via":"Invertir sentido","camara_conduccion":"Cámara de conducción"}
 var j: Node
 var p: Preferencias
 var barra := HBoxContainer.new()

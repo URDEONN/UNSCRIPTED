@@ -3,11 +3,15 @@ extends RefCounted
 const Mapa = preload("res://world/generation/comarca.gd")
 const Cat = preload("res://simulation/vehicles/catalogo_vehiculos.gd")
 const Perfiles = preload("res://simulation/vehicles/perfiles_vehiculos.gd")
+const Ciudad = preload("res://simulation/urbanismo/ciudad.gd")
 const CatEdif = preload("res://simulation/urbanismo/catalogo_edificios.gd")
 const CatInfra = preload("res://world/infraestructura_procedural/catalogo.gd")
 const CELDA := 24.
 const GRAVEDAD := 18.
 const SUBPASOS := 4
+enum Superficie { ASFALTO, TIERRA, HIERBA }
+const TRACCION := [1., .79, .67]
+const RODADURA := [1.0, 1.75, 2.33]
 
 class Caja:
 	var centro: Vector2
@@ -83,6 +87,17 @@ var _freno := 10.
 var _vmax := 32.
 var _peso := 1.
 var _suelo := Vector2.INF
+var _postes: Array[Vector2] = []
+var _resaltos: Array[Caja] = []
+var _resaltos_cercanos: Array[Caja] = []
+var _gas_aplicado := 0.
+var _presion_freno := 0.
+var _derrape_mano := 0.
+var _agarre_actual := 1.
+var _rodadura_actual := 1.
+var _transferencia := Vector2.ZERO
+var _vel_transferencia := Vector2.ZERO
+var superficie := Superficie.ASFALTO
 var firme := true
 var cabeceo := 0.
 var balanceo := 0.
@@ -90,6 +105,7 @@ var impacto := 0.
 var retroceso := false
 var rueda_giro := 0.
 var _radio_rueda := .33
+var _relieve_ruedas := 0.
 
 
 static func carroceria(id: int,tipo: int,t: Transform3D) -> Caja:
@@ -131,9 +147,22 @@ func colocar(t: Transform3D) -> void:
 	volante = 0.
 	frenando = false
 	apoyado = true
+	_gas_aplicado = 0.
+	_presion_freno = 0.
+	_derrape_mano = 0.
+	_transferencia = Vector2.ZERO
+	_vel_transferencia = Vector2.ZERO
+	cabeceo = 0.
+	balanceo = 0.
+	impacto = 0.
+	retroceso = false
 	ultimo_centro = Vector2.INF
-	_apoyar(0.)
+	_suelo = Vector2.INF
 	_entorno()
+	_superficie()
+	_agarre_actual = TRACCION[superficie]
+	_rodadura_actual = RODADURA[superficie]
+	_apoyar(0.)
 
 
 func _agregar(p: Vector2, eje: Vector2, mitad: Vector2, alto: float, obra := {}) -> void:
@@ -152,8 +181,16 @@ func _agregar(p: Vector2, eje: Vector2, mitad: Vector2, alto: float, obra := {})
 			_indice[celda].append(caja)
 
 
+func usar_postes(posiciones: Array[Vector2]) -> void:
+	_postes = posiciones
+	_revision = -1
+	_entorno()
+
+
 func _indexar() -> void:
 	_indice.clear()
+	_resaltos.clear()
+	_suelo = Vector2.INF
 	_revision = ciudad.revision
 	for o: Dictionary in ciudad.objetos.values():
 		if o.clase!="obra":
@@ -190,8 +227,18 @@ func _indexar() -> void:
 		elif categoria!="mobiliario" and not ("bolardo" in tipo or "semáforo" in tipo):
 			continue
 		_agregar(o.p,Vector2.from_angle(float(o.giro)),huella*.5,alto)
+	var postes_manuales := {}
 	for o: Dictionary in ciudad.senales.values():
-		_agregar(o.p,Vector2.RIGHT,Vector2(.085,.085),2.25)
+		if o.tipo == "resalto":
+			var calle: Dictionary = ciudad.vias.get(int(o.via), {})
+			var ancho := maxf(.5, float(calle.get("calzada", 6.34)) - .14)
+			_resaltos.append(Caja.new(o.p, Vector2.from_angle(float(o.giro) - PI * .5), Vector2(.75, ancho * .5)))
+			continue
+		postes_manuales[o.p] = true
+		_agregar(o.p, Vector2.RIGHT, Vector2(.075,.075), 2.4)
+	for p in _postes:
+		if not postes_manuales.has(p):
+			_agregar(p, Vector2.RIGHT, Vector2(.13,.13), 4.5)
 
 
 func _entorno() -> void:
@@ -202,6 +249,10 @@ func _entorno() -> void:
 		return
 	ultimo_centro = coche.centro
 	obstaculos.clear()
+	_resaltos_cercanos.clear()
+	for resalto in _resaltos:
+		if resalto.centro.distance_squared_to(ultimo_centro) < (resalto.radio + 10.) ** 2:
+			_resaltos_cercanos.append(resalto)
 	if arboles.is_valid():
 		for p: Vector2 in arboles.call(ultimo_centro,24.):
 			var tronco := Caja.new(p,Vector2.RIGHT,Vector2(.22,.22))
@@ -243,16 +294,24 @@ func puede_colocar(caja: Caja) -> bool:
 
 
 func _superficie() -> void:
-	if coche.centro.distance_squared_to(_suelo)<2.25:
+	if coche.centro.distance_squared_to(_suelo) < .64:
 		return
 	_suelo = coche.centro
-	var distancia := mapa.distancia(_suelo.x,_suelo.y)
-	firme = distancia<4.1
-	if not firme and ciudad:
-		var via: Dictionary = ciudad.cerca(_suelo)
-		if via.id>0:
-			var calle: Dictionary = ciudad.vias[via.id]
-			firme = calle.tipo!="Tierra" and via.d<float(calle.calzada)*.5
+	var distancia := mapa.distancia(_suelo.x, _suelo.y)
+	superficie = Superficie.ASFALTO if distancia < 3.45 else (Superficie.TIERRA if distancia < 5.3 else Superficie.HIERBA)
+	if ciudad:
+		if superficie != Superficie.ASFALTO:
+			var via: Dictionary = ciudad.cerca(_suelo)
+			if via.id > 0:
+				var calle: Dictionary = ciudad.vias[via.id]
+				if via.d < float(calle.calzada) * .5:
+					superficie = Superficie.TIERRA if calle.tipo == "Tierra" else Superficie.ASFALTO
+		var celda := Vector2i((_suelo / Ciudad.PASO_PAVIMENTO).floor())
+		match ciudad.pavimentos.get(celda, ""):
+			"asfalto", "hormigon", "adoquin": superficie = Superficie.ASFALTO
+			"tierra", "maicillo": superficie = Superficie.TIERRA
+			"cesped": superficie = Superficie.HIERBA
+	firme = superficie == Superficie.ASFALTO
 
 
 func avanzar(dt: float) -> void:
@@ -260,7 +319,10 @@ func avanzar(dt: float) -> void:
 	_superficie()
 	var velocidad_previa := velocidad.dot(coche.eje)
 	var eje_previo := coche.eje
-	impacto *= exp(-dt*8.)
+	impacto *= exp(-dt * 8.)
+	var transicion_suelo := 1. - exp(-dt * 8.)
+	_agarre_actual = lerpf(_agarre_actual, TRACCION[superficie], transicion_suelo)
+	_rodadura_actual = lerpf(_rodadura_actual, RODADURA[superficie], transicion_suelo)
 	for i in SUBPASOS:
 		var paso := dt/SUBPASOS
 		if apoyado:
@@ -279,38 +341,66 @@ func avanzar(dt: float) -> void:
 		coche.centro = dentro
 		_apoyar(paso)
 	var longitudinal := velocidad.dot(coche.eje)
-	var inclinacion := clampf((longitudinal-velocidad_previa)/dt*.005,-.068,.045)
-	var lateral := clampf(eje_previo.angle_to(coche.eje)*longitudinal/dt*.012,-.085,.085)
-	cabeceo = lerpf(cabeceo,inclinacion-impacto*.035,1.-exp(-dt*8.))
-	balanceo = lerpf(balanceo,lateral,1.-exp(-dt*7.))
-	retroceso = longitudinal<-.45
-	rueda_giro = wrapf(rueda_giro+longitudinal*dt/_radio_rueda,-PI,PI)
+	var impulso := (longitudinal - velocidad_previa) / dt
+	var curva := eje_previo.angle_to(coche.eje) * longitudinal / dt
+	var inclinacion := clampf(impulso * .006, -.078, .061)
+	var lateral := clampf(curva * .014, -.096, .096)
+	var objetivo := Vector2(inclinacion - impacto * .032 + _relieve_ruedas * .16, lateral)
+	var frecuencia := 14. / pow(_peso, .24)
+	for i in SUBPASOS:
+		var paso := dt / SUBPASOS
+		_vel_transferencia += ((objetivo - _transferencia) * frecuencia * frecuencia
+			- _vel_transferencia * frecuencia * 1.56) * paso
+		_transferencia += _vel_transferencia * paso
+	cabeceo = _transferencia.x
+	balanceo = _transferencia.y
+	retroceso = longitudinal < -.45
+	rueda_giro = wrapf(rueda_giro + longitudinal * dt / _radio_rueda, -PI, PI)
 
 
 func _motor(dt: float) -> void:
 	var longitudinal := velocidad.dot(coche.eje)
 	var rapidez := absf(longitudinal)
-	volante = move_toward(volante,giro,dt*(5.8 if is_zero_approx(giro) else 4.7)/sqrt(_peso))
-	var limite_giro := 1.53/(1.+.046*rapidez)*lerpf(.73,1.,float(firme))
-	var tasa := minf(rapidez/_radio,limite_giro)
-	coche.eje = coche.eje.rotated(signf(longitudinal)*volante*tasa*dt*(1.19 if mano else 1.))
-	frenando = mano or gas*longitudinal<-.22
-	var maxima := (_vmax if gas>0. else 6.8+2.1/_peso)*lerpf(.61,1.,float(firme))
-	var meta := 0. if mano or frenando else maxima*gas
-	var impulso := (1.05 if firme else 2.1)+.0032*rapidez*rapidez
-	if mano:
-		impulso = _freno*1.22
-	elif frenando:
-		impulso = _freno*lerpf(.68,1.,clampf(rapidez/7.,0.,1.))
+	var direccion := signf(longitudinal)
+	var giro_max := 1.62 / (1. + .054 * rapidez)
+	var respuesta := (7.5 if is_zero_approx(giro) else 6.6) / sqrt(_peso)
+	volante = lerpf(volante, giro, 1. - exp(-respuesta * dt))
+	var tasa := minf(rapidez / _radio, giro_max)
+	var agarre_giro := lerpf(.67, 1., _agarre_actual)
+	_derrape_mano = lerpf(_derrape_mano, float(mano), 1. - exp(-dt * (12. if mano else 5.)))
+	coche.eje = coche.eje.rotated(direccion * volante * tasa * agarre_giro * dt * (1. + .24 * _derrape_mano))
+
+	var invirtiendo := gas * longitudinal < -.24
+	var pide_freno := mano or invirtiendo
+	var gas_objetivo := 0. if pide_freno else gas
+	_gas_aplicado = lerpf(_gas_aplicado, gas_objetivo, 1. - exp(-dt * (18. if pide_freno else 7.)))
+	var freno_objetivo := 1. if mano else (absf(gas) if invirtiendo else 0.)
+	_presion_freno = lerpf(_presion_freno, freno_objetivo, 1. - exp(-dt * (10. if pide_freno else 7.)))
+	frenando = pide_freno or (_presion_freno > .26 and rapidez > .8)
+
+	var maxima := (_vmax if gas >= 0. else 6.8 + 2.1 / _peso) * lerpf(.58, 1., _agarre_actual)
+	var rodadura := _rodadura_actual + .0028 * rapidez * rapidez
+	var avance := velocidad.dot(coche.eje)
+	if pide_freno:
+		var frenada := _freno * _presion_freno * lerpf(.59, 1., _agarre_actual)
+		if mano:
+			frenada *= 1.19
+		avance = move_toward(avance, 0., (frenada + rodadura) * dt)
 	elif not is_zero_approx(gas):
-		impulso = _aceleracion*(1. if gas>0. else .64)*maxf(.14,1.-.91*pow(minf(rapidez/maxima,1.),1.5))
-	var avance := move_toward(velocidad.dot(coche.eje),meta,impulso*dt)
-	if not mano and (absf(avance)>.18 or not is_zero_approx(gas)):
-		avance += pose.basis.z.y*3.3*dt
-	var adherencia := (3.1 if mano else (11.8 if firme else 6.1))/sqrt(_peso)
-	var lateral := velocidad.slide(coche.eje)*exp(-adherencia*dt)
-	velocidad = coche.eje*avance+lateral
-	if mano and velocidad.length_squared()<.04:
+		var entrega := maxf(.15, 1. - .93 * pow(minf(rapidez / maxima, 1.), 1.65))
+		var motor := _aceleracion * absf(_gas_aplicado) * entrega * lerpf(.60, 1., _agarre_actual)
+		motor *= 1. if gas > 0. else .62
+		var limite := maxima * gas
+		avance = move_toward(avance, limite, (motor if rapidez < absf(limite) else rodadura) * dt)
+	else:
+		avance = move_toward(avance, 0., rodadura * dt)
+	if not pide_freno and (absf(avance) > .20 or not is_zero_approx(gas)):
+		avance += pose.basis.z.y * 4.3 * dt
+	var adherencia := lerpf(5.7, 11.8, smoothstep(.61, 1., _agarre_actual)) / sqrt(_peso)
+	adherencia *= lerpf(1., .27, _derrape_mano) * lerpf(1., .78, _presion_freno)
+	var lateral := velocidad.slide(coche.eje) * exp(-adherencia * dt)
+	velocidad = coche.eje * avance + lateral
+	if pide_freno and velocidad.length_squared() < .035:
 		velocidad = Vector2.ZERO
 
 
@@ -318,15 +408,27 @@ func _altura(p: Vector2) -> float:
 	return mapa.altura(p.x,p.y)
 
 
+func _altura_rueda(p: Vector2) -> float:
+	var suelo := _altura(p)
+	for resalto in _resaltos_cercanos:
+		var delta := p - resalto.centro
+		var largo := absf(delta.dot(resalto.eje))
+		if largo < resalto.mitad.x and absf(delta.cross(resalto.eje)) < resalto.mitad.y:
+			var altura_resalto := .095 * (1. - smoothstep(.35, .75, largo))
+			suelo = maxf(suelo, _altura(resalto.centro) + altura_resalto)
+	return suelo
+
+
 func _apoyar(dt: float) -> void:
 	var centro := coche.centro
 	var eje := coche.eje*batalla*.5
 	var lado := Vector2(-coche.eje.y,coche.eje.x)
 	var rueda := lado*(coche.mitad.y-.09)
-	var di := _altura(centro+eje-rueda)
-	var dd := _altura(centro+eje+rueda)
-	var ti := _altura(centro-eje-rueda)
-	var td := _altura(centro-eje+rueda)
+	var di := _altura_rueda(centro+eje-rueda)
+	var dd := _altura_rueda(centro+eje+rueda)
+	var ti := _altura_rueda(centro-eje-rueda)
+	var td := _altura_rueda(centro-eje+rueda)
+	_relieve_ruedas = clampf(di + dd - ti - td, -.12, .12) if not _resaltos_cercanos.is_empty() else 0.
 	var suelo := maxf((di+dd+ti+td)*.25,_altura(centro)-.08)
 	var pendiente := coche.eje*((di+dd-ti-td)/(2.*batalla))+lado*((dd+td-di-ti)/(4.*rueda.length()))
 	var normal := Vector3(-pendiente.x,1.,-pendiente.y).normalized()
@@ -344,7 +446,10 @@ func _apoyar(dt: float) -> void:
 
 
 func _resolver(otra: Caja) -> void:
-	if (not otra.obra.is_empty() and otra.obra.etapa<3) or pose.origin.y>otra.base+otra.altura+.15:
+	if not otra.obra.is_empty() and otra.obra.etapa < 3:
+		return
+	var base := pose.origin.y
+	if base > otra.base + otra.altura + .15 or base + coche.altura < otra.base - .08:
 		return
 	var separacion := coche.separacion(otra)
 	if separacion!=Vector2.ZERO:

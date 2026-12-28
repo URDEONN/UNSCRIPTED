@@ -97,6 +97,14 @@ func _probar() -> void:
 	if not motor:
 		quit(1)
 		return
+	var normal := juego.perseguidora.posicion
+	pulsar(KEY_C)
+	var alejada := juego.perseguidora.posicion
+	pulsar(KEY_C)
+	var cercana := juego.perseguidora.posicion
+	pulsar(KEY_C)
+	comprobar(normal != alejada and alejada != cercana and cercana != normal
+		and juego.perseguidora.posicion == normal, "tres distancias con el mando de cámara")
 	pulsar(KEY_B)
 	pulsar(KEY_2)
 	clic(0)
@@ -159,6 +167,7 @@ func _probar() -> void:
 	avanzar(120)
 	comprobar(coche.position.distance_to(final.origin)>.5,"la IA vuelve a avanzar")
 	_terreno()
+	_postes_y_resalto()
 	await _camion()
 	await _barrio()
 	await _travesia()
@@ -198,6 +207,32 @@ func _terreno() -> void:
 			var p := objetivo.lerp(cam.position,k/50.)
 			despeje = minf(despeje,p.y-mapa.altura(p.x,p.z))
 	comprobar(desnivel>1. and motor.coche.centro.y<=-250. and motor.coche.centro.y>=-256.,"desnivel y borde del mapa")
+
+
+func _postes_y_resalto() -> void:
+	var mapa := juego.mapa
+	var ciudad := Motor.Ciudad.new(mapa)
+	var resalto := Vector2(20., 44.)
+	ciudad.colocar_senal("resalto", resalto)
+	var inicio := Transform3D(Basis.IDENTITY, mapa.lugar(20., 50.))
+	var motor := Motor.new(mapa, 0, 0, inicio, 0., Callable(), {}, ciudad)
+	var postes: Array[Vector2] = [Vector2(20., 36.)]
+	motor.usar_postes(postes)
+	var sobre_resalto := Motor.carroceria(0, 0, Transform3D(Basis.IDENTITY, mapa.lugar(resalto.x, resalto.y)))
+	comprobar(motor.puede_colocar(sobre_resalto) and motor._altura_rueda(resalto) > mapa.altura(resalto.x, resalto.y) + .08,
+		"el resalto sostiene las ruedas sin actuar como poste")
+	motor.gas = 1.
+	var golpe := 0.
+	for i in 180:
+		motor.avanzar(1. / 30.)
+		golpe = maxf(golpe, motor.impacto)
+	var bloqueo := motor.coche.centro.y
+	comprobar(bloqueo > 37.8 and bloqueo < 38.4 and golpe > .18 and motor.velocidad.length() < .1,
+		"los postes automáticos bloquean el paso y registran impacto")
+	motor.gas = -1.
+	for i in 30:
+		motor.avanzar(1. / 30.)
+	comprobar(motor.coche.centro.y > bloqueo + .5, "el vehículo puede retroceder al golpear un poste")
 
 
 func _camion() -> void:
