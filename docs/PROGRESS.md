@@ -160,3 +160,10 @@ Rama `feat/02d-arquitectura-residencial-v3` sobre `deb06e2` (base 02C). Objetivo
 - Verificación: `tests/viviendas_02d_check.gd` (determinismo, 8 recetas únicas por tipo, etapas 1–5 no vacías, etapa 5 > etapa 4, caché) → 0 fallos. `tests/capturas_viviendas_02d.gd` → 13 PNG antes/después en `captures/viviendas_02d/` y galería `docs/galeria_viviendas_02d.html` (`python tools/galeria_viviendas_02d.py`).
 - Validación: `Validar-Proyecto.ps1` → SCRIPTS 203 FALLOS 0, RURAL_TEST_OK, VALIDACION_OK. `Diagnostico.ps1` → entorno correcto.
 - Pendiente: revisión visual humana de la galería, medición de rendimiento comparativa, commit final.
+
+### Cierres modulares continuos (requisito adicional 02D-B)
+
+- Nuevo módulo desacoplado `world/urbanismo/cierres/cierres_modulares.gd`: API `planificar()` (sin geometría, para ghost/editor) y `trazar()`/`malla()` sobre polilínea de puntos 3D. 10 estilos: reja, madera, murete+reja, seto, reja horizontal, malla, rural, pandereta, muro ladrillo, muro bajo+reja.
+- Geometría: módulos de longitud útil nominal por estilo con último módulo paramétrico por arista (reparte barroteo sin deformar pilares), pilares compartidos deduplicados por posición en juntas/esquinas/aberturas, orientación automática por dirección del tramo, pendiente real por interpolación lineal de los puntos, esquinas con pilar reforzado, perímetros cerrados, aberturas peatonales/vehiculares con dintel y hoja, semilla por opciones para determinismo.
+- `_cerco_frente` de `arquitectura.gd` ahora delega en `Cierres.trazar` con los estilos 0–7 de la receta y aberturas en los vanos de puerta; el marcado de obra usa los rangos de vértices devueltos. Los tramos antiguos `_tramo_cerco`/`_porton_peatonal` se conservan solo para el cerco escolar.
+- Verificación: `tests/viviendas_02d_check.gd` añade 15 comprobaciones de cierres (5 módulos en 10 m, abertura reduce módulos, 3 esquinas en perímetro cerrado, geometría en los 10 estilos, malla determinista) → FALLOS=0. Demo gráfica `tests/cierres_modulares_demo.gd` → 4 PNG en `captures/cierres_02d/` (tramo recto, esquina+perímetro, pendiente, portón+peatonal) en Vulkan Forward+.

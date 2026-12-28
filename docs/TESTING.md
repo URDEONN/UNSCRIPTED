@@ -191,3 +191,9 @@ Partidas es opcional. Recibe -CarpetaPartidas con A.uns, B.uns y C.uns o localiz
 - `tools/galeria_viviendas_02d.py`: genera `docs/galeria_viviendas_02d.html` con pares antes/después; abrir directamente en el navegador.
 - Regresión: `Validar-Proyecto.ps1` → SCRIPTS 203 FALLOS 0, RURAL_TEST_OK, VALIDACION_OK. `Diagnostico.ps1` → Godot 4.8 stable, Vulkan Forward+, RTX 3050 Laptop.
 - Limitación conocida: la previsualización fantasma de `ui/urbanismo.gd` llama a `modelo()` sin id y usa la semilla de respaldo; puede diferir levemente de la vivienda final. Archivo UI fuera del alcance del sprint.
+
+### Cierres modulares (adición 02D-B)
+
+- `tests/viviendas_02d_check.gd` (headless): 15 comprobaciones nuevas — 10 m de REJA planifica 5 módulos (4 nominales + paramétrico), una abertura peatonal reduce módulos y aparece como `abertura`, un perímetro cerrado de 4 lados genera exactamente 3 esquinas internas, los 10 estilos producen geometría sobre una polilínea con pendiente, la malla es determinista con misma semilla. Resultado global: `VIVIENDAS_02D_CHECK_FALLOS=0`.
+- `tests/cierres_modulares_demo.gd` (gráfico real, `--script res://tests/cierres_modulares_demo.gd`): escena mínima con suelo/luz/cámara; captura 4 vistas en `captures/cierres_02d/`: `01_tramo_recto` (reja, pandereta, malla, madera), `02_esquina_perimetro` (rural en L cerrada + muro ladrillo en perímetro), `03_pendiente` (reja ascendente y murete descendente sobre polilínea 3D), `04_porton_peatonal` (aberturas vehicular y peatonal sobre murete+reja). Imágenes excluidas de Git; revisión visual pendiente del usuario.
+- Nota: los estilos del módulo (0–9) son compatibles con los cierres residenciales de `perfil.gd` (0–7); los residenciales solo usan los primeros.

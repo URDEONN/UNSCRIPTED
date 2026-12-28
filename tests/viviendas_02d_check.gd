@@ -4,6 +4,8 @@ extends SceneTree
 
 const Arq = preload("res://world/urbanismo/arquitectura.gd")
 const Perfil = preload("res://world/urbanismo/viviendas/perfil.gd")
+const Cierres = preload("res://world/urbanismo/cierres/cierres_modulares.gd")
+const Geo = preload("res://rendering/geometria.gd")
 
 var _fallos := 0
 
@@ -38,6 +40,44 @@ func _initialize() -> void:
 		for n in [1, 2, 3]:
 			var mn: ArrayMesh = arq.modelo(t, n, 1, 777)
 			_check(mn.surface_get_arrays(0)[Mesh.ARRAY_VERTEX].size() > 0, "%s etapa%d no vacia" % [t, n])
+	# --- Cierres modulares continuos ---
+	# Tramo recto 10 m con módulo nominal 2.4 -> 5 módulos (4x2.4 + paramétrico).
+	var plan: Array = Cierres.planificar([Vector3(0, 0, 0), Vector3(10, 0, 0)], Cierres.REJA)
+	var mods := 0
+	for it: Dictionary in plan:
+		if it.tipo == "modulo":
+			mods += 1
+	_check(mods == 5, "cierres: 10 m REJA -> 5 módulos (ultimos %d)" % mods)
+	# Con abertura peatonal el conteo de módulos baja y la abertura existe.
+	var plan_ab: Array = Cierres.planificar([Vector3(0, 0, 0), Vector3(10, 0, 0)], Cierres.REJA,
+		{"aberturas": [{"dist": 4.0, "ancho": 1.2, "tipo": "peatonal"}]})
+	var mods_ab := 0
+	var hay_ab := false
+	for it2: Dictionary in plan_ab:
+		if it2.tipo == "modulo":
+			mods_ab += 1
+		elif it2.tipo == "abertura":
+			hay_ab = true
+	_check(hay_ab and mods_ab < mods, "cierres: abertura reduce módulos (%d<%d)" % [mods_ab, mods])
+	# Esquina + perímetro cerrado generan postes en vértices.
+	var plan_l: Array = Cierres.planificar(
+		[Vector3(0, 0, 0), Vector3(0, 0, 6), Vector3(6, 0, 6), Vector3(6, 0, 0), Vector3(0, 0, 0)],
+		Cierres.MURO_LADRILLO)
+	var esquinas := 0
+	for it3: Dictionary in plan_l:
+		if it3.tipo == "esquina":
+			esquinas += 1
+	_check(esquinas == 3, "cierres: perímetro cerrado -> 3 esquinas internas")
+	# Trazo real genera geometría en todos los estilos.
+	for est: int in range(10):
+		var gg := Geo.new()
+		var res := Cierres.trazar(gg, [Vector3(0, 0, 0), Vector3(7.3, 0.4, 0), Vector3(9.0, 0.9, 4.0)], est, {"semilla": est})
+		_check(gg.puntos.size() > 0, "cierres: estilo %d (%s) genera geometría" % [est, Cierres.nombre_estilo(est)])
+	# Mismos puntos -> misma malla (determinismo).
+	var m1 := Cierres.malla([Vector3(0, 0, 0), Vector3(5, 0, 0)], Cierres.PANDERETA, {"semilla": 5})
+	var m2 := Cierres.malla([Vector3(0, 0, 0), Vector3(5, 0, 0)], Cierres.PANDERETA, {"semilla": 5})
+	_check(m1.surface_get_arrays(0)[Mesh.ARRAY_VERTEX].size() == m2.surface_get_arrays(0)[Mesh.ARRAY_VERTEX].size(),
+		"cierres: malla determinista")
 	# Mismas mallas compartidas para misma receta (caché).
 	var a1: ArrayMesh = arq.modelo("R02", 5, 1, 777)
 	var a2: ArrayMesh = arq.modelo("R02", 5, 1, 777)

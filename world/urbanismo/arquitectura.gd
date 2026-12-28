@@ -7,6 +7,7 @@ const Ciudad = preload("res://simulation/urbanismo/ciudad.gd")
 const CatEdif = preload("res://simulation/urbanismo/catalogo_edificios.gd")
 const Vivero = preload("res://world/vegetation/vivero.gd")
 const Perfil = preload("res://world/urbanismo/viviendas/perfil.gd")
+const Cierres = preload("res://world/urbanismo/cierres/cierres_modulares.gd")
 
 const MARCO := Color("d6ccb0")
 const VIDRIO := Color(.22, .29, .30, .6)
@@ -385,150 +386,25 @@ func _aberturas_de_puertas(puertas: Array[Dictionary], ancho_porton := 1.44) -> 
 			ab.append(Vector2(float((pt.pos as Vector2).x), maxf(ancho_porton, float(pt.get("ancho", 1.12)) + 0.30)))
 	return ab
 
-## Cierros residenciales chilenos con aberturas reales y portones peatonales alineados a cada puerta.
-func _tramo_cerco(xa: float, xb: float, z_cerco: float, estilo: int, variante: int) -> void:
-	var largo := xb - xa
-	if largo < 0.35:
-		return
-	var cx := (xa + xb) * .5
-	match estilo % 8:
-		0: # Reja fierro negra con zócalo bajo y pilares
-			caja(cx, .09, z_cerco, largo, .18, .18, BASE)
-			var n_pil := maxi(2, int(ceil(largo / 2.4)) + 1)
-			for i in n_pil:
-				var px := lerpf(xa, xb, float(i) / maxf(1.0, float(n_pil - 1)))
-				caja(px, .56, z_cerco, .10, .92, .10, HIERRO)
-			var n_bar := maxi(2, int(round(largo / .32)))
-			for i in n_bar:
-				var bx := lerpf(xa + .08, xb - .08, float(i) / maxf(1.0, float(n_bar - 1)))
-				caja(bx, .58, z_cerco, .042, .80, .042, HIERRO)
-			caja(cx, .90, z_cerco, largo, .05, .06, HIERRO)
-			caja(cx, .30, z_cerco, largo, .05, .06, HIERRO)
-		1: # Cerco de madera sureña con postes oscuros y listones espaciados
-			var col := MADERA_CLARA if variante % 2 == 0 else MARCO
-			var n_p := maxi(2, int(round(largo / .36)))
-			for i in n_p:
-				var px := lerpf(xa + .06, xb - .06, float(i) / maxf(1.0, float(n_p - 1)))
-				caja(px, .46, z_cerco, .10, .92, .045, col)
-			caja(cx, .66, z_cerco - .04, largo, .07, .05, MADERA_OSC)
-			caja(cx, .28, z_cerco - .04, largo, .07, .05, MADERA_OSC)
-			for sx: float in [xa, xb]:
-				caja(sx, .52, z_cerco, .11, 1.04, .11, MADERA_OSC)
-		2: # Murete bajo de ladrillo/piedra + reja metálica superior
-			var mat_m := LADRILLO if variante % 2 == 0 else PIEDRA
-			caja(cx, .26, z_cerco, largo, .52, .22, mat_m)
-			caja(cx, .54, z_cerco, largo + .04, .06, .27, BASE)
-			var n_b2 := maxi(2, int(round(largo / .34)))
-			for i in n_b2:
-				var bx2 := lerpf(xa + .08, xb - .08, float(i) / maxf(1.0, float(n_b2 - 1)))
-				caja(bx2, .77, z_cerco, .042, .42, .042, HIERRO)
-			caja(cx, .96, z_cerco, largo, .05, .06, HIERRO)
-		3: # Seto vivo ornamental (matas orgánicas paleta oliva UNSCRIPTED)
-			var n_s := maxi(2, int(round(largo / 0.90)))
-			for i in n_s:
-				var px := lerpf(xa + 0.25, xb - 0.25, float(i) / maxf(1.0, float(n_s - 1)))
-				jardin(px, z_cerco, variante * 31 + i * 17 + int(absf(px) * 5.0))
-		4: # Reja horizontal sobre zócalo (pandereta metálica liviana)
-			caja(cx, .10, z_cerco, largo, .20, .20, BASE)
-			var n_p4 := maxi(2, int(ceil(largo / 2.2)) + 1)
-			for i in n_p4:
-				var px4 := lerpf(xa, xb, float(i) / maxf(1.0, float(n_p4 - 1)))
-				caja(px4, .56, z_cerco, .09, 1.0, .09, HIERRO)
-			for ry: float in [.34, .58, .82]:
-				caja(cx, ry, z_cerco, largo, .045, .05, HIERRO)
-			caja(cx, .98, z_cerco, largo, .06, .07, ACERO)
-		5: # Malla soldada con postes (cierre liviano urbano)
-			caja(cx, .08, z_cerco, largo, .16, .16, BASE)
-			var n_p5 := maxi(2, int(ceil(largo / 2.6)) + 1)
-			for i in n_p5:
-				var px5 := lerpf(xa, xb, float(i) / maxf(1.0, float(n_p5 - 1)))
-				caja(px5, .52, z_cerco, .07, 1.04, .07, ACERO)
-			for ry5: float in [.30, .56, .82]:
-				caja(cx, ry5, z_cerco, largo, .04, .045, ACERO)
-			var n_v5 := maxi(2, int(round(largo / .45)))
-			for i in n_v5:
-				var vx5 := lerpf(xa + .10, xb - .10, float(i) / maxf(1.0, float(n_v5 - 1)))
-				caja(vx5, .56, z_cerco, .035, .88, .035, ACERO)
-		6: # Cerco rural: postes de madera con dos líneas de alambre
-			var col_r := MADERA_OSC if variante % 2 == 0 else MADERA_CLARA
-			var n_p6 := maxi(2, int(round(largo / 2.1)))
-			for i in n_p6:
-				var px6 := lerpf(xa + .08, xb - .08, float(i) / maxf(1.0, float(n_p6 - 1)))
-				g.vara(Vector3(px6, -.05, z_cerco), Vector3(px6, 1.10, z_cerco), .09, .09, col_r, 5)
-			for ry6: float in [.45, .88]:
-				g.vara(Vector3(xa, ry6, z_cerco), Vector3(xb, ry6, z_cerco), .022, .022, ACERO, 4)
-			if largo > 3.0:
-				g.vara(Vector3((xa + xb) * .5, .66, z_cerco), Vector3((xa + xb) * .5 + .9, .95, z_cerco), .022, .022, ACERO, 4)
-		7: # Pandereta: paneles de hormigón con juntas y moldura
-			var mat_p7 := LADRILLO.lightened(.18) if variante % 2 == 0 else PIEDRA.lightened(.12)
-			caja(cx, .48, z_cerco, largo, .96, .20, mat_p7)
-			caja(cx, .98, z_cerco, largo + .06, .07, .24, BASE)
-			caja(cx, .05, z_cerco, largo, .10, .22, BASE)
-			var n_j7 := maxi(1, int(round(largo / 1.7)))
-			for i in n_j7 + 1:
-				var jx := lerpf(xa + .15, xb - .15, float(i) / maxf(1.0, float(n_j7)))
-				caja(jx, .48, z_cerco + .11, .05, .92, .03, mat_p7.darkened(.22))
 
-func _porton_peatonal(x_c: float, ancho: float, z_cerco: float, estilo: int, variante: int) -> void:
-	if _omitir_terminaciones():
-		return
-	_marcar(true)
-	var hw := ancho * .5
-	var estilo_p := int(_rec.get("porton", 0)) if _residencial and not _rec.is_empty() else 0
-	var col_pil := (MADERA_OSC if (estilo % 4) == 1 else (LADRILLO if (estilo % 4) == 2 and variante % 2 == 0 else (PIEDRA if (estilo % 4) == 2 else HIERRO)))
-	var alto_pil := 1.12
-	for s: int in [-1, 1]:
-		var px := x_c + float(s) * hw
-		var gr := .18 if (estilo % 4) == 2 else .13
-		caja(px, alto_pil * .5, z_cerco, gr, alto_pil, gr, col_pil)
-		caja(px, alto_pil + .04, z_cerco, gr + .05, .08, gr + .05, BASE if (estilo % 4) == 2 else HIERRO)
-	var col_hoja := MADERA_CLARA if (estilo % 4) == 1 else HIERRO
-	var hoja_w := maxf(.55, ancho * .68)
-	if estilo_p == 1: # portón peatonal metálico con barrotes
-		var x_met := x_c - hw + .08
-		caja(x_met, .50, z_cerco, .06, .92, hoja_w * .9, ACERO)
-		var n_bar_p := maxi(2, int(round(hoja_w * .9 / .22)))
-		for i in n_bar_p:
-			var bz := z_cerco - hoja_w * .45 + hoja_w * .9 * float(i) / float(n_bar_p - 1)
-			caja(x_met, .50, bz, .045, .86, .045, ACERO)
-		caja(x_met, .94, z_cerco - hoja_w * .5, .07, .07, hoja_w + .04, HIERRO)
-	elif estilo_p == 2: # doble hoja de madera
-		for s2: int in [-1, 1]:
-			var hw2 := hoja_w * .48
-			var x2 := x_c - hw + hw2 + hw2 * s2
-			caja(x2, .52, z_cerco, hw2 * 2.0, .92, .05, MADERA_CLARA)
-			caja(x2, .90, z_cerco - (hw2 if s2 < 0 else -hw2), .04, .05, hw2 * 2.0, MADERA_OSC)
-	else: # hoja única entreabierta hacia el interior (-Z)
-		var x_bis := x_c - hw + .10
-		caja(x_bis + .06, .52, z_cerco - hoja_w * .5, .055, .90, hoja_w, col_hoja)
-		caja(x_bis + .06, .92, z_cerco - hoja_w * .5, .07, .06, hoja_w + .02, col_hoja)
-		caja(x_bis + .06, .18, z_cerco - hoja_w * .5, .07, .06, hoja_w + .02, col_hoja)
-	_marcar(false)
-
+## Cierres residenciales continuos: delega en el sistema modular de
+## world/urbanismo/cierres/cierres_modulares.gd (mismos estilos 0-7 de la
+## receta, módulos de longitud fija, pilares compartidos, aberturas peatonales).
 func _cerco_frente(x_ini: float, x_fin: float, z_cerco: float, estilo: int, variante: int, aberturas: Array[Vector2] = []) -> void:
 	if _omitir_terminaciones():
 		return
 	_marcar(true)
 	var xa := minf(x_ini, x_fin)
 	var xb := maxf(x_ini, x_fin)
-	if xb - xa < 0.8:
-		return
-	var cortes: Array[Vector2] = []
-	for ab: Vector2 in aberturas:
-		var l_ab := ab.x - ab.y * .5
-		var r_ab := ab.x + ab.y * .5
-		if r_ab <= xa + .1 or l_ab >= xb - .1:
-			continue
-		cortes.append(Vector2(maxf(xa, l_ab), minf(xb, r_ab)))
-	cortes.sort_custom(func(a: Vector2, b: Vector2) -> bool: return a.x < b.x)
-	var cursor := xa
-	for c_ab: Vector2 in cortes:
-		if c_ab.x - cursor >= .35:
-			_tramo_cerco(cursor, c_ab.x, z_cerco, estilo, variante)
-		_porton_peatonal((c_ab.x + c_ab.y) * .5, maxf(.95, c_ab.y - c_ab.x), z_cerco, estilo, variante)
-		cursor = maxf(cursor, c_ab.y)
-	if xb - cursor >= .35:
-		_tramo_cerco(cursor, xb, z_cerco, estilo, variante)
+	if xb - xa >= 0.8:
+		var pts := [Vector3(xa, 0.0, z_cerco), Vector3(xb, 0.0, z_cerco)]
+		var ops: Array = []
+		for ab: Vector2 in aberturas:
+			ops.append({"dist": ab.x - ab.y * .5 - xa, "ancho": ab.y, "tipo": "peatonal"})
+		var sem := variante * 97 + estilo * 13 + int(absf(z_cerco) * 7.0)
+		var res := Cierres.trazar(g, pts, estilo, {"semilla": sem, "aberturas": ops})
+		for r: Dictionary in res.get("rangos", []):
+			_marcar_colocacion(int(r.get("i0", 0)), 0.0, float(r.get("x", 0.0)), float(r.get("z", 0.0)))
 	_marcar(false)
 
 func _paleta_muro(tipo: String, variante: int) -> Color:
