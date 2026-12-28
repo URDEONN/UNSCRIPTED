@@ -114,6 +114,23 @@ static func _e(
 	}
 	return d
 
+const PESOS_MODELO := {
+	# Particulares cotidianos chilenos (predominan claramente)
+	0: 3.2, 1: 3.6, 2: 2.8, 6: 3.4, 7: 1.4, 9: 1.2,
+	20: 2.8, 21: 4.5, 22: 2.6, 23: 4.2, 24: 3.5, 25: 3.2,
+	28: 0.9, 30: 0.4, 31: 1.5,
+	# Clásicos y lujo (poco frecuentes)
+	53: 0.45, 54: 0.35, 55: 0.40, 57: 0.18,
+	# Deportivos (raros)
+	8: 1.2, 14: 0.35, 15: 0.65, 16: 0.45, 17: 0.25, 18: 0.22, 19: 0.40, 56: 0.18, 58: 0.45,
+	# Pickups y comerciales
+	3: 2.0, 4: 2.8, 10: 2.6, 26: 4.2, 27: 0.45, 29: 3.6,
+	# Camiones
+	5: 2.8, 12: 2.2, 32: 0.6, 33: 1.4, 34: 2.0, 35: 1.1, 36: 2.6, 37: 0.7, 39: 0.8, 40: 0.4,
+	# Buses
+	13: 2.4, 41: 3.2, 42: 1.8, 43: 0.8, 44: 1.0,
+}
+
 static var _cache: Array[Dictionary] = []
 
 static func todos() -> Array[Dictionary]:
@@ -256,6 +273,8 @@ static func todos() -> Array[Dictionary]:
 
 	for d: Dictionary in c:
 		d["real"] = str(REALES.get(d.id,""))
+		if PESOS_MODELO.has(d.id):
+			d["peso_modelo"] = float(PESOS_MODELO[d.id])
 	_cache = c
 	return _cache
 

@@ -8,6 +8,7 @@ const Var = preload("res://rendering/vehiculos/variantes.gd")
 
 var taller := Taller.new()
 var material := ShaderMaterial.new()
+var material_vidrio := ShaderMaterial.new()
 var escenario := Node3D.new()
 var cam := Camera3D.new()
 var sol := DirectionalLight3D.new()
@@ -16,6 +17,7 @@ var op_familia := OptionButton.new()
 var op_modelo := OptionButton.new()
 var op_cond := OptionButton.new()
 var op_llanta := OptionButton.new()
+var op_lod := OptionButton.new()
 var op_acc := OptionButton.new()
 var op_color := OptionButton.new()
 var sp_semilla := SpinBox.new()
@@ -46,6 +48,7 @@ const COLORES_MANUAL := [
 
 func _ready() -> void:
 	material.shader = preload("res://rendering/shaders/chapa.gdshader")
+	material_vidrio.shader = preload("res://rendering/shaders/vidrio_vehiculo.gdshader")
 	_montar_escena()
 	_montar_ui()
 	_cargar_familia(0)
@@ -131,10 +134,15 @@ func _montar_ui() -> void:
 	op_cond.item_selected.connect(func(_i: int) -> void: _regenerar())
 	_fila(col,"Condición",op_cond)
 
-	for lbl: String in ["Auto","Acero","Aleación","Deportiva","Industrial"]:
+	for lbl: String in ["Auto", "Acero", "Tapacubos", "5 radios", "6 radios", "Multirradio", "Deportiva", "Comercial", "Todoterreno", "Pesado"]:
 		op_llanta.add_item(lbl)
 	op_llanta.item_selected.connect(func(_i: int) -> void: _regenerar())
 	_fila(col,"Llantas",op_llanta)
+
+	for lbl: String in ["LOD0 (cerca)", "LOD1 (medio)", "LOD2 (lejos)"]:
+		op_lod.add_item(lbl)
+	op_lod.item_selected.connect(func(_i: int) -> void: _regenerar())
+	_fila(col, "Nivel LOD", op_lod)
 
 	for lbl: String in ["Auto","Sin opcionales","Todos"]:
 		op_acc.add_item(lbl)
@@ -209,7 +217,7 @@ func _overrides() -> Dictionary:
 		"accesorios_modo": op_acc.selected,
 	}
 	if op_llanta.selected>0:
-		o.llanta = ["auto","acero","aleacion","deportiva","industrial"][op_llanta.selected]
+		o.llanta = ["auto","acero","tapacubos","cinco_radios","seis_radios","multirradio","deportiva","comercial","todoterreno","pesado"][op_llanta.selected]
 	if op_color.selected>0:
 		o.color = COLORES_MANUAL[op_color.selected][1]
 	return o
@@ -249,27 +257,36 @@ func _regenerar() -> void:
 		var cabecera := Cat.nombre_visible(def)
 		if str(def.get("real","")).length()>0:
 			cabecera += "\nFicticio: %s · %s"%[def.nombre,Cat.categoria(def)]
-		info.text = "%s\nFamilia: %s · %s\nRef dev: %s\n%.2f × %.2f × %.2f m · Batalla %.2f m · %d ejes\nTriángulos: %d · Superficies: %d · Mat: 1\nCondición: %s · Llanta: %s\nTráfico: %s · Caché: %d"%[
+		info.text = "%s\nFamilia: %s · %s\nRef dev: %s\n%.2f × %.2f × %.2f m · Batalla %.2f m · %d ejes\nTriángulos: %d · Superficies: %d · LOD%d\nCondición: %s · Llanta: %s · Patente: %s\nTráfico: %s · Caché: %d"%[
 			cabecera,def.familia,def.uso,def.ref,
 			def.largo,def.w*2.,def.techo,def.batalla,def.ejes,
-			tris,m.get_surface_count(),
-			Var.etiqueta_condicion(v.condicion),v.llanta,traf,Taller.tamano_cache()
+			tris,m.get_surface_count(),op_lod.selected,
+			Var.etiqueta_condicion(v.condicion),v.llanta,v.matricula_texto,traf,Taller.tamano_cache()
 		]
 	_actualizar_camara()
 
 func _instancia(id: int,sem: int,ov: Dictionary) -> MeshInstance3D:
 	var def := Cat.obtener(id)
 	var v := Var.resolver(def,sem,ov)
+	var lod := op_lod.selected
 	var n := MeshInstance3D.new()
-	n.mesh = taller.modelo(id,sem,ov)
+	n.mesh = taller.modelo(id,sem,ov,lod)
 	n.material_override = material
-	if v.usar_tinte:
-		n.set_instance_shader_parameter("usar_tinte",1.)
-		n.set_instance_shader_parameter("tinte_chapa",v.pintura)
-		n.set_instance_shader_parameter("desgaste",v.desgaste)
-	else:
-		n.set_instance_shader_parameter("usar_tinte",0.)
-		n.set_instance_shader_parameter("desgaste",0.)
+	n.set_instance_shader_parameter("usar_tinte", 1.0 if v.usar_tinte else 0.0)
+	n.set_instance_shader_parameter("tinte_chapa", v.pintura)
+	n.set_instance_shader_parameter("desgaste", float(v.desgaste))
+	n.set_instance_shader_parameter("acabado", float(v.acabado))
+	n.set_instance_shader_parameter("polarizado", float(v.polarizado))
+	n.set_instance_shader_parameter("matricula_seed", float(v.matricula_seed))
+	if lod == 0:
+		var crist := taller.malla_cristal(id, sem, ov)
+		if crist != null:
+			var cg := MeshInstance3D.new()
+			cg.mesh = crist
+			cg.material_override = material_vidrio
+			cg.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			cg.set_instance_shader_parameter("polarizado", float(v.polarizado))
+			n.add_child(cg)
 	return n
 
 func _set_vista(idx: int) -> void:
