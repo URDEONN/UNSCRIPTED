@@ -49,11 +49,6 @@ var kmh := 64.0
 # Densidad de la travesía en vehículos por kilómetro y carril.
 var densidad_transito := 32.0
 const RES := [Vector2i(480,270),Vector2i(640,360),Vector2i(960,540),Vector2i(1920,1080),Vector2i(720,720)]
-const HORAS := [
-	[-36,-45,1.05,0.52,"ffdda8"],[-56,-34,0.89,0.49,"fff1df"],
-	[-27,65,1.22,0.43,"ffcb8e"],[-55,-28,0.42,0.82,"e3e6e7"],
-	[-7,-80,.115,.31,"a0bdea"]
-]
 const SEMILLA := 37127
 const AVISO_SEMILLA := "Este mundo contiene construcciones. Utiliza Nuevo mundo para generar otro terreno sin sobrescribir tu partida."
 var mundo := SubViewport.new()
@@ -316,10 +311,6 @@ func iluminar() -> void:
 	if not ensayo_luz or hora_temporal>=0.:
 		_solar()
 	else:
-		var h: Array = HORAS[hora]
-		sol.rotation_degrees = Vector3(h[0],h[1],0)
-		sol.light_energy = h[2]
-		sol.light_color = Color(h[4])
 		entorno.actualizar_preset(ambiente,sol,terreno.material,bosque,hora)
 	actualizar_faros()
 
@@ -334,7 +325,6 @@ func ciclo() -> void:
 func _solar() -> void:
 	ultima_luz = reloj.segundos
 	var h := reloj.hora() if hora_temporal<0. else hora_temporal
-	entorno.viento_nubes = direccion*tiempo*(.25+.35*viento)
 	entorno.actualizar(ambiente,sol,terreno.material,bosque,h)
 
 
@@ -416,10 +406,16 @@ func avanzar_cuadro(dt: float) -> void:
 
 func simular(dt: float) -> void:
 	tiempo += dt
+	entorno.viento_nubes += direccion * dt * (.24 + .43 * viento)
 	reloj.segundos += dt
-	if not ensayo_luz and absf(reloj.segundos-ultima_luz)>=.10:
-		_solar()
-		actualizar_faros()
+	if absf(reloj.segundos-ultima_luz)>=.10:
+		if ensayo_luz and hora_temporal<0.:
+			ultima_luz = reloj.segundos
+			entorno.actualizar_preset(ambiente,sol,terreno.material,bosque,hora)
+		else:
+			_solar()
+		if not ensayo_luz:
+			actualizar_faros()
 	if editor.ciudad:
 		var avance := editor.ciudad.avance_obras
 		editor.ciudad.avanzar(dt)
@@ -707,7 +703,7 @@ func _unhandled_input(e: InputEvent) -> void:
 		preset = anterior if preset == nuevo else nuevo
 		encuadrar()
 	elif e.is_action_pressed("hora"):
-		hora = (hora+1)%HORAS.size()
+		hora = (hora+1)%entorno.HORAS_PRESET.size()
 		hora_temporal = -1.
 		if lab.visible:
 			lab.campos.hora.select(hora)
@@ -720,7 +716,7 @@ func configurar_medicion(o: Dictionary) -> bool:
 	var previa := calidad
 	ensayo_luz = true
 	preset = int(o.get("preset",preset))
-	hora = clampi(int(o.get("hora",hora)),0,HORAS.size()-1)
+	hora = clampi(int(o.get("hora",hora)),0,entorno.HORAS_PRESET.size()-1)
 	calidad = int(o.get("calidad",calidad))
 	cantidad = int(o.get("cantidad",cantidad))
 	if o.has("densidad_transito"):
@@ -932,11 +928,13 @@ func explicar() -> void:
 	ubicar_leyenda()
 
 func ajustes() -> Dictionary:
-	return {"foco":camara.foco,"preset":preset,"hora":hora,"calidad":calidad,"capa":guias.modo,"semilla":semilla,
+	var valores := {"foco":camara.foco,"preset":preset,"hora":hora,"calidad":calidad,"capa":guias.modo,"semilla":semilla,
 		"zoom":camara.objetivo,"giro":wrapf(camara.giro,-180,180),"angulo":camara.angulo,
 		"sombras":int(sombras),"faros":modo_faros,"contraste":contraste,"saturacion":saturacion,
 		"arboles":densidad.x,"pasto":densidad.y,"flores":densidad.z,"viento":viento,"cantidad":cantidad,"kmh":kmh,
 		"escenario":1 if generador==Comarca.TRAVESIA else 0,"densidad_transito":densidad_transito}
+	valores.merge(entorno.controles)
+	return valores
 
 
 func _proteger_semilla() -> void:
@@ -989,6 +987,7 @@ func aplicar(v: Dictionary) -> void:
 	lienzo.material.set_shader_parameter("saturacion",saturacion)
 	lienzo.material.set_shader_parameter("contraste",contraste)
 	hora_temporal = -1.
+	entorno.configurar_ensayo(v)
 	configurar_medicion({"modo":"lab","hora":v.hora,"preset":v.preset,"zoom":v.zoom,"angulo":v.angulo,"giro":v.giro})
 	paso_fijo = false
 	capa(v.capa)
