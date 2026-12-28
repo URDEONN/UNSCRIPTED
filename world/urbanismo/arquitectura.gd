@@ -31,6 +31,7 @@ var _mat_vegetacion := ShaderMaterial.new()
 var _vivero_mallas: Array[ArrayMesh] = []
 var _malla_agua_p06: ArrayMesh = null
 var _win_seq: int = 0
+var _colocar_piezas := false
 var cache := {}
 
 func _init() -> void:
@@ -46,6 +47,7 @@ func caja(x: float, y: float, z: float, w: float, h: float, d: float, color: Col
 	_pieza(Vector3(x, y, z), Vector3(w, h, d), color)
 
 func _pieza(p: Vector3, tam: Vector3, color: Color) -> void:
+	var primero := g.puntos.size()
 	var x := Vector3.RIGHT * tam.x * .5
 	var z := Vector3.BACK * tam.z * .5
 	var y := Vector3.UP * tam.y * .5
@@ -56,7 +58,21 @@ func _pieza(p: Vector3, tam: Vector3, color: Color) -> void:
 		g.cara(a - y - z, a + y - z, a + y + z, a - y + z, color, Vector3.RIGHT * lado)
 		g.cara(b - x - y, b - x + y, b + x + y, b + x - y, color, Vector3.BACK * lado)
 
+	if _colocar_piezas:
+		_marcar_colocacion(primero,p.y-y.y,p.x,p.z)
+
+
+func _marcar_colocacion(primero: int, base: float, x: float, z: float, techo_tardio := false) -> void:
+	var variante := fposmod(x*.184+z*.27,1.)*.34
+	var demora := minf(.72,maxf(base,0.)*.095)+variante
+	if techo_tardio:
+		demora += .60
+	for i in range(primero,g.uv.size()):
+		g.uv[i] = Vector2(-16.-base,demora)
+
+
 func techo(x: float, y: float, z: float, w: float, d: float, h: float, color: Color, frente: bool) -> void:
+	var primero := g.puntos.size()
 	var centro := Vector3(x, y, z)
 	var largo := Vector3.BACK * (d * .5 + .42) if frente else Vector3.RIGHT * (w * .5 + .42)
 	var ancho := Vector3.RIGHT * (w * .5 + .44) if frente else Vector3.BACK * (d * .5 + .44)
@@ -74,9 +90,12 @@ func techo(x: float, y: float, z: float, w: float, d: float, h: float, color: Co
 		for borde: int in [-1, 1]:
 			g.vara(cima + extremo, centro + ancho * borde + extremo, .085, .085, MARCO)
 	g.vara(cima - largo, cima + largo, .13, .13, color.lightened(.12), 7)
+	if _colocar_piezas:
+		_marcar_colocacion(primero,y-.15,x,z,true)
 
 ## Cubierta inclinada a un agua (usada en casas contemporáneas y cobertizos laterales).
 func techo_un_agua(x: float, y_bajo: float, y_alto: float, z: float, w: float, d: float, color: Color, alto_en_x_pos: bool) -> void:
+	var primero := g.puntos.size()
 	var hw := w * .5 + .35
 	var hd := d * .5 + .35
 	var yl := y_bajo if alto_en_x_pos else y_alto
@@ -92,6 +111,8 @@ func techo_un_agua(x: float, y_bajo: float, y_alto: float, z: float, w: float, d
 	g.cara(p3, p0, p0 + esp, p3 + esp, ACERO, Vector3.FORWARD)
 	g.cara(p0, p1, p1 + esp, p0 + esp, ACERO, Vector3.LEFT)
 	g.cara(p2, p3, p3 + esp, p2 + esp, ACERO, Vector3.RIGHT)
+	if _colocar_piezas:
+		_marcar_colocacion(primero,y_bajo-.16,x,z,true)
 
 func _cara_vidrio(a: Vector3, b: Vector3, c: Vector3, d: Vector3, n: Vector3, win_id: int, room_id: int, u0 := 0.0, v0 := 0.0, u1 := 1.0, v1 := 1.0, u2 := 1.0, v2 := 1.0, u3 := 0.0, v3 := 0.0) -> void:
 	var idx := g.puntos.size()
@@ -332,6 +353,94 @@ func _paleta_techo(tipo: String, variante: int) -> Color:
 		"P09": return Color(.36, .31, .27, .5)
 	return Color(.36, .4, .41, .4)
 
+
+func _replanteo_obra(w: float, d: float) -> void:
+	var hx := w * .5 - .24
+	var hz := d * .5 - .24
+	var hilo := Color(.83, .59, .19, .8)
+	caja(0, .021, 0, w, .04, d, Color(.46, .34, .22, .7))
+	for sx: float in [-1, 1]:
+		caja(hx * sx, .046, 0, .38, .035, d - .4, MADERA_OSC)
+		caja(hx * sx, .28, 0, .038, .035, hz * 2.0, hilo)
+		for sz: float in [-1, 1]:
+			caja(hx * sx, .27, hz * sz, .11, .54, .11, MADERA_CLARA)
+			caja(hx * sx, .49, hz * sz, .12, .10, .12, hilo)
+	for sz: float in [-1, 1]:
+		caja(0, .046, hz * sz, w - .8, .035, .38, MADERA_OSC)
+		caja(0, .28, hz * sz, hx * 2.0, .035, .038, hilo)
+
+func _encofrado_obra(w: float, d: float, y: float) -> void:
+	for s: float in [-1, 1]:
+		caja(s * (w * .5 - .10), y, 0, .14, .31, d - .12, MADERA_CLARA)
+		caja(0, y, s * (d * .5 - .10), w - .32, .31, .14, MADERA_CLARA)
+		for i in 4:
+			var x := lerpf(-w * .44, w * .44, float(i) / 3.0)
+			caja(x, y + .12, s * (d * .5 - .50), .07, .48, .07, ACERO)
+
+func _entramado_obra(w: float, d: float, z: float, pisos: int, tipo_techo: String) -> void:
+	var hx := w * .5 - .15
+	var hz := d * .5 - .15
+	var modulos := clampi(ceili(w / 2.0), 3, 9)
+	var y := .36
+	for piso in pisos:
+		var h := 2.88
+		for s: float in [-1, 1]:
+			for i in modulos + 1:
+				var x := lerpf(-hx, hx, float(i) / float(modulos))
+				caja(x, y + h * .5, z + s * hz, .16, h, .17, MADERA_CLARA)
+			caja(0, y + h - .09, z + s * hz, w, .18, .18, MADERA)
+			caja(s * hx, y + h - .09, z, .18, .18, d, MADERA)
+		# Dos paños instalados al fondo y en un lateral dejan visible el entramado frontal.
+		caja(-hx * .48, y + h * .44, z - hz + .06, hx, h * .88, .11, LADRILLO)
+		caja(-hx + .06, y + h * .41, z - hz * .43, .11, h * .82, hz, LADRILLO)
+		y += h
+		if piso + 1 < pisos:
+			caja(0, y, z, w, .20, d, BASE)
+	var pendiente := 1.26 if not tipo_techo.contains("azotea") and tipo_techo != "terraza_plana" else 0.0
+	for i in 4:
+		var pz := z + lerpf(-hz, hz, float(i) / 3.0)
+		caja(0, y, pz, w, .14, .16, MADERA_CLARA)
+		if pendiente > 0.0:
+			var cima := Vector3(0, y + pendiente, pz)
+			for s: float in [-1, 1]:
+				var primero := g.puntos.size()
+				g.vara(Vector3(s * hx, y, pz), cima, .076, .076, MADERA_CLARA, 4)
+				_marcar_colocacion(primero,y-.08,0.,pz,true)
+	if pendiente > 0.0:
+		caja(0, y + pendiente, z, .14, .14, d, MADERA)
+
+func _estructura_exterior_obra(tipo: String, w: float, d: float) -> void:
+	match tipo:
+		"P05":
+			_entramado_obra(w - .8, 5.0, -4.2, 2, "dos_aguas")
+		"P11":
+			for x: float in [-2.8, 2.8]:
+				caja(x, .17, 1.8, .62, .34, .62, BASE)
+				caja(x, 3.15, 1.8, .34, 6.0, .34, ACERO)
+			caja(0, 6.18, 1.8, 6.2, .28, .32, ACERO)
+		"P06":
+			caja(0, .15, 0, 4.6, .28, 4.6, BASE)
+			caja(0, .27, 0, 3.6, .10, 3.6, PIEDRA)
+		"P07", "P10":
+			for x: float in [-1, 1]:
+				for z: float in [-1, 1]:
+					caja(x * (w * .5 - .5), .83, z * (d * .5 - .5), .15, 1.66, .15, ACERO)
+
+func _acopio_obra(x: float, z: float, nivel: int) -> void:
+	var naranja := Color(.78, .30, .10, .8)
+	for i in 3:
+		var y := .08 + float(i) * .12
+		caja(x, y, z, 1.05, .10, .68, MADERA_CLARA.lightened(float(i) * .07))
+	if nivel == 1:
+		return
+	for s: float in [-1, 1]:
+		var cx := x + s * .82
+		caja(cx, .036, z + .22, .31, .07, .31, ACERO)
+		g.vara(Vector3(cx, .07, z + .22), Vector3(cx, .47, z + .22), .13, .025, naranja, 6)
+		g.vara(Vector3(cx, .24, z + .22), Vector3(cx, .31, z + .22), .087, .069, MARCO, 6)
+
+
+
 func modelo(tipo: String, nivel: int, variante := 0) -> ArrayMesh:
 	var clave := "%s/%s/%s" % [tipo, nivel, variante % 6]
 	if cache.has(clave):
@@ -344,28 +453,33 @@ func modelo(tipo: String, nivel: int, variante := 0) -> ArrayMesh:
 	var z := d * .5
 	var v := variante % 6
 	var lado := CatEdif.lado_garaje(tipo, v)
-	var sl := float(lado)
 	var muro := _paleta_muro(tipo, v)
 	var cubierta := _paleta_techo(tipo, v)
 
 	var abierto := tipo in ["P05", "P06", "P07", "P10", "P11"]
-	# Etapas 1..3: replanteo, sobrecimiento y estructura genérica de obra.
 	if nivel == 1:
-		caja(0, .025, 0, w, .05, d, Color("896942"))
-		for i: int in [-1, 1]:
-			for j: int in [-1, 1]:
-				caja(i * w * .5, .36, j * z, .1, .72, .1, MARCO)
+		_replanteo_obra(w, d)
 	elif nivel >= 2 and not abierto:
 		caja(0, -.475, 0, w + .24, 1.15, d + .24, BASE.darkened(.32))
 		caja(0, .23, 0, w + .16, .26, d + .16, PIEDRA if tipo in ["R01", "R02", "R03", "R04", "R09", "R11", "P09"] else BASE)
-	if nivel == 3 and not abierto:
-		for i in int(w) + 1:
-			for j: int in [-1, 1]:
-				caja(i - w * .5, 1.78, j * z, .14, 2.84, .16, MADERA)
-		for j: int in [-1, 1]:
-			caja(0, 3.2, j * z, w, .2, .18, MADERA)
-			caja(j * w * .5, 1.05, 0, .18, 1.38, d, BASE)
+	elif nivel in [2, 3]:
+		caja(0, .055, 0, w - .08, .10, d - .08, CONCRETO_PAD)
 
+	_colocar_piezas = nivel in [2,3]
+	if nivel == 2:
+		_encofrado_obra(w, d, .16 if abierto else .35)
+	elif nivel == 3:
+		if abierto:
+			_estructura_exterior_obra(tipo, w, d)
+		else:
+			var def: Dictionary = CatEdif.TIPOS[tipo]
+			_entramado_obra(w, d, 0.0, int(def.pisos), str(def.techo))
+	_colocar_piezas = false
+	if nivel >= 1 and nivel < 5:
+		var x := -float(lado) * (w * .5 - .75)
+		_acopio_obra(x, z + (.78 if nivel == 4 and not abierto else -.78), nivel)
+
+	_colocar_piezas = nivel==4
 	if nivel >= 4:
 		match tipo:
 			"R01": _gen_r01(w, d, z, muro, cubierta, lado, v, nivel)
@@ -400,6 +514,7 @@ func modelo(tipo: String, nivel: int, variante := 0) -> ArrayMesh:
 			"P10": _gen_p10(w, d, z, nivel)
 			"P11": _gen_p11(w, d, z, nivel)
 
+	_colocar_piezas = false
 	cache[clave] = g.malla()
 	return cache[clave]
 
