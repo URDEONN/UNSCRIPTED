@@ -1,5 +1,9 @@
 # Registro de decisiones
 
+## Sprint 02C · mundo y presentación
+
+Se mantiene el formato v4 y se acepta v3. La pose estacionada se guarda sin asignar una ruta inválida. Los permisos de IA se liberan al tomar el control, mientras que la carrocería sigue ocupando espacio en cruces y plazas. Los perfiles de sombra usan ortogonal en Baja, dos cascadas en Media y cuatro en Alta, con alcance según la cámara. La construcción conserva cinco etapas lógicas y anima componentes según el tiempo de la obra. Los semáforos conservan su funcionamiento independiente del suministro eléctrico.
+
 ## Travesía (generador 3)
 
 - El generador 3 convive con los circuitos 1 y 2 como escenario alternativo: misma superficie, aplanado y vegetación, sólo cambia el trazado. La curva abierta de ~1440 m une esquinas opuestas y sus extensiones de 320 m por los tangentes quedan fuera del mapa; la malla de distancias se limita al terreno para no indexar fuera de rango.

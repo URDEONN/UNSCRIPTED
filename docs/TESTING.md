@@ -1,5 +1,11 @@
 # Validación y regresión
 
+## Sprint 02C
+
+Godot 4.8 estable. Diagnóstico, validación gráfica del repositorio, conducción en Vulkan, integración D3 y comprobaciones headless de P10, R07, partidas v3/v4, catálogo y energía. Las pruebas de partidas usaron datos sintéticos. Las capturas quedan en .local/02c-capturas.
+
+Comparativa aérea en rural.tscn, RTX 3050 Laptop, Vulkan Forward+, semilla 37127, 56 vehículos, 113.815 instancias vegetales, resolución interna 960 × 540 y salida 1280 × 720, zoom 54, 300 muestras tras 110 cuadros de calentamiento y VSync desactivado. En la base D3 se observaron 138,0 FPS, p95 de 8,97 ms y 126,1 MiB de memoria de vídeo informada por Godot. Con dos cascadas se observaron 210,5 FPS, p95 de 6,24 ms y 127,2 MiB. El ensayo intermedio del sprint con cuatro cascadas registró 88,1 FPS. Son muestras cortas del mismo encuadre, sin garantía sobre cargas urbanas o conducción nocturna prolongada.
+
 ## Urbanismo V2.1 (rama `fix/urbanismo-v2-1-antigravity`)
 
 - **Entorno:** Windows PowerShell `5.1.26100.10248`, Godot `4.8.stable.official.6b1d9928d`, Vulkan `1.4.341` Forward+, `NVIDIA GeForce RTX 3050 Laptop GPU`, semilla `37127`, `1280×720`.
