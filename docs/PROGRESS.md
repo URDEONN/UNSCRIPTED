@@ -1,5 +1,9 @@
 # Continuidad
 
+## Sprint 02D · integración general
+
+Viviendas V3, vehículos V2, ambiente y conducción reunidos en la rama local de integración. [Informe de integración](INTEGRACION_02D.md).
+
 ## Sprint 02D-C · ambiente y conducción
 
 El recorrido `barrio-02c` incorpora cielo dinámico, nubes vinculadas a sus sombras, bruma diferenciada por cámara y ajustes desde F8. La escena conserva la grilla visual pixel-art. El pavimento usa rodadura longitudinal y reparaciones contenidas. El hormigón separa juntas y solera. El cableado mantiene la catenaria y suaviza su cobertura al proyectarla. Los ramilletes facetados conservan el presupuesto de triángulos.

@@ -1,5 +1,9 @@
 # Registro de decisiones
 
+## Sprint 02D · integración general
+
+Se preservan los tres historiales. La colisión de cercos sigue el avance de obra y los cristales usan el mismo campo de nubes que las carrocerías. [Informe de integración](INTEGRACION_02D.md).
+
 ## Sprint 02D-C · atmósfera y contacto
 
 La proyección de nubes y la atenuación de luz direccional comparten campo, escala y desfase. Los receptores que ya incluyen `rendering/shaders/nube_solar.gdshaderinc` conservan el contrato y los reciben desde `AmbienteRural.conectar_receptores`. El sistema de contacto usa oclusión de alcance corto además de las sombras solares existentes. Las ramas de vehículos y viviendas se pueden integrar sin cambios de malla ni formato de partida.
