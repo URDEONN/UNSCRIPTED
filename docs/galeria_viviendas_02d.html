@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>UNSCRIPTED · Sprint 02D-B · Arquitectura residencial V3</title>
+<style>
+  body { font-family: 'Segoe UI', system-ui, sans-serif; background: #17181c; color: #d8d4c8; margin: 0; padding: 24px; }
+  h1 { font-size: 1.4rem; font-weight: 600; }
+  .nota { color: #9a968a; max-width: 70ch; }
+  .par { margin: 28px 0; border-top: 1px solid #2c2e35; padding-top: 16px; }
+  .par h2 { font-size: 1rem; font-weight: 600; color: #b8b2a2; margin: 0 0 10px; }
+  .imgs { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  figure { margin: 0; }
+  figcaption { font-size: .78rem; color: #8f8b7e; margin-bottom: 6px; letter-spacing: .04em; text-transform: uppercase; }
+  img { width: 100%; display: block; border: 1px solid #2c2e35; image-rendering: auto; }
+  .vacio { border: 1px dashed #3a3d46; padding: 60px 0; text-align: center; color: #6a675e; }
+  @media (max-width: 900px) { .imgs { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<h1>UNSCRIPTED · Sprint 02D-B · Arquitectura residencial procedural V3</h1>
+<p class="nota">Comparativa antes/despues sobre la misma escena de prueba
+(<code>tests/capturas_viviendas_02d.gd</code>, semilla fija, Vulkan Forward+).
+Cada vivienda ahora resuelve una receta determinista por id: familia
+arquitectonica, materiales, techumbre, vanos, cierres, senderos y accesorios
+de patio. Galeria offline: abrir este archivo directamente en el navegador.</p>
+
+      <section class="par">
+        <h2>Barrio aereo</h2>
+        <div class="imgs">
+          <figure><figcaption>Antes</figcaption><img src="captures/viviendas_02d/antes/01_barrio_aereo.png" loading="lazy"></figure>
+          <figure><figcaption>Despues</figcaption><img src="captures/viviendas_02d/despues/01_barrio_aereo.png" loading="lazy"></figure>
+        </div>
+      </section>
+      <section class="par">
+        <h2>Calle residencial (vista 1)</h2>
+        <div class="imgs">
+          <figure><figcaption>Antes</figcaption><img src="captures/viviendas_02d/antes/02_calle_fachadas.png" loading="lazy"></figure>
+          <figure><figcaption>Despues</figcaption><img src="captures/viviendas_02d/despues/02_calle_fachadas.png" loading="lazy"></figure>
+        </div>
+      </section>
+      <section class="par">
+        <h2>Calle residencial (vista 2)</h2>
+        <div class="imgs">
+          <figure><figcaption>Antes</figcaption><img src="captures/viviendas_02d/antes/03_calle_fachadas_este.png" loading="lazy"></figure>
+          <figure><figcaption>Despues</figcaption><img src="captures/viviendas_02d/despues/03_calle_fachadas_este.png" loading="lazy"></figure>
+        </div>
+      </section>
+      <section class="par">
+        <h2>Viviendas pareadas R07</h2>
+        <div class="imgs">
+          <figure><figcaption>Antes</figcaption><img src="captures/viviendas_02d/antes/04_r07_pareada.png" loading="lazy"></figure>
+          <figure><figcaption>Despues</figcaption><img src="captures/viviendas_02d/despues/04_r07_pareada.png" loading="lazy"></figure>
+        </div>
+      </section>
+      <section class="par">
+        <h2>Casa familiar R02 con patio</h2>
+        <div class="imgs">
+          <figure><figcaption>Antes</figcaption><img src="captures/viviendas_02d/antes/05_r02_patio.png" loading="lazy"></figure>
+          <figure><figcaption>Despues</figcaption><img src="captures/viviendas_02d/despues/05_r02_patio.png" loading="lazy"></figure>
+        </div>
+      </section>
+      <section class="par">
+        <h2>Cabana sureña R01</h2>
+        <div class="imgs">
+          <figure><figcaption>Antes</figcaption><img src="captures/viviendas_02d/antes/06_r01_cabana.png" loading="lazy"></figure>
+          <figure><figcaption>Despues</figcaption><img src="captures/viviendas_02d/despues/06_r01_cabana.png" loading="lazy"></figure>
+        </div>
+      </section>
+      <section class="par">
+        <h2>Vivienda rural R05 con corredor</h2>
+        <div class="imgs">
+          <figure><figcaption>Antes</figcaption><img src="captures/viviendas_02d/antes/07_r05_corredor.png" loading="lazy"></figure>
+          <figure><figcaption>Despues</figcaption><img src="captures/viviendas_02d/despues/07_r05_corredor.png" loading="lazy"></figure>
+        </div>
+      </section>
+      <section class="par">
+        <h2>Obras en curso</h2>
+        <div class="imgs">
+          <figure><figcaption>Antes</figcaption><img src="captures/viviendas_02d/antes/08_obras.png" loading="lazy"></figure>
+          <figure><figcaption>Despues</figcaption><img src="captures/viviendas_02d/despues/08_obras.png" loading="lazy"></figure>
+        </div>
+      </section>
+      <section class="par">
+        <h2>Fila sur de viviendas</h2>
+        <div class="imgs">
+          <figure><figcaption>Antes</figcaption><img src="captures/viviendas_02d/antes/09_fila_sur.png" loading="lazy"></figure>
+          <figure><figcaption>Despues</figcaption><img src="captures/viviendas_02d/despues/09_fila_sur.png" loading="lazy"></figure>
+        </div>
+      </section>
+      <section class="par">
+        <h2>Fondo de calle</h2>
+        <div class="imgs">
+          <figure><figcaption>Antes</figcaption><img src="captures/viviendas_02d/antes/10_calle_fondo.png" loading="lazy"></figure>
+          <figure><figcaption>Despues</figcaption><img src="captures/viviendas_02d/despues/10_calle_fondo.png" loading="lazy"></figure>
+        </div>
+      </section>
+      <section class="par">
+        <h2>Noche: calle</h2>
+        <div class="imgs">
+          <figure><figcaption>Antes</figcaption><img src="captures/viviendas_02d/antes/11_noche_calle.png" loading="lazy"></figure>
+          <figure><figcaption>Despues</figcaption><img src="captures/viviendas_02d/despues/11_noche_calle.png" loading="lazy"></figure>
+        </div>
+      </section>
+      <section class="par">
+        <h2>Noche: ventanas</h2>
+        <div class="imgs">
+          <figure><figcaption>Antes</figcaption><img src="captures/viviendas_02d/antes/12_noche_ventanas.png" loading="lazy"></figure>
+          <figure><figcaption>Despues</figcaption><img src="captures/viviendas_02d/despues/12_noche_ventanas.png" loading="lazy"></figure>
+        </div>
+      </section>
+      <section class="par">
+        <h2>Atardecer</h2>
+        <div class="imgs">
+          <figure><figcaption>Antes</figcaption><img src="captures/viviendas_02d/antes/13_atardecer.png" loading="lazy"></figure>
+          <figure><figcaption>Despues</figcaption><img src="captures/viviendas_02d/despues/13_atardecer.png" loading="lazy"></figure>
+        </div>
+      </section>
+</body>
+</html>

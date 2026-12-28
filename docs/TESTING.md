@@ -183,3 +183,26 @@ En Windows PowerShell, `.\tools\Sprint-02B3.ps1` sin argumentos abre el juego. J
 Pruebas recorre la escena con eventos de ratón y teclado, mide cien ciclos de pausa y F8 tras el calentamiento, prueba pantalla completa con reversión y compara dos renders del catálogo. Capturas añade los PNG privados de las escenas. Comparar acepta -Referencias con una carpeta externa y usa las capturas before y after de `.local/captures/sprint_02b3/`. La referencia conceptual se revisa a ojo. Rendimiento registra dos series con VSync desactivado. Regresion invoca la batería 02B.2 y Validar combina la comprobación visual con esa batería.
 
 Partidas es opcional. Recibe -CarpetaPartidas con A.uns, B.uns y C.uns o localiza los casos por contenido. Crea copias privadas, las abre mediante el catálogo y comprueba la recarga en otro proceso. Solo se admite evidencia local.
+
+## Sprint 02D-B · Arquitectura residencial V3
+
+- `tests/viviendas_02d_check.gd` (headless, `--script`): verifica receta determinista por id, familia asignada, al menos 4 recetas únicas entre 8 ids por tipo, etapas 1–5 con geometría no vacía, etapa 5 con más vértices que etapa 4 y reutilización de malla por caché. Resultado: `VIVIENDAS_02D_CHECK_FALLOS=0`.
+- `tests/capturas_viviendas_02d.gd` (gráfico, `--script ... -- --fase=antes|despues`): monta una calle residencial con forzado de tipos/variantes y captura 13 vistas (aérea, fachadas día/noche/atardecer, pareadas R07, R01, R02, R05, obras). Requiere modo gráfico real; las imágenes quedan en `captures/viviendas_02d/<fase>/` (excluidas de Git).
+- `tools/galeria_viviendas_02d.py`: genera `docs/galeria_viviendas_02d.html` con pares antes/después; abrir directamente en el navegador.
+- Regresión: `Validar-Proyecto.ps1` → SCRIPTS 203 FALLOS 0, RURAL_TEST_OK, VALIDACION_OK. `Diagnostico.ps1` → Godot 4.8 stable, Vulkan Forward+, RTX 3050 Laptop.
+- Limitación conocida: la previsualización fantasma de `ui/urbanismo.gd` llama a `modelo()` sin id y usa la semilla de respaldo; puede diferir levemente de la vivienda final. Archivo UI fuera del alcance del sprint.
+
+### Cierres modulares (adición 02D-B)
+
+- `tests/viviendas_02d_check.gd` (headless): 15 comprobaciones nuevas — 10 m de REJA planifica 5 módulos (4 nominales + paramétrico), una abertura peatonal reduce módulos y aparece como `abertura`, un perímetro cerrado de 4 lados genera exactamente 3 esquinas internas, los 10 estilos producen geometría sobre una polilínea con pendiente, la malla es determinista con misma semilla. Resultado global: `VIVIENDAS_02D_CHECK_FALLOS=0`.
+- `tests/cierres_modulares_demo.gd` (gráfico real, `--script res://tests/cierres_modulares_demo.gd`): escena mínima con suelo/luz/cámara; captura 4 vistas en `captures/cierres_02d/`: `01_tramo_recto` (reja, pandereta, malla, madera), `02_esquina_perimetro` (rural en L cerrada + muro ladrillo en perímetro), `03_pendiente` (reja ascendente y murete descendente sobre polilínea 3D), `04_porton_peatonal` (aberturas vehicular y peatonal sobre murete+reja). Imágenes excluidas de Git; revisión visual pendiente del usuario.
+- Nota: los estilos del módulo (0–9) son compatibles con los cierres residenciales de `perfil.gd` (0–7); los residenciales solo usan los primeros.
+### Correcciones post-entrega 02D-B
+
+- Regresión en `tests/viviendas_02d_check.gd`: el tope del muro cortafuegos de R07 debe quedar bajo el alero (5.45 < 5.56). Verificado numéricamente sobre la malla etapa 5: cumbrera 6.81 sobre la medianera, muro 5.45, 0 NaN.
+- Capturas `despues` regeneradas (13 PNG) tras el cambio de techos R07 y portones.
+
+### Colisión del cerco (adición 02D-B)
+
+- `tests/viviendas_02d_check.gd`: para los 12 tipos verifica que `descriptor().huella_solida` incluye `cerco_frente` con centro Z igual a `cerco_z_local(tipo)` y que R07 queda centrado. Los rangos X replican `_cerco_frente` (verificado por inspección contra los generadores).
+- Pendiente verificación manual: conducir un auto contra el cerco en el juego.
