@@ -7,12 +7,12 @@ const RedElectrica = preload("res://simulation/infrastructure/red_electrica.gd")
 const CatInfra = preload("res://world/infraestructura_procedural/catalogo.gd")
 
 const COLOR_CABLE := Color("202224")
-const SEGMENTOS := 8
+const SOMBREADOR_CABLE := preload("res://rendering/shaders/cable.gdshader")
 
 var red: RedElectrica = null
 var altura_fn: Callable = Callable()
 var _malla_inst: MeshInstance3D = null
-var _mat := StandardMaterial3D.new()
+var _mat := ShaderMaterial.new()
 var _rev_cache := -1
 var _cache_altura_d3: Dictionary = {}
 
@@ -36,11 +36,10 @@ func _altura_d3_poste(id_d3: String) -> float:
 	return alt
 
 func _init() -> void:
-	_mat.albedo_color = COLOR_CABLE
-	_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_mat.shader = SOMBREADOR_CABLE
 	_malla_inst = MeshInstance3D.new()
 	_malla_inst.material_override = _mat
+	_malla_inst.extra_cull_margin = 1.0
 	_malla_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_malla_inst)
 
@@ -52,7 +51,7 @@ func configurar(red_ref: RedElectrica, fn_altura: Callable) -> void:
 func forzar_reconstruccion() -> void:
 	_rev_cache = -1
 
-static func agregar_catenaria(g: Geo, pts_a: Array[Vector3], pts_b: Array[Vector3], color: Color, radio := 0.022) -> void:
+static func agregar_catenaria(g: Geo, pts_a: Array[Vector3], pts_b: Array[Vector3], color: Color, radio := 0.022, proyectar := false) -> void:
 	if pts_a.is_empty() or pts_b.is_empty():
 		return
 	var pares_n := mini(pts_a.size(), pts_b.size())
@@ -85,13 +84,33 @@ static func agregar_catenaria(g: Geo, pts_a: Array[Vector3], pts_b: Array[Vector
 			continue
 		var sag := clampf(dist * 0.032, 0.25, 1.45)
 		var segs := clampi(ceili(dist / 3.2), 6, 14)
-		var prev := p_ini
-		for si in range(1, segs + 1):
-			var t := float(si) / float(segs)
-			var pt := p_ini.lerp(p_fin, t)
-			pt.y -= 4.0 * sag * t * (1.0 - t)
-			g.vara(prev, pt, radio, radio, color, 4)
-			prev = pt
+		if proyectar:
+			_agregar_franja(g, p_ini, p_fin, segs, sag, radio, color)
+		else:
+			var previo := p_ini
+			for si in range(1, segs + 1):
+				var t := float(si) / float(segs)
+				var punto := p_ini.lerp(p_fin, t)
+				punto.y -= 4.0 * sag * t * (1.0 - t)
+				g.vara(previo, punto, radio, radio, color, 4)
+				previo = punto
+
+static func _agregar_franja(g: Geo, inicio: Vector3, fin: Vector3, segmentos: int, panza: float,
+		radio: float, color: Color) -> void:
+	var base := g.puntos.size()
+	for i in range(segmentos + 1):
+		var t := float(i) / float(segmentos)
+		var punto := inicio.lerp(fin, t) - Vector3.UP * (4.0 * panza * t * (1.0 - t))
+		var tangente := (fin - inicio - Vector3.UP * (4.0 * panza * (1.0 - 2.0 * t))).normalized()
+		for lado: float in [-1.0, 1.0]:
+			g.puntos.append(punto)
+			g.tonos.append(color)
+			g.normales.append(tangente)
+			g.uv.append(Vector2(lado, radio))
+		if i > 0:
+			var k := base + i * 2
+			g.indices.append_array(PackedInt32Array([k-2,k-1,k,k,k-1,k+1]))
+
 
 static func construir_malla_catenaria(pts_a: Array[Vector3], pts_b: Array[Vector3], color: Color, radio := 0.026) -> ArrayMesh:
 	var g := Geo.new()
@@ -124,5 +143,5 @@ func actualizar() -> void:
 				for i in pts_b.size():
 					pts_b[i].y = bb + hdb
 		var es_trif := (pts_a.size() >= 3 and pts_b.size() >= 3)
-		agregar_catenaria(g, pts_a, pts_b, COLOR_CABLE, 0.022 if es_trif else 0.017)
-	_malla_inst.mesh = g.malla()
+		agregar_catenaria(g, pts_a, pts_b, COLOR_CABLE, 0.022 if es_trif else 0.017, true)
+	_malla_inst.mesh = g.malla() if not g.puntos.is_empty() else null

@@ -51,8 +51,27 @@ float marcas_viales(float d, float carretera) {
 	}
 	return raya*smoothstep(.97,1.,pintura.w);
 }
+// El grano se diluye antes de convertirse en ruido de un píxel en movimiento.
+float valor_asfalto(vec2 mundo, vec2 via, float rodadura, float borde, float detalle, float escala) {
+	vec2 coord=mix(mundo*vec2(.35,.13),via*vec2(.78,.125),detalle);
+	float mezcla=ruido(coord*.34);
+	float desgaste=ruido(coord*1.65);
+	float grano=azar(floor(mundo*7.))- .5;
+	vec2 tramo=coord*vec2(.52,.77);
+	vec2 celda=floor(tramo);
+	vec2 local=abs(fract(tramo)-.5);
+	float margen=max(local.x-.37,local.y-.29);
+	float parche=(1.-smoothstep(-.018,.025,margen))*step(.89,azar(celda+37.));
+	float fisura=1.-smoothstep(.005,.026,abs(fract(tramo.y+mezcla*.12)-.5));
+	fisura*=step(.85,azar(celda+11.))*(1.-smoothstep(.28,.43,local.x));
+	return .284+.030*(mezcla-.5)+.024*(desgaste-.5)
+		+grano*mix(.024,.039,borde)*escala-.014*rodadura
+		-.020*parche-.022*fisura*escala;
+}
 void fragment(){
-	vec2 p=floor(metros*4.6)/4.6;
+	vec2 mundo=posicion_solar.xz;
+	float detalle=1.-smoothstep(.09,.34,length(fwidth(mundo)));
+	vec2 p=floor(mundo*5.5)/5.5;
 	float d=COLOR.a>.84 ? 10. : abs(UV.x);
 	float rural=d;
 	float principal=min(d,ruta.x);
@@ -66,11 +85,13 @@ void fragment(){
 	float hierba=COLOR.b;
 	float matas=ruido(p*vec2(3.,1.8)+barro);
 	float parche=barro*.43+hierba*.81+.15*grano;
-	vec3 prado=mix(vec3(.51,.54,.335),vec3(.37,.433,.25),agua);
+	float humedad=smoothstep(.14,.84,agua+ruido(mundo*.091)*.22-.11);
+	vec3 prado=mix(vec3(.55,.543,.35),vec3(.355,.438,.255),humedad);
 	prado=mix(prado,vec3(.215,.247,.126),monte*.68);
-	prado+=.038*floor((parche-.72)*6.)+.046*(matas-.5);
+	prado+=.026*floor((parche-.72)*6.)+.033*(matas-.5);
 	float tierra=smoothstep(.62,.78,1.12-hierba-agua*.45+barro*.2-.22*matas);
-	vec3 tierra_rgb=vec3(.417,.349,.24)*(.76+barro*.29+grano*.14);
+	vec3 tierra_rgb=mix(vec3(.47,.391,.278),vec3(.355,.294,.214),humedad*.78);
+	tierra_rgb*=.84+barro*.20+grano*.095;
 	float ladera=smoothstep(.11,.43,inclinacion);
 	prado*=mix(1.,.88,ladera);
 	float suelo_expuesto=max(tierra*.85,ladera*(.22+.32*matas));
@@ -85,8 +106,7 @@ void fragment(){
 		if(pid>0 && peso_pav>0.01){
 			vec3 c_pav=c;
 			if(pid==1){
-				float p_parche=ruido(p*vec2(.4,.69)+barro*.19);
-				float vp=.255+.034*barro+.028*(grano-.5)+.012*floor(ruido(p*.25)*4.)-.038*step(.70,p_parche);
+				float vp=valor_asfalto(mundo,vec2(0.),0.,0.,0.,detalle);
 				c_pav=vec3(vp,vp*.988,vp*.98);
 			}else if(pid==2){
 				vec2 losa=fract(metros/1.5);
@@ -155,15 +175,10 @@ void fragment(){
 	if(d<3.8){
 		float centro=ruta.x<min(rural,UV2.x) ? 1.69-.08*ruta.y : 1.69;
 		float huella=abs(abs(d-centro)-.89);
-		float parches=ruido(p*vec2(.4,.69)+barro*.19);
-		float corte=abs(ruido(metros*vec2(.58,1.25)+barro*.24)-.5);
-		float fisura=(1.-smoothstep(.004,.037,corte))*step(.63,parches)*step(.62,barro);
-		float rodada=1.-smoothstep(.04,.42,huella);
+		float rodada=1.-smoothstep(.08,.49,huella);
 		float borde=smoothstep(2.64,3.48,d);
-		float reparacion=smoothstep(.66,.77,parches);
-		float piedra=(grano-.5)*mix(.029,.056,borde);
-		float valor=.263+.028*barro+piedra+.012*floor(ruido(p*.25)*4.)
-			-.030*rodada-.035*reparacion-.062*fisura;
+		float eje_definido=smoothstep(.85,.99,pintura.w);
+		float valor=valor_asfalto(mundo,pintura.xy,rodada,borde,eje_definido,detalle);
 		vec3 asfalto=vec3(valor*.99,valor,valor*1.035);
 		asfalto=mix(asfalto,tierra_rgb,.13*borde*(.64+.36*matas));
 		float raya=marcas_viales(d,ruta.x);

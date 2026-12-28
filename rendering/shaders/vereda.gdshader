@@ -21,6 +21,11 @@ float ruido(vec2 p) {
 	);
 }
 
+float juntas(vec2 metros, float paso, float ancho, float pixel) {
+	vec2 distancia=abs(fract(metros/paso+.5)-.5)*paso;
+	return 1.-smoothstep(ancho,max(ancho+.004,ancho+pixel*.45),min(distancia.x,distancia.y));
+}
+
 void vertex() {
 	mundo_v = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	mat_id_v = COLOR.a;
@@ -32,7 +37,9 @@ void fragment() {
 	vec2 p = floor(xz * 5.0) / 5.0;
 	float grano = hash21(floor(xz * 10.0));
 	float mancha = ruido(p * 1.15) - 0.5;
-	float escala = 1.0 - smoothstep(0.10, 0.42, length(fwidth(xz)));
+	float pixel = length(fwidth(xz));
+	float escala = 1.0 - smoothstep(0.10, 0.42, pixel);
+	grano = mix(.5,grano,escala);
 	int mid = int(round(mat_id_v * 10.0));
 	vec3 col = COLOR.rgb;
 	ROUGHNESS = 0.92;
@@ -40,10 +47,9 @@ void fragment() {
 
 	if (mid == 1) {
 		// Hormigón urbano con juntas cada 1.5 m.
-		vec2 losa = fract(xz / 1.5);
-		float junta = step(0.95, max(losa.x, losa.y)) * escala;
-		float tono = (hash21(floor(xz / 1.5)) - 0.5) * 0.04;
-		col *= (0.97 + 0.07 * grano + 0.05 * mancha + tono - 0.11 * junta);
+		float junta = juntas(xz,1.5,.014,pixel)*escala;
+		float tono = (hash21(floor(xz / 1.5)) - 0.5) * 0.095;
+		col *= (0.94 + 0.075 * grano + 0.07 * mancha + tono - 0.15 * junta);
 	} else if (mid == 2) {
 		// Adoquín gris/cálido en traba.
 		vec2 q = xz * vec2(2.6, 3.4);
@@ -65,11 +71,12 @@ void fragment() {
 		col = vec3(0.58, 0.51, 0.38) * (0.90 + 0.14 * grava + 0.05 * mancha);
 	} else if (mid == 5) {
 		// Solera y faldón exterior.
-		col *= (0.94 + 0.07 * grano + 0.04 * mancha);
+		float cara = abs((INV_VIEW_MATRIX * vec4(normalize(NORMAL),0.)).y);
+		float filo = smoothstep(.20,.8,cara);
+		col *= (.85 + .18 * filo + .05 * grano + .055 * mancha);
 	} else if (mid == 6) {
 		// Rampa / rebaje vehicular accesible (tono cemento suave sin amarillo chillón).
-		vec2 r_j = fract(xz / 1.2);
-		float junta = step(0.95, max(r_j.x, r_j.y)) * escala;
+		float junta = juntas(xz,1.2,.012,pixel)*escala;
 		col *= (0.96 + 0.06 * grano - 0.09 * junta);
 	} else if (mid == 7) {
 		// Franja verde lateral.

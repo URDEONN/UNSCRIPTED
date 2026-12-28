@@ -20,6 +20,7 @@ func textura() -> ImageTexture:
 			imagen.set_pixelv(p+Vector2i.RIGHT,c)
 			if k%2:
 				imagen.set_pixelv(p+Vector2i.DOWN,c)
+	imagen.generate_mipmaps()
 	return ImageTexture.create_from_image(imagen)
 
 
@@ -32,8 +33,29 @@ func _ramillete(g: Geo,pos: Vector3,tam: float,color: Color) -> void:
 		var t := rng.randf_range(0.38,1.06)
 		var u := (lado*cos(t)+Vector3.UP*sin(t))*tam
 		var c := pos - lado*tam*.36 + Vector3.UP*rng.randf_range(-.28,.26)*tam
-		var tono := color * rng.randf_range(.83,1.14)
-		g.cara(c-v-u,c+v-u,c+v+u,c-v+u,tono,(Vector3.UP-lado*t*.89).normalized(),true)
+		var tono := color * rng.randf_range(.82, 1.16)
+		var n := (Vector3.UP - lado * t * .89).normalized()
+		_follaje_curvo(g, c, v, u, n, tam, tono)
+
+
+func _follaje_curvo(g: Geo, centro: Vector3, ancho: Vector3, alto: Vector3,
+		normal: Vector3, tam: float, tono: Color) -> void:
+	# Cuatro facetas mantienen la silueta de cada ramillete y difuminan el plano al acercarse.
+	var base := g.puntos.size()
+	var bordes := [-ancho-alto, ancho-alto*.90, ancho*.91+alto, -ancho*.86+alto*.94]
+	var uvs := [Vector2(0,1), Vector2.ONE, Vector2(1,0), Vector2.ZERO]
+	for j in 4:
+		var borde: Vector3 = bordes[j]
+		g.puntos.append(centro + borde)
+		g.tonos.append(tono * (.87 if j < 2 else 1.02))
+		g.normales.append((normal + borde.normalized() * .38).normalized())
+		g.uv.append(uvs[j])
+	g.puntos.append(centro + normal * (tam * .22))
+	g.tonos.append(tono)
+	g.normales.append(normal)
+	g.uv.append(Vector2(.5,.5))
+	for j in 4:
+		g.indices.append_array(PackedInt32Array([base+j, base+(j+1)%4, base+4]))
 
 
 func arbol(familia: int, variante: int) -> ArrayMesh:
