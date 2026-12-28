@@ -34,7 +34,7 @@ void fragment(){
 	if(UV.x>=0.){
 		float huella = max(length(dFdx(UV)),length(dFdy(UV)));
 		vec4 h = texture(follaje,UV);
-		float umbral = mix(.50,.29,smoothstep(.026,.14,huella));
+		float umbral = mix(.50,.41,smoothstep(.026,.14,huella));
 		if (h.a < umbral) discard;
 		float hoja = clamp(h.r/max(h.a,.42),0.,1.);
 		c *= .61 + hoja * .69;
