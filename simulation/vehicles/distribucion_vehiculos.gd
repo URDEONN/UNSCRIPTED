@@ -20,18 +20,18 @@ const CATEGORIAS: Array[String] = [
 ]
 
 const FRECUENCIAS_DEFECTO: Dictionary = {
-	"particulares": 0.52,
-	"deportivos": 0.02,
-	"comerciales": 0.14,
-	"camiones": 0.09,
-	"buses": 0.06,
-	"taxis": 0.05,
-	"colectivos": 0.04,
-	"escolares": 0.02,
-	"ambulancias": 0.015,
-	"patrullas": 0.02,
+	"particulares": 0.58,
+	"deportivos": 0.015,
+	"comerciales": 0.15,
+	"camiones": 0.08,
+	"buses": 0.045,
+	"taxis": 0.04,
+	"colectivos": 0.035,
+	"escolares": 0.015,
+	"ambulancias": 0.01,
+	"patrullas": 0.015,
 	"bomberos": 0.005,
-	"municipales": 0.02,
+	"municipales": 0.01,
 }
 
 static func _resolver_def(id_o_def: Variant) -> Dictionary:
@@ -138,7 +138,15 @@ static func elegir_modelo(
 			break
 
 	var lista: Array = buckets[elegida]
-	return int(lista[rng.randi_range(0, lista.size() - 1)])
+	var total_m := 0.0
+	for id_m: int in lista:
+		total_m += maxf(0.01, float(Cat.obtener(id_m).get("peso_modelo", 1.0)))
+	var xm: float = rng.randf() * total_m
+	for id_m: int in lista:
+		xm -= maxf(0.01, float(Cat.obtener(id_m).get("peso_modelo", 1.0)))
+		if xm <= 0.0:
+			return id_m
+	return int(lista.back())
 
 ## Devuelve un resumen con conteo de modelos y peso normalizado por categoría.
 static func resumen_distribucion(frecuencias: Dictionary = {}) -> Dictionary:

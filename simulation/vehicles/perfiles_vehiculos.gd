@@ -30,7 +30,14 @@ static func obtener_perfil(id_o_def: Variant) -> Dictionary:
 	var capacidad_retorno: bool = not extralargo
 
 	var vias_permitidas: Array[String] = []
-	if cat in ["ambulancias", "patrullas", "bomberos", "municipales"]:
+	var id_num: int = int(def.get("id", -1))
+	if id_num == 51:
+		# Barredora urbana: solo vías urbanas / residenciales / arteriales.
+		vias_permitidas = ["residencial", "urbana", "arterial"]
+	elif id_num in [42, 43]:
+		# Buses urbanos eléctricos / articulados: no corresponden a carretera rural estrecha.
+		vias_permitidas = ["urbana", "arterial", "autopista"]
+	elif cat in ["ambulancias", "patrullas", "bomberos", "municipales"]:
 		vias_permitidas = VIAS_TODAS.duplicate()
 	elif extralargo:
 		vias_permitidas = ["arterial", "autopista", "rural"]
