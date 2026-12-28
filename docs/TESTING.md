@@ -1,5 +1,9 @@
 # Validación y regresión
 
+## Sprint 02D-C
+
+Godot 4.8 Forward+ en RTX 3050 Laptop. La batería gráfica del repositorio validó importación, 200 scripts, controles y editor rural. En este entorno se filtró únicamente el aviso del almacén de certificados de Windows. La prueba gráfica de conducción también cubre el poste automático, la reversa tras el impacto, el resalto, el reingreso y las tres distancias. Las capturas comparables están en `.local/comparativa-02d`. La toma del cable se preparó con dos postes en la misma posición en ambas versiones, después del perfil.
+
 ## Sprint 02C
 
 Godot 4.8 estable. Diagnóstico, validación gráfica del repositorio, conducción en Vulkan, integración D3 y comprobaciones headless de P10, R07, partidas v3/v4, catálogo y energía. Las pruebas de partidas usaron datos sintéticos. Las capturas quedan en .local/02c-capturas.
