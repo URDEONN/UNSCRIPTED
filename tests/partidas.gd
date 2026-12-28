@@ -25,9 +25,14 @@ func firma() -> Array:
 	var c := j.editor.ciudad
 	var instantanea := j.menu.almacen.mundo.capturar(j,j.menu.id,j.menu.nombre,j.menu.creado)
 	instantanea.erase("fecha")
+	# La flota crea y retiene mallas LOD y proyectores al renderizar.
+	# La prueba compara las entidades base aunque difiera el historial de la vista.
+	var nodos := j.mundo.find_children("*","",true,false).size()
+	nodos -= j.flota.find_children("*","",true,false).size()
+	nodos += j.flota.find_children("*","MeshInstance3D",false,false).size()
 	return [hash(instantanea),hash(c.nodos),hash(c.red.carriles.keys()),hash(c.red.conectores.keys()),
 		hash(j.mapa.altitudes),hash(j.bosque.posiciones),j.bosque.total,hash(j.bosque.exclusion),hash(j.terreno.urbana),
-		j.trafico.desvio.urbanos.size(),j.mundo.find_children("*","",true,false).size()]
+		j.trafico.desvio.urbanos.size(),nodos]
 
 func probar(fase: String) -> void:
 	j = load("res://scenes/main/rural.tscn").instantiate()

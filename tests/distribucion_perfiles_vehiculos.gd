@@ -55,8 +55,10 @@ func _ejecutar() -> void:
 	# 4. Verificar representación visual de los 59 modelos
 	var taller := Taller.new()
 	for i in Cat.CANTIDAD_TIPOS:
-		var mesh: ArrayMesh = taller.modelo(i, 101)
-		_exigir(mesh != null and mesh.get_surface_count() == 1, "Malla inválida para ID %d" % i)
+		for nivel in range(3):
+			var mesh: ArrayMesh = taller.modelo(i, 101, {}, nivel)
+			_exigir(mesh != null and mesh.get_surface_count() == 1 and mesh.get_aabb().has_volume(),
+				"Malla invalida para ID %d en LOD %d" % [i, nivel])
 
 	if fallos == 0:
 		print("DISTRIBUCION_PERFILES_59_OK")
