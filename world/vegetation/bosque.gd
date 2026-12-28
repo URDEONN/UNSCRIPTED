@@ -344,6 +344,12 @@ func _region(mapa: Comarca, x: int,z: int) -> void:
 		grupo(bajos[i],hierbas[i],listas[15+i],i==4)
 
 
+func iluminar(nube: Vector3, dia: float) -> void:
+	for mat: ShaderMaterial in [hojas] + hierbas:
+		mat.set_shader_parameter("nube_solar", nube)
+		mat.set_shader_parameter("claridad_vegetacion", dia)
+
+
 func soplar(t: float, fuerza: float, direccion: Vector2, rapidez: float) -> void:
 	for mat: ShaderMaterial in [hojas]+hierbas:
 		mat.set_shader_parameter("reloj",t)

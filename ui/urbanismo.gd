@@ -51,6 +51,7 @@ var _hist_extra_redo: Array[Dictionary] = []
 var _hist_seq := 0
 var _btn_confirmar_borrado: Button = null
 var red_electrica := RedElectrica.new()
+var _energia_revision := -1
 var red_electrica_vis := RedElectricaVisual.new()
 var _subestaciones_locales: Array[Dictionary] = []
 var _nodos_sub_locales: Dictionary = {}
@@ -467,6 +468,20 @@ func _sincronizar_red_electrica() -> void:
 		return
 	red_electrica.sincronizar_desde_ciudad(ciudad.objetos, ciudad.mobiliario, _subestaciones_locales, _obstaculos_electricos(), ciudad.altura)
 	red_electrica_vis.actualizar()
+	actualizar_energia_visual()
+
+
+func actualizar_energia_visual() -> void:
+	if not ciudad:
+		return
+	mobiliario.actualizar_energia_visual(red_electrica)
+	if _energia_revision == red_electrica.revision:
+		return
+	_energia_revision = red_electrica.revision
+	for id: int in modelos:
+		var obra: Dictionary = ciudad.objetos.get(id, {})
+		if obra.get("clase", "") == "obra" and int(obra.etapa) >= 4:
+			modelos[id].set_instance_shader_parameter("edificio_energizado", red_electrica.punto_energizado(obra.p))
 
 func _proponer_p11_local(p: Vector2) -> Dictionary:
 	var tam_p := Vector2(12, 10)
@@ -2105,6 +2120,7 @@ func _process(_dt: float) -> void:
 		if _luz_rev_cache != ciudad.revision:
 			_luz_rev_cache = ciudad.revision
 			mobiliario.sincronizar_luminarias_edificios(ciudad)
+		actualizar_energia_visual()
 		var hora_s: float = juego.reloj.hora() if juego.get("reloj") != null else 12.0
 		var noche_raw: Variant = fabrica.material.get_shader_parameter("noche")
 		var noche_v: float = float(noche_raw) if noche_raw != null else 0.0
@@ -3250,7 +3266,9 @@ func _actualizar_camino_obra(o: Dictionary) -> void:
 			edificio.add_child(cam10)
 			cam10.global_transform = Transform3D.IDENTITY
 		return
-	var plazas_o: Array[Dictionary] = Ciudad.plazas_edificio(o, ciudad.vias) if tiene_gar else []
+	var plazas_o: Array[Dictionary] = []
+	if tiene_gar:
+		plazas_o = Ciudad.plazas_edificio(o, ciudad.vias)
 	if not puertas_o.is_empty():
 		for pt_o: Dictionary in puertas_o:
 			var pos_loc_pt: Vector2 = pt_o.pos
@@ -3306,6 +3324,11 @@ func mostrar(o: Dictionary) -> void:
 	var edificio := fabrica.instancia(o)
 	modelos[o.id] = edificio
 	grupo.add_child(edificio)
+	if int(o.etapa) >= 2 and int(o.etapa) <= 4:
+		edificio.set_instance_shader_parameter("obra_inicio", juego.tiempo - maxf(0.0, float(o.tiempo) - ciudad.duracion * float(o.etapa - 1) * .25))
+	if int(o.etapa) >= 4:
+		edificio.set_instance_shader_parameter("edificio_energizado", red_electrica.punto_energizado(o.p))
+		_luz_rev_cache = -1
 	if o.etapa>=2:
 		var cuerpo := StaticBody3D.new()
 		var forma := CollisionShape3D.new()

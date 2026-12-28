@@ -69,6 +69,16 @@ var cursor_previo := Vector2.ZERO
 var soltar_teclas := false
 var sol := DirectionalLight3D.new()
 var ambiente := Environment.new()
+var entorno := preload("res://rendering/ambiente_rural.gd").new()
+const EstiloConduccion = preload("res://ui/estilo_comarca.gd")
+var hud_conduccion := PanelContainer.new()
+var velocimetro := Label.new()
+var ayuda_conduccion := Label.new()
+var aviso_conduccion := Label.new()
+var _velocidad_hud := 0.
+var _ayuda_restante := 0.
+var _actualizar_hud := 0.
+var _foco_altura := INF
 var terreno := Terreno.new()
 var bosque := preload("res://world/vegetation/bosque.gd").new()
 var mapa: Comarca
@@ -124,16 +134,12 @@ func _ready() -> void:
 	mundo.add_child(perseguidora)
 	var cielo := WorldEnvironment.new()
 	cielo.environment = ambiente
-	ambiente.background_mode = Environment.BG_COLOR
-	ambiente.background_color = Color("949786")
-	ambiente.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	ambiente.ambient_light_color = Color("cbd2dd")
 	mundo.add_child(cielo)
 	mundo.add_child(sol)
-	sol.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
-	sol.shadow_bias = 0.045
-	sol.shadow_normal_bias = 0.65
+	entorno.configurar(ambiente,sol,mundo)
+	entorno.conectar_receptores(editor.fabrica.material,editor.mobiliario.material,flota.material)
 	iluminar()
+	_montar_hud_conduccion()
 	add_child(interfaz)
 	mundo.add_child(flota)
 	mundo.add_child(guias)
@@ -147,8 +153,12 @@ func _ready() -> void:
 	get_viewport().size_changed.connect(preferencias.escalar.bind(get_window()))
 	if abrir_lab:
 		alternar_lab()
-	if barrio or urbano:
-		if expansion:
+	var recorrido_02c := "barrio-02c" in OS.get_cmdline_user_args()
+	if barrio or urbano or recorrido_02c:
+		if recorrido_02c:
+			Barrio.integrar(editor.ciudad)
+			_equipar_recorrido()
+		elif expansion:
 			Barrio.expandir(editor.ciudad)
 		elif integracion:
 			Barrio.integrar(editor.ciudad)
@@ -173,6 +183,27 @@ func _ready() -> void:
 	if (urbano and not escala) or "editor" in OS.get_cmdline_user_args():
 		editor.abrir()
 	print("UNSCRIPTED_RURAL_OK ",metricas())
+
+
+# Recorrido opcional de la escena principal desde el lanzador, con la semilla rural.
+func _equipar_recorrido() -> void:
+	var ciudad := editor.ciudad
+	if not ciudad.vias.has(2):
+		return
+	ciudad.equipar_via(2)
+	var via: Dictionary = ciudad.vias[2]
+	var eje: Curve2D = via.curva
+	for estacion: float in [29.,67.,104.]:
+		if estacion>=eje.get_baked_length()-7.:
+			continue
+		var centro := eje.sample_baked(estacion)
+		var dir := centro.direction_to(eje.sample_baked(estacion+.8))
+		for lado: float in [-1.,1.]:
+			var lateral := dir.orthogonal()*lado
+			var pos := centro+lateral*(float(via.calzada)*.5+2.)
+			var m := ciudad.colocar_mobiliario("paradero",pos,ciudad.giro_hacia(-lateral),2)
+			if not m.is_empty():
+				return
 
 
 func restaurar(preparado: Dictionary) -> void:
@@ -206,6 +237,7 @@ func restaurar(preparado: Dictionary) -> void:
 
 func generar(preparado := {}) -> void:
 	seleccionado = -1
+	_foco_altura = INF
 	if terreno.is_inside_tree():
 		terreno.free()
 		terreno = Terreno.new()
@@ -216,6 +248,8 @@ func generar(preparado := {}) -> void:
 		camara.foco = mapa.lugar(p.x,p.z)
 		camara.actualizar()
 	bosque.exclusion.clear()
+	if estelas.is_inside_tree():
+		estelas.limpiar()
 	if editor.is_inside_tree():
 		editor.reiniciar(preparado.get("ciudad"),preparado.get("obras"))
 	mundo.add_child(terreno)
@@ -235,6 +269,7 @@ func generar(preparado := {}) -> void:
 		trafico = preparado.trafico
 		editor.reconstruir()
 		flota.montar(trafico)
+	editor.fabrica.material.set_shader_parameter("reloj_obra",tiempo)
 	if trafico and trafico.desvio and diagnostico:
 		diagnostico.datos.compartir(trafico.desvio.demanda)
 	capa(guias.modo)
@@ -249,6 +284,8 @@ func reiniciar() -> void:
 			diagnostico.datos.compartir(trafico.desvio.demanda)
 	flota.montar(trafico)
 	camara.seguimiento = -1
+	if estelas.is_inside_tree():
+		estelas.limpiar()
 	tiempo = 0.0
 
 
@@ -272,25 +309,17 @@ func plantar() -> void:
 
 
 func iluminar() -> void:
-	var h: Array = HORAS[hora]
-	ambiente.ambient_light_color = Color("cbd2dd")
-	ambiente.background_color = Color("949786")
-	sol.rotation_degrees = Vector3(h[0],h[1],0)
-	sol.light_energy = h[2]
-	sol.light_color = Color(h[4])
-	sol.shadow_enabled = sombras
-	sol.shadow_opacity = 0.92 if hora!=3 else 0.48
-	sol.directional_shadow_max_distance = [212,240,300][calidad]
-	ambiente.ambient_light_energy = h[3]
-	ambiente.ssao_enabled = calidad == 2 and RenderingServer.get_current_rendering_method()=="forward_plus"
-
+	entorno.ajustar_calidad(ambiente,sol,mundo,calidad,sombras)
 	if not ensayo_luz or hora_temporal>=0.:
 		_solar()
-	elif hora==NOCHE:
-		ambiente.ambient_light_color = Color("869fca")
-		ambiente.background_color = Color("192338")
-		sol.shadow_opacity = .42
+	else:
+		var h: Array = HORAS[hora]
+		sol.rotation_degrees = Vector3(h[0],h[1],0)
+		sol.light_energy = h[2]
+		sol.light_color = Color(h[4])
+		entorno.actualizar_preset(ambiente,sol,terreno.material,bosque,hora)
 	actualizar_faros()
+
 
 func ciclo() -> void:
 	hora_temporal = -1.
@@ -302,17 +331,9 @@ func ciclo() -> void:
 func _solar() -> void:
 	ultima_luz = reloj.segundos
 	var h := reloj.hora() if hora_temporal<0. else hora_temporal
-	var altura := -cos(TAU*h/24.)
-	var dia := smoothstep(-.22,.27,altura)
-	var luz := smoothstep(-.12,.48,altura)
-	var calidez := smoothstep(.03,.85,altura)
-	sol.rotation_degrees = Vector3(-7.-49.*maxf(altura,0.),-34.+92.*sin((h-12.)*PI/12.),0.)
-	sol.light_color = Color("a0bdea").lerp((Color("ffae75") if h<12. else Color("ff854d")).lerp(Color("fff1df"),calidez),dia)
-	sol.light_energy = lerpf(.115,.89,luz)
-	sol.shadow_opacity = lerpf(.42,.92,dia)
-	ambiente.ambient_light_energy = lerpf(.31,.49,dia)
-	ambiente.ambient_light_color = Color("869fca").lerp(Color("cbd2dd"),dia)
-	ambiente.background_color = Color("192338").lerp(Color("949786"),dia)
+	entorno.viento_nubes = direccion*tiempo*(.25+.35*viento)
+	entorno.actualizar(ambiente,sol,terreno.material,bosque,h)
+
 
 func actualizar_faros() -> void:
 	var modo := ensayo_faros if ensayo_faros>=0 else modo_faros
@@ -324,7 +345,9 @@ func actualizar_faros() -> void:
 	if editor and editor.is_inside_tree():
 		var nivel_noche := 1.0 if oscuro else 0.0
 		editor.fabrica.material.set_shader_parameter("noche",nivel_noche)
-		editor.mobiliario.actualizar_iluminacion(faros or oscuro,camara.foco)
+		var foco_luces := trafico.conductor.pose.origin if trafico and trafico.conductor else camara.foco
+		editor.actualizar_energia_visual()
+		editor.mobiliario.actualizar_iluminacion(oscuro,foco_luces,calidad)
 	if trafico:
 		flota.proyectar(trafico,mundo.get_camera_3d(),faros)
 
@@ -347,6 +370,8 @@ func _process(dt: float) -> void:
 		motor.mano = Input.is_action_pressed("pausa")
 		simular(minf(dt,.12))
 		perseguidora.seguir(flota.coches[motor.coche.id].transform,motor,dt)
+		editor.mobiliario.actualizar_lod_d3(motor.pose.origin,0.)
+		_mostrar_conduccion(motor,dt)
 		return
 	avanzar_cuadro(dt)
 	intervalo += dt
@@ -371,7 +396,12 @@ func _process(dt: float) -> void:
 			return
 	if camara.seguimiento>=0 and flota.coches[camara.seguimiento].visible:
 		camara.foco = flota.coches[camara.seguimiento].position
+	if camara.seguimiento<0 and mapa:
+		var altura := mapa.altura(camara.foco.x,camara.foco.z)
+		_foco_altura = altura if is_inf(_foco_altura) else lerpf(_foco_altura,altura,1.-exp(-8.*dt))
+		camara.foco.y = _foco_altura
 	camara.mover(dt)
+	editor.mobiliario.actualizar_lod_d3(camara.foco,camara.size)
 	if pausado and faros:
 		flota.proyectar(trafico,camara,true)
 
@@ -388,7 +418,10 @@ func simular(dt: float) -> void:
 		_solar()
 		actualizar_faros()
 	if editor.ciudad:
+		var avance := editor.ciudad.avance_obras
 		editor.ciudad.avanzar(dt)
+		if avance!=editor.ciudad.avance_obras:
+			editor.fabrica.material.set_shader_parameter("reloj_obra",tiempo)
 	if trafico.resto+dt+1e-10>=2.*Transito.PASO:
 		trafico.avanzar(dt-Transito.PASO,reloj.hora())
 		flota.registrar_penultima(trafico)
@@ -431,6 +464,46 @@ func _seleccionar(pos: Vector2) -> bool:
 	return true
 
 
+func _montar_hud_conduccion() -> void:
+	var capa_hud := CanvasLayer.new()
+	capa_hud.layer = 5
+	add_child(capa_hud)
+	capa_hud.add_child(hud_conduccion)
+	hud_conduccion.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud_conduccion.theme = EstiloConduccion.tema(true)
+	hud_conduccion.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	hud_conduccion.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	hud_conduccion.position.x = 22.
+	hud_conduccion.offset_bottom = -22.
+	hud_conduccion.offset_top = -22.
+	EstiloConduccion.cristal(hud_conduccion,self,13,8,10,.74)
+	var textos := VBoxContainer.new()
+	textos.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud_conduccion.add_child(textos)
+	for texto: Label in [velocimetro,aviso_conduccion,ayuda_conduccion]:
+		texto.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		textos.add_child(texto)
+	velocimetro.add_theme_font_size_override("font_size",21)
+	ayuda_conduccion.text = "F  Salir     R  Recuperar"
+	hud_conduccion.hide()
+
+
+func _mostrar_conduccion(motor: RefCounted,dt: float) -> void:
+	_velocidad_hud = lerpf(_velocidad_hud,motor.velocidad.length()*3.6,1.-exp(-12.*dt))
+	_ayuda_restante = maxf(0.,_ayuda_restante-dt)
+	var opacidad := smoothstep(0.,.75,_ayuda_restante)
+	aviso_conduccion.modulate.a = opacidad
+	ayuda_conduccion.modulate.a = opacidad
+	aviso_conduccion.visible = opacidad>0.
+	ayuda_conduccion.visible = opacidad>0.
+	_actualizar_hud -= dt
+	if _actualizar_hud>0.:
+		return
+	_actualizar_hud = .095
+	var estado := "  ·  Freno de mano" if motor.mano else ("  ·  Reversa" if motor.retroceso else "")
+	velocimetro.text = "%d km/h%s"%[roundi(_velocidad_hud),estado]
+
+
 func _conducir() -> void:
 	var coche := flota.coches[seleccionado]
 	if not coche.visible or trafico.esta_en_reserva(seleccionado):
@@ -449,7 +522,18 @@ func _conducir() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	trafico.tomar(seleccionado,coche.transform,bosque.seleccionar)
 	flota.sincronizar(seleccionado,coche.transform)
-	_seguir_coche(coche)
+	perseguidora.iniciar(coche.transform,coche.get_aabb())
+	perseguidora.descender(camara)
+	perseguidora.seguir(coche.transform,trafico.conductor,0.)
+	perseguidora.make_current()
+	entorno.ajustar_camara(ambiente,mundo)
+	_velocidad_hud = trafico.conductor.velocidad.length()*3.6
+	_ayuda_restante = 5.
+	_actualizar_hud = 0.
+	aviso_conduccion.text = Transito.NOMBRES[trafico.flota[seleccionado].tipo]
+	hud_conduccion.show()
+	_mostrar_conduccion(trafico.conductor,0.)
+	actualizar_faros()
 
 
 func _seguir_coche(coche: MeshInstance3D) -> void:
@@ -462,9 +546,12 @@ func _seguir_coche(coche: MeshInstance3D) -> void:
 func _abandonar() -> void:
 	var t := flota.coches[seleccionado].transform
 	trafico.soltar(t)
+	hud_conduccion.hide()
 	flota.sincronizar(seleccionado,t)
 	seleccionado = -1
 	camara.make_current()
+	camara.regreso()
+	entorno.ajustar_camara(ambiente,mundo)
 	Input.mouse_mode = raton_previo
 	soltar_teclas = Input.get_vector("oeste","este","norte","sur")!=Vector2.ZERO
 	if raton_previo==Input.MOUSE_MODE_VISIBLE:
@@ -473,6 +560,7 @@ func _abandonar() -> void:
 	pausado = pausa_previa
 	mando_tiempo.actualizar()
 	menu.cambios = true
+	menu.notificar("Control devuelto al mundo")
 	actualizar_faros()
 
 

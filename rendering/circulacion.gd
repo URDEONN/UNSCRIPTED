@@ -18,6 +18,7 @@ var taller := Taller.new()
 var material := ShaderMaterial.new()
 var previas: Array[Transform3D] = []
 var actuales: Array[Transform3D] = []
+var jugador_anterior := -1
 var frenos_cache: PackedByteArray = PackedByteArray()
 var instante := -1.
 
@@ -38,6 +39,7 @@ static func color_para(semilla: int,id: int,tipo: int) -> Variant:
 
 
 func montar(datos: Transito) -> void:
+	jugador_anterior = -1
 	for coche in coches:
 		coche.free()
 	coches.clear()
@@ -104,6 +106,14 @@ func sincronizar(id: int,t: Transform3D) -> void:
 func actualizar(datos: Transito) -> void:
 	# Interpolar dos poses confirmadas evita extrapolar un paso al frenar.
 	# Si se recorrieron varios pasos en bloque, no cortar una curva larga.
+	var motor := datos.conductor
+	var id_jugador := motor.coche.id if motor else -1
+	if id_jugador!=jugador_anterior:
+		if jugador_anterior>=0:
+			coches[jugador_anterior].set_instance_shader_parameter("ruedas",Vector2.ZERO)
+		if id_jugador>=0:
+			coches[id_jugador].set_instance_shader_parameter("ancho_eje",motor.coche.mitad.y-.09)
+		jugador_anterior = id_jugador
 	var cambio := instante!=datos.reloj
 	var consecutivo := is_equal_approx(datos.reloj-instante,Transito.PASO)
 	var fraccion := clampf(datos.resto/Transito.PASO,0.,1.)
@@ -119,14 +129,20 @@ func actualizar(datos: Transito) -> void:
 			var salto := pose.origin.distance_to(actuales[v.id].origin)>24.
 			previas[v.id] = actuales[v.id] if consecutivo and not salto else pose
 			actuales[v.id] = pose
-		var f_val: int = 1 if v.frenando else 0
+		var jugador := id_jugador==v.id
+		var f_val := int(v.frenando)+2*int(jugador and motor.retroceso)
 		if frenos_cache.size()<=v.id:
 			frenos_cache.resize(datos.flota.size())
 			frenos_cache.fill(255)
 		if frenos_cache[v.id]!=f_val:
 			frenos_cache[v.id] = f_val
-			coche.set_instance_shader_parameter("freno",float(f_val))
-		coche.transform = previas[v.id].interpolate_with(actuales[v.id],fraccion)
+			coche.set_instance_shader_parameter("freno",float(f_val & 1))
+			coche.set_instance_shader_parameter("reversa",float(f_val >> 1))
+		var t := previas[v.id].interpolate_with(actuales[v.id],fraccion)
+		if jugador:
+			coche.set_instance_shader_parameter("ruedas",Vector2(motor.rueda_giro,-motor.volante*.39))
+			t.basis *= Basis(Vector3.RIGHT,motor.cabeceo)*Basis(Vector3.BACK,motor.balanceo)
+		coche.transform = t
 		if datos.mapa.lineal:
 			var p := coche.transform.origin
 			coche.visible = absf(p.x)<=256.25 and absf(p.z)<=256.25

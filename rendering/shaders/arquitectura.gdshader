@@ -1,7 +1,13 @@
 shader_type spatial;
 render_mode cull_disabled, diffuse_lambert;
+#define NUBE_ESPECULAR
+#include "res://rendering/shaders/nube_solar.gdshaderinc"
 uniform float noche : hint_range(0.0, 1.0) = 0.0;
+instance uniform bool edificio_energizado = true;
 uniform float hora_solar : hint_range(0.0, 24.0) = 22.0;
+instance uniform float obra_inicio = -1e4;
+uniform float reloj_obra = 0.;
+varying float colocacion_obra;
 varying vec3 local;
 varying vec3 mundo_obj;
 varying vec2 uv_arq;
@@ -12,10 +18,19 @@ float hash21(vec2 p){
 }
 void vertex(){
 	local=VERTEX;
+	colocacion_obra=1.0;
+	if(UV.x<-9.){
+		float transcurso=reloj_obra-obra_inicio-UV.y;
+		colocacion_obra=smoothstep(0.,.42,transcurso);
+		float base=-16.-UV.x;
+		VERTEX.y=mix(base,VERTEX.y,colocacion_obra);
+	}
+	posicion_solar=(MODEL_MATRIX*vec4(VERTEX,1.0)).xyz;
 	uv_arq=UV;
 	mundo_obj=(MODEL_MATRIX*vec4(0.0,0.0,0.0,1.0)).xyz;
 }
 void fragment(){
+	if(colocacion_obra<.012){ discard; }
 	vec2 p=vec2(local.x+local.z,local.y);
 	int tipo=int(round(COLOR.a*10.));
 	float grano=hash21(floor((p+local.xz)*13.));
@@ -47,7 +62,7 @@ void fragment(){
 		ROUGHNESS=.24;
 		float fres=1.-abs(dot(NORMAL,VIEW));
 		valor+=.34*fres+.10*sin(2.4*local.y+veta);
-		if(noche>0.01){
+		if(noche>0.01 && edificio_energizado){
 			vec2 win_id;
 			vec2 win_uv;
 			if(uv_arq.x>=0.0){
@@ -84,9 +99,15 @@ void fragment(){
 	}else if(tipo==7){
 		vec2 losa=local.xz/2.1;
 		valor-=escala*.16*step(.974,max(fract(losa.x),fract(losa.y)));
-		valor*=.75+.25*smoothstep(.01,.4,local.y);
+		float poro=grano-.5;
+		float humedad=(1.-smoothstep(.03,.52,local.y))*(.65+.35*veta);
+		valor*=1.-.23*humedad;
+		valor+=.05*poro*escala+.08*(veta-.5)*medio;
+		ROUGHNESS=mix(.83,.94,humedad);
 	}else if(tipo==8){
-		ROUGHNESS=.57;
+		float cepillado=hash21(floor(vec2(local.x+local.z,local.y)*vec2(19.,2.5)));
+		valor+=.075*escala*(cepillado-.5);
+		ROUGHNESS=mix(.49,.65,veta);
 		METALLIC=.25;
 	}else if(tipo==9){
 		valor+=.12*grano;

@@ -63,7 +63,7 @@ func _ejes(g: Geo,eje: float,w: float,radio: float,ejes: int,llanta: String,dobl
 	var zt := z_tras if z_tras!=0.0 else eje
 	for lado: int in [-1,1]:
 		var px := lado*(w-.09)
-		C.rueda(g,Vector3(px,radio,zd),radio,lado,llanta,false)
+		C.rueda(g,Vector3(px,radio,zd),radio,lado,llanta,false,true)
 		C.arco_rueda(g,Vector3(px,radio,zd),radio,lado,resaltar)
 		C.rueda(g,Vector3(px,radio,zt),radio,lado,llanta,doble_tras)
 		C.arco_rueda(g,Vector3(px,radio,zt),radio,lado,resaltar)
@@ -281,7 +281,7 @@ func _bus(g: Geo,def: Dictionary,v: Dictionary,l: float,eje: float,w: float,h: f
 		for lado: int in [-1,1]:
 			var px := lado*(w-.10)
 			for z: float in [-eje+.9,.15,l-1.95]:
-				C.rueda(g,Vector3(px,radio,z),radio,lado,v.llanta,z>.0)
+				C.rueda(g,Vector3(px,radio,z),radio,lado,v.llanta,z>.0,z== -eje+.9)
 				C.arco_rueda(g,Vector3(px,radio,z),radio,lado,false)
 	else:
 		_bus_cuerpo(g,-l,l,w,h,techo,franja,franja_baja,C.CREMA,vidrio,dos_pisos)

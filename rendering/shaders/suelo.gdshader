@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode diffuse_lambert, specular_disabled;
+#include "res://rendering/shaders/nube_solar.gdshaderinc"
 uniform int depurar = 0;
 uniform bool reticula = false;
 uniform sampler2D pavimento_mapa : filter_nearest, repeat_disable;
@@ -23,6 +24,7 @@ float ruido(vec2 p) {
 }
 void vertex(){
 	metros=VERTEX.xz;
+	posicion_solar=(MODEL_MATRIX*vec4(VERTEX,1.)).xyz;
 	ruta=CUSTOM0;
 	pintura=CUSTOM1;
 	inclinacion=length(NORMAL.xz)/max(.001,NORMAL.y);
@@ -69,7 +71,10 @@ void fragment(){
 	prado+=.038*floor((parche-.72)*6.)+.046*(matas-.5);
 	float tierra=smoothstep(.62,.78,1.12-hierba-agua*.45+barro*.2-.22*matas);
 	vec3 tierra_rgb=vec3(.417,.349,.24)*(.76+barro*.29+grano*.14);
-	vec3 c=mix(prado,tierra_rgb,tierra*.85);
+	float ladera=smoothstep(.11,.43,inclinacion);
+	prado*=mix(1.,.88,ladera);
+	float suelo_expuesto=max(tierra*.85,ladera*(.22+.32*matas));
+	vec3 c=mix(prado,tierra_rgb,suelo_expuesto);
 	int pid=0;
 	if(usar_pavimento){
 		vec2 uv_pav=(metros+vec2(256.0))/512.0;
@@ -153,9 +158,14 @@ void fragment(){
 		float parches=ruido(p*vec2(.4,.69)+barro*.19);
 		float corte=abs(ruido(metros*vec2(.58,1.25)+barro*.24)-.5);
 		float fisura=(1.-smoothstep(.004,.037,corte))*step(.63,parches)*step(.62,barro);
-		float valor=.26+.036*barro+.028*(grano-.5)+.013*floor(ruido(p*.25)*4.)
-			-.037*(1.-smoothstep(.04,.42,huella))-.048*step(.68,parches)-.078*fisura;
-		vec3 asfalto=vec3(valor,valor*.988,valor*.98);
+		float rodada=1.-smoothstep(.04,.42,huella);
+		float borde=smoothstep(2.64,3.48,d);
+		float reparacion=smoothstep(.66,.77,parches);
+		float piedra=(grano-.5)*mix(.029,.056,borde);
+		float valor=.263+.028*barro+piedra+.012*floor(ruido(p*.25)*4.)
+			-.030*rodada-.035*reparacion-.062*fisura;
+		vec3 asfalto=vec3(valor*.99,valor,valor*1.035);
+		asfalto=mix(asfalto,tierra_rgb,.13*borde*(.64+.36*matas));
 		float raya=marcas_viales(d,ruta.x);
 		if(rural<1. && min(min(UV2.x,ripio),ruta.x)>5.)
 			raya=(1.-smoothstep(.064,.134,rural))*step(.24,UV.y);

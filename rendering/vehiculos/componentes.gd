@@ -25,6 +25,7 @@ const NARANJA_REF := Color("d9762e")
 const VIDRIO := Color(.115,.165,.212,.52)
 const VIDRIO_OSC := Color(.07,.095,.12,.52)
 const FRENO := Color(.58,.083,.04,.08)
+const REVERSA := Color(.63,.61,.55,.40)
 const FARO := Color(.82,.79,.64,.29)
 
 static func pintar(c: Color, alfa := .84) -> Color:
@@ -76,7 +77,8 @@ static func caja_inclinada(g: Geo,z0: float,z1: float,y0: float,y1: float,w0: fl
 	var _unused := a0.size()+a1.size()
 
 ## Rueda con 4 diseños de llanta: acero, aleacion, deportiva, industrial.
-static func rueda(g: Geo,p: Vector3,radio: float,signo: int,llanta := "acero",doble := false) -> void:
+static func rueda(g: Geo,p: Vector3,radio: float,signo: int,llanta := "acero",doble := false,delantera := false) -> void:
+	var primero := g.puntos.size()
 	var eje := Vector3.RIGHT*signo
 	var ancho := .24 if llanta=="industrial" else (.23 if llanta=="deportiva" else .19)
 	var lados := 10 if llanta=="industrial" else 12
@@ -108,6 +110,9 @@ static func rueda(g: Geo,p: Vector3,radio: float,signo: int,llanta := "acero",do
 	if doble:
 		var p2 := p-eje*(ancho*1.12)
 		g.vara(p2-eje*(ancho*.85),p2+eje*(ancho*.45),radio,radio,CAUCHO,lados)
+
+	for i in range(primero,g.puntos.size()):
+		g.uv[i] = Vector2((6. if delantera else 4.)+p.y,p.z)
 
 ## Paso de rueda / guardabarros oscuro alrededor de cada llanta.
 static func arco_rueda(g: Geo,p: Vector3,radio: float,signo: int,resaltado := false) -> void:
@@ -192,6 +197,8 @@ static func opticas(g: Geo,estilo: String,w: float,h: float,l: float,yf_mod := 0
 				pieza(g,Vector3(lado*w*.86,yf,-l-.008),Vector3(.09,.15,.085),AMBAR)
 				pieza(g,Vector3(lado*w*.70,yt,l+.024),Vector3(.36,.24,.13),FRENO)
 				pieza(g,Vector3(lado*w*.87,yt+.05,l+.02),Vector3(.10,.12,.11),AMBAR)
+
+		pieza(g,Vector3(lado*w*.38,yt,l+.023),Vector3(.095,.055,.08),REVERSA)
 
 ## Parachoques según estilo de vehículo.
 static func parachoques(g: Geo,estilo: String,w: float,l: float,h_del := .41,h_tra := .40) -> void:

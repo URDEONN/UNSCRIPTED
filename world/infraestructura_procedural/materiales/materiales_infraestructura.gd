@@ -33,7 +33,7 @@ const RUSTICO := Color("6e5236")
 const ZINC := Color("838b91")
 
 static var _material: ShaderMaterial = null
-static var _mat_vidrio: StandardMaterial3D = null
+static var _mat_vidrio: ShaderMaterial = null
 static var _mat_agua: ShaderMaterial = null
 static var _cache_led := {}
 
@@ -47,15 +47,10 @@ static func material() -> ShaderMaterial:
 
 
 ## Vidrio / policarbonato translucido para paraderos y globos de luminarias (sin brillo de ventana de edificio).
-static func material_vidrio_translucido() -> StandardMaterial3D:
+static func material_vidrio_translucido() -> ShaderMaterial:
 	if _mat_vidrio == null:
-		_mat_vidrio = StandardMaterial3D.new()
-		_mat_vidrio.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		_mat_vidrio.albedo_color = Color(0.68, 0.78, 0.85, 0.34)
-		_mat_vidrio.roughness = 0.14
-		_mat_vidrio.metallic = 0.08
-		_mat_vidrio.cull_mode = BaseMaterial3D.CULL_DISABLED
-		_mat_vidrio.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+		_mat_vidrio = ShaderMaterial.new()
+		_mat_vidrio.shader = preload("res://rendering/shaders/vidrio_infraestructura.gdshader")
 	return _mat_vidrio
 
 

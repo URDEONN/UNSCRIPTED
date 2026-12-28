@@ -9,6 +9,13 @@ var nivel := 1
 var objetivo := 54.0
 var seguimiento := -1
 var arrastrando := false
+var _retorno := 0.
+var _tam_regreso := 0.
+
+
+func regreso() -> void:
+	_retorno = .30
+	_tam_regreso = size
 
 
 func restaurar() -> void:
@@ -50,6 +57,10 @@ func mover(dt: float) -> void:
 	_desplazar(velocidad*dt)
 	giro += Input.get_axis("derecha","izquierda")*66.0*dt
 	size = lerpf(size,objetivo,1.0-exp(-7.5*dt))
+	if _retorno>0.:
+		_retorno = maxf(0.,_retorno-dt)
+		var p := 1.-_retorno/.30
+		size = lerpf(_tam_regreso*.86,_tam_regreso,smoothstep(0.,1.,p))
 	actualizar()
 
 

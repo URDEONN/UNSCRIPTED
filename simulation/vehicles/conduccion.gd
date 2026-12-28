@@ -111,8 +111,8 @@ func _init(m: Mapa,id: int,tipo: int,inicio: Transform3D,rapidez: float,troncos:
 	_radio_rueda = maxf(.18,float(modelo.radio))
 	_radio = float(perfil.radio_giro)*.83
 	_peso = clampf(float(modelo.largo)/4.6+float(modelo.techo)*.13-.19,.74,2.6)
-	_aceleracion = clampf(float(modelo.acel_base)*3.55,3.4,10.8)
-	_freno = clampf(float(modelo.freno_base)*2.35,7.0,14.5)
+	_aceleracion = clampf(float(modelo.acel_base)*3.55/pow(_peso,.28),3.1,10.8)
+	_freno = clampf(float(modelo.freno_base)*2.35/pow(_peso,.21),6.8,14.5)
 	_vmax = clampf(32.*float(modelo.get("max_vel_factor",1.)),21.,44.)
 	arboles = troncos
 	for o: Dictionary in objetos.values():
