@@ -676,7 +676,7 @@ static func cerco_solido_local(tipo: String, variante: int) -> Array[Dictionary]
 	if xb - xa < 0.5:
 		return r
 	r.append({"id": "cerco_frente", "centro": Vector2((xa + xb) * .5, z),
-		"tam": Vector2(xb - xa, 0.5), "alto": 1.7})
+		"tam": Vector2(xb - xa, 0.5), "alto": 1.7, "etapa_minima": 5, "es_edificio": false})
 	return r
 
 static func accesos_peatonales_locales(tipo: String, variante: int) -> Array[Dictionary]:

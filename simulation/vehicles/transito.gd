@@ -211,7 +211,10 @@ func _init(
 		unidades = clampi(roundi(mapa.longitud/1000.*densidad),1,512)
 	if lineal:
 		unidades = mini(unidades,maxi(2,floori((mapa.longitud-8.)/10.5)))
-	var ids_compatibles: Array[int] = Perfiles.ids_compatibles_con_via("rural", 3.5, 22.0, 99.0)
+	var ids_compatibles: Array[int] = []
+	for def: Dictionary in Cat.pool_civil():
+		if Perfiles.es_compatible_con_via(def, "rural", 3.5, 22.0, 99.0):
+			ids_compatibles.append(int(def.id))
 	var filas: Array = [[],[]]
 	for si in 2:
 		var signo: int = 1 if si==0 else -1

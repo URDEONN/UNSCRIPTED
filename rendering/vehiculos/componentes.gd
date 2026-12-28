@@ -293,7 +293,7 @@ static func parrilla(m: M, estilo: String, w: float, y: float, z_frente: float, 
 
 
 ## ─── Ópticas delanteras y traseras V2 (7 estilos) ───
-static func opticas_delanteras(m: M, estilo: String, w: float, y: float, z_frente: float, lod := 0) -> void:
+static func opticas_delanteras(m: M, estilo: String, w: float, y: float, z_frente: float, lod := 0, intermitente_redondo := Vector2(.82, -.08)) -> void:
 	var z := z_frente - 0.010
 	for lado: int in [-1, 1]:
 		var s := float(lado)
@@ -302,7 +302,7 @@ static func opticas_delanteras(m: M, estilo: String, w: float, y: float, z_frent
 				var c := Vector3(s * w * 0.66, y, z)
 				m.disco_z(c, 0.138, 0.038, CROMO, -1.0, 12 if lod == 0 else 8)
 				m.disco_z(c + Vector3(0.0, 0.0, -0.018), 0.115, 0.026, FARO, -1.0, 12 if lod == 0 else 8)
-				m.caja(Vector3(s * w * 0.82, y - 0.08, z + 0.005), Vector3(0.11, 0.065, 0.032), AMBAR)
+				m.caja(Vector3(s * w * intermitente_redondo.x, y + intermitente_redondo.y, z + 0.005), Vector3(0.11, 0.065, 0.032), AMBAR)
 			"doble":
 				for dx: float in [-0.095, 0.095]:
 					var c := Vector3(s * (w * 0.66 + dx), y, z)

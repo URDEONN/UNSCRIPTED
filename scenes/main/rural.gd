@@ -135,7 +135,7 @@ func _ready() -> void:
 	mundo.add_child(cielo)
 	mundo.add_child(sol)
 	entorno.configurar(ambiente,sol,mundo)
-	entorno.conectar_receptores(editor.fabrica.material,editor.mobiliario.material,flota.material)
+	entorno.conectar_receptores(editor.fabrica.material,editor.mobiliario.material,flota.material,flota.material_vidrio)
 	iluminar()
 	_montar_hud_conduccion()
 	add_child(interfaz)

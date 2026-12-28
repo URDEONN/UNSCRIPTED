@@ -441,6 +441,8 @@ func _obstaculos_electricos() -> Array:
 		var desc := CatEdif.descriptor(tipo_o, var_o)
 		var es_abierto_o := bool(desc.get("es_abierto", false))
 		for hs: Dictionary in desc.get("huella_solida", []):
+			if int(o.etapa) < int(hs.get("etapa_minima", 2)):
+				continue
 			var centro_m := CatEdif.local_a_mundo_2d(o, hs.get("centro", Vector2.ZERO) as Vector2)
 			obs.append({
 				"id": int(o.id),
@@ -448,7 +450,7 @@ func _obstaculos_electricos() -> Array:
 				"tam": hs.get("tam", o.tam) as Vector2,
 				"giro": float(o.get("giro", 0.0)),
 				"alto": float(hs.get("alto", 6.0)),
-				"es_edificio": not es_abierto_o or tipo_o == "P11",
+				"es_edificio": bool(hs.get("es_edificio", not es_abierto_o or tipo_o == "P11")),
 				"nombre": tipo_o,
 			})
 	for se: Dictionary in _subestaciones_locales:

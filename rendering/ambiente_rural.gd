@@ -79,8 +79,8 @@ func _montar_fondo(mundo: SubViewport) -> void:
 	mundo.add_child(fondo)
 
 
-func conectar_receptores(arquitectura: ShaderMaterial, infraestructura: ShaderMaterial, vehiculos: ShaderMaterial) -> void:
-	_receptores = [arquitectura, infraestructura, vehiculos, MaterialesInfraestructura.material_vidrio_translucido()]
+func conectar_receptores(arquitectura: ShaderMaterial, infraestructura: ShaderMaterial, vehiculos: ShaderMaterial, cristales: ShaderMaterial) -> void:
+	_receptores = [arquitectura, infraestructura, vehiculos, cristales, MaterialesInfraestructura.material_vidrio_translucido()]
 
 
 func configurar_ensayo(valores: Dictionary) -> void:

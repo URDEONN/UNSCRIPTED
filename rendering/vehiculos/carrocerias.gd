@@ -946,7 +946,7 @@ static func _kombi(m: M, def: Dictionary, v: Dictionary, p: Dictionary, lod: int
 			m.caja(Vector3(sx * w * 0.95, (h + yr - 0.18) * 0.5, z), Vector3(0.08, yr - h - 0.16, 0.12), C.CREMA)
 	Interior.construir(m, p, lod)
 	_ejes_v2(m, p, v, 2, false, lod)
-	C.opticas_delanteras(m, "redonda", w, h * 0.66, -l, lod)
+	C.opticas_delanteras(m, "redonda", w, h * 0.66, -l, lod, Vector2(.91, -.12))
 	C.opticas_traseras(m, "rect", w, h * 0.66, l, lod)
 	_parachoques_esculpido(m, p, lod, color_alto)
 	if "barras" in v.accesorios:

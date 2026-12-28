@@ -144,7 +144,7 @@ func _despejar(foco: Vector3,rayo: Vector3,largo: float,motor: Motor) -> float:
 	var plano := Vector2(rayo.x,rayo.z)
 	var libre := largo
 	for caja in motor.obstaculos:
-		if not caja.obra.is_empty() and caja.obra.etapa<3:
+		if not caja.activa():
 			continue
 		var delta := origen-caja.centro
 		if delta.length_squared()>(libre+caja.radio+1.)**2:

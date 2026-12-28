@@ -38,7 +38,6 @@ var _cristal_nodos: Array[MeshInstance3D] = []
 var _lod1_nodos: Array[MeshInstance3D] = []
 var _rueda_giro: PackedFloat32Array = PackedFloat32Array()
 var _frame_lod := 0
-var _nube_sync := 0
 
 
 func _init() -> void:
@@ -223,14 +222,6 @@ func sincronizar(id: int, t: Transform3D) -> void:
 
 
 func actualizar(datos: Transito) -> void:
-	# Sincronizar sombra de nube hacia el material translúcido periódicamente (sin tocar ambiente_rural.gd).
-	_nube_sync += 1
-	if _nube_sync >= 30:
-		_nube_sync = 0
-		var nube: Variant = material.get_shader_parameter("nube_solar")
-		if nube != null:
-			material_vidrio.set_shader_parameter("nube_solar", nube)
-
 	var motor := datos.conductor
 	var id_jugador := motor.coche.id if motor else -1
 	if id_jugador != jugador_anterior:

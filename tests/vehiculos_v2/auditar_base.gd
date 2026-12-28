@@ -88,5 +88,9 @@ func _ejecutar() -> void:
 		var arr := m.surface_get_arrays(0)
 		var tris: int = arr[Mesh.ARRAY_INDEX].size() / 3 if arr[Mesh.ARRAY_INDEX] else arr[Mesh.ARRAY_VERTEX].size() / 3
 		print("BASE_TRIS id=%02d (%s): %d tris, surfs=%d" % [pid, Cat.obtener(pid).nombre, tris, m.get_surface_count()])
+	if not excluidos_en_flota.is_empty():
+		push_error("La flota automatica contiene modelos con trafico=false.")
+		quit(1)
+		return
 	print("AUDITORIA_BASE_OK")
 	quit(0)

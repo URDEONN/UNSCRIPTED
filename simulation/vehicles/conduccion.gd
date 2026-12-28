@@ -22,6 +22,7 @@ class Caja:
 	var altura := 1.5
 	var base := 0.
 	var obra: Dictionary = {}
+	var etapa_minima := 3
 
 	func _init(p: Vector2,dir: Vector2,tam: Vector2,indice := -1) -> void:
 		centro = p
@@ -29,6 +30,9 @@ class Caja:
 		mitad = tam
 		radio = tam.length()
 		id = indice
+
+	func activa() -> bool:
+		return obra.is_empty() or int(obra.etapa) >= etapa_minima
 
 	func extension(n: Vector2) -> float:
 		return absf(n.dot(eje))*mitad.x+absf(n.cross(eje))*mitad.y
@@ -165,11 +169,12 @@ func colocar(t: Transform3D) -> void:
 	_apoyar(0.)
 
 
-func _agregar(p: Vector2, eje: Vector2, mitad: Vector2, alto: float, obra := {}) -> void:
+func _agregar(p: Vector2, eje: Vector2, mitad: Vector2, alto: float, obra := {}, etapa_minima := 3) -> void:
 	var caja := Caja.new(p,eje,mitad)
 	caja.altura = alto
 	caja.base = float(obra.get("cota",mapa.altura(p.x,p.y)))
 	caja.obra = obra
+	caja.etapa_minima = etapa_minima
 	var radio := Vector2.ONE*caja.radio
 	var desde := Vector2i(((p-radio)/CELDA).floor())
 	var hasta := Vector2i(((p+radio)/CELDA).floor())
@@ -198,7 +203,7 @@ func _indexar() -> void:
 		var descriptor := CatEdif.descriptor(str(o.tipo),int(o.get("variante",0)))
 		for huella: Dictionary in descriptor.get("huella_solida",[]):
 			var p := CatEdif.local_a_mundo_2d(o,huella.centro)
-			_agregar(p,Vector2.from_angle(float(o.giro)),huella.tam*.5,float(huella.alto),o)
+			_agregar(p,Vector2.from_angle(float(o.giro)),huella.tam*.5,float(huella.alto),o,int(huella.get("etapa_minima",3)))
 	for o: Dictionary in ciudad.mobiliario.values():
 		var tipo := str(o.tipo)
 		var id := str(o.get("modelo_d3",""))
@@ -284,7 +289,7 @@ func puede_colocar(caja: Caja) -> bool:
 	for x in range(-1,2):
 		for z in range(-1,2):
 			for otra: Caja in _indice.get(region+Vector2i(x,z),[]):
-				if (otra.obra.is_empty() or otra.obra.etapa>=3) and caja.separacion(otra)!=Vector2.ZERO:
+				if otra.activa() and caja.separacion(otra)!=Vector2.ZERO:
 					return false
 	if arboles.is_valid():
 		for p: Vector2 in arboles.call(caja.centro,caja.radio+1.):
@@ -446,7 +451,7 @@ func _apoyar(dt: float) -> void:
 
 
 func _resolver(otra: Caja) -> void:
-	if not otra.obra.is_empty() and otra.obra.etapa < 3:
+	if not otra.activa():
 		return
 	var base := pose.origin.y
 	if base > otra.base + otra.altura + .15 or base + coche.altura < otra.base - .08:
