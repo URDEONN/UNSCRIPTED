@@ -4,6 +4,7 @@ extends Node3D
 ## esquinas redondeadas en cruces, rebajes vehiculares y soporte de 4 materiales.
 ## No se genera automáticamente en caminos de tierra ni rutas rurales.
 
+const Trazado = preload("res://world/urbanismo/vial_02e/trazado.gd")
 const Geo = preload("res://rendering/geometria.gd")
 const Ciudad = preload("res://simulation/urbanismo/ciudad.gd")
 const CatEdif = preload("res://simulation/urbanismo/catalogo_edificios.gd")
@@ -166,21 +167,7 @@ func _construir_via(ciudad: Ciudad, v: Dictionary, lado_cfg: String, ancho: floa
 	var largo: float = float(v.largo)
 	var radios := _radios_corte(ciudad, v)
 	var col_base := color_material(mat_nom)
-	# Muestreo adaptativo por curvatura (0.48 m en curvas, hasta 1.9 m en rectas).
-	var est: Array[float] = [0.0, largo]
-	var s_cur := 0.0
-	var dir_prev := (curva.sample_baked(minf(largo, 0.6)) - curva.sample_baked(0.0)).normalized()
-	while s_cur < largo - 0.1:
-		var s_t := minf(largo, s_cur + 1.4)
-		var d_t := (curva.sample_baked(minf(largo, s_t + 0.5)) - curva.sample_baked(maxf(0.0, s_t - 0.5))).normalized()
-		var curva_fuerte := absf(dir_prev.angle_to(d_t)) > 0.045
-		var paso := 0.48 if curva_fuerte else 1.8
-		var s_sig := minf(largo, s_cur + paso)
-		if s_sig - s_cur < 0.08:
-			break
-		est.append(s_sig)
-		dir_prev = d_t
-		s_cur = s_sig
+	var est: Array[float] = []
 	for k: Vector2i in v.cortes:
 		var sc := float(v.cortes[k])
 		var rb := float(radios.get(k, 3.95))
@@ -194,11 +181,7 @@ func _construir_via(ciudad: Ciudad, v: Dictionary, lado_cfg: String, ancho: floa
 		for d_off: float in [-r_rb - 0.5, -r_rb, r_rb, r_rb + 0.5]:
 			var s_e := clampf(s_rb + d_off, 0.05, largo - 0.05)
 			est.append(s_e)
-	est.sort()
-	var estaciones: Array[float] = []
-	for st: float in est:
-		if estaciones.is_empty() or st - estaciones.back() > 0.04:
-			estaciones.append(st)
+	var estaciones := Trazado.estaciones(curva, est, ciudad.altura)
 
 	var lados: Array[float] = []
 	if lado_cfg in ["ambos", "derecha"]:
@@ -219,11 +202,9 @@ func _construir_via(ciudad: Ciudad, v: Dictionary, lado_cfg: String, ancho: floa
 		var factores: Array[float] = []
 		var valido: Array[bool] = []
 		for s: float in estaciones:
-			var c_pt := curva.sample_baked(s)
-			var dir := (curva.sample_baked(minf(largo, s + 0.5)) - curva.sample_baked(maxf(0.0, s - 0.5))).normalized()
-			if dir.length_squared() < 0.01:
-				dir = Vector2.RIGHT
-			var n := Ciudad.derecha_2d(dir) * lado
+			var m := Trazado.marco(curva, s)
+			var c_pt := m[0]
+			var n := m[2] * lado
 			var p_in := c_pt + n * (b_calzada + 0.02)
 			var p_ve := p_in + n * ancho_verde
 			var p_out := p_ve + n * ancho_piso

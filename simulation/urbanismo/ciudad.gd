@@ -1,4 +1,6 @@
 extends RefCounted
+
+const TrazadoVial = preload("res://world/urbanismo/vial_02e/trazado.gd")
 ## XZ en metros. El historial guarda altas, bajas y conversiones por trazado. Las aristas se derivan de las vías.
 signal cambio(objeto: Dictionary, alta: bool)
 signal etapa(obra: Dictionary)
@@ -170,6 +172,13 @@ func cerca(p: Vector2) -> Dictionary:
 
 func altura(p: Vector2) -> float:
 	return mapa.altura(p.x,p.y)
+
+## Borde de la calzada, borde exterior y altura en metros sobre una via existente.
+func seccion_vial(id: int, estacion: float, lado: float) -> Dictionary:
+	if not vias.has(id) or not is_finite(estacion) or not is_finite(lado):
+		return {}
+	return TrazadoVial.seccion(vias[id], clampf(estacion, 0.0, float(vias[id].largo)), lado, altura)
+
 
 func trazar(a: Vector2,b: Vector2,tipo := "Calle",control := Vector2.INF,recuperando := false,perfil := "doble",inversa := false) -> Dictionary:
 	if not PERFILES.has(tipo) or not a.is_finite() or not b.is_finite() or (control!=Vector2.INF and not control.is_finite()):
