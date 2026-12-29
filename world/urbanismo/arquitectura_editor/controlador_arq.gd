@@ -266,6 +266,7 @@ func cargar_documento(nuevo_doc: Dictionary, registrar_undo := false) -> void:
 	Topo.recalcular_todo(doc)
 	nivel_activo = clampi(0, 0, maxi(0, doc.get("plantas", []).size() - 1))
 	seleccion.clear()
+	_mensaje_estado = ""
 	_cancelar_trazo()
 	reconstruir_todo()
 	estado_cambiado.emit()
@@ -361,6 +362,7 @@ func agregar_pared(a: Vector2, b: Vector2, nivel := -1, altura := -1.0, grosor :
 	var ci := color_muro_int if color_int.r < 0.0 else Materiales.aplicar_alfa_muro(mi, color_int)
 	var res := Topo.insertar_pared(doc, pl, a, b, alt, gr, me, ce, mi, ci)
 	if bool(res["ok"]):
+		_mensaje_estado = ""
 		Topo.recalcular_habitaciones(doc, pl)
 		reconstruir_planta(n)
 		reconstruir_techos_si_auto()

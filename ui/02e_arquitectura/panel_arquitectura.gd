@@ -80,22 +80,22 @@ func _construir_barra_superior() -> void:
 	add_child(_panel_sup)
 
 	var h := HBoxContainer.new()
-	h.add_theme_constant_override("separation", 8)
+	h.add_theme_constant_override("separation", 5)
 	_panel_sup.add_child(h)
 
-	var titulo := Estilo.rotulo("CONSTRUCTOR ARQUITECTÓNICO", 20)
+	var titulo := Estilo.rotulo("CONSTRUCTOR 02E", 18)
 	titulo.add_theme_color_override("font_color", Estilo.SOL)
 	h.add_child(titulo)
 
 	var sep := VSeparator.new()
 	h.add_child(sep)
 
-	var btn_bajar := _boton_chico("Piso -", func() -> void: controlador.fijar_nivel_activo(controlador.nivel_activo - 1))
-	_lbl_piso.custom_minimum_size = Vector2(72, 0)
+	var btn_bajar := _boton_chico("−", func() -> void: controlador.fijar_nivel_activo(controlador.nivel_activo - 1))
+	_lbl_piso.custom_minimum_size = Vector2(64, 0)
 	_lbl_piso.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var btn_subir := _boton_chico("Piso +", func() -> void: controlador.fijar_nivel_activo(controlador.nivel_activo + 1))
-	var btn_nuevo_piso := _boton_chico("+ Planta", func() -> void: controlador.agregar_planta(false))
-	var btn_copiar_piso := _boton_chico("Copiar piso", func() -> void: controlador.agregar_planta(true))
+	var btn_subir := _boton_chico("+", func() -> void: controlador.fijar_nivel_activo(controlador.nivel_activo + 1))
+	var btn_nuevo_piso := _boton_chico("+Piso", func() -> void: controlador.agregar_planta(false))
+	var btn_copiar_piso := _boton_chico("Copiar", func() -> void: controlador.agregar_planta(true))
 	h.add_child(btn_bajar)
 	h.add_child(_lbl_piso)
 	h.add_child(btn_subir)
@@ -105,10 +105,10 @@ func _construir_barra_superior() -> void:
 	h.add_child(VSeparator.new())
 
 	_btn_techo = _boton_toggle("Techo", func(on: bool) -> void: controlador.fijar_mostrar_techo(on))
-	_btn_recorte = _boton_toggle("Recortar muros", func(on: bool) -> void: controlador.fijar_modo_paredes("recortadas" if on else "completas"))
+	_btn_recorte = _boton_toggle("Recorte", func(on: bool) -> void: controlador.fijar_modo_paredes("recortadas" if on else "completas"))
 	_btn_grid = _boton_toggle("Grid", func(on: bool) -> void: controlador.fijar_grid(on, -1.0, controlador.activar_grid))
-	_btn_snap = _boton_toggle("Ajuste", func(on: bool) -> void: controlador.fijar_grid(controlador.mostrar_grid, -1.0, on))
-	var btn_sup := _boton_chico("Vista sup.", func() -> void: solicitud_vista_superior.emit())
+	_btn_snap = _boton_toggle("Snap", func(on: bool) -> void: controlador.fijar_grid(controlador.mostrar_grid, -1.0, on))
+	var btn_sup := _boton_chico("Cenital", func() -> void: solicitud_vista_superior.emit())
 	h.add_child(_btn_techo)
 	h.add_child(_btn_recorte)
 	h.add_child(_btn_grid)

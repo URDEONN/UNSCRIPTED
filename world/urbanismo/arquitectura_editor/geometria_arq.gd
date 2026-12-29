@@ -34,14 +34,25 @@ class BufferMalla:
 	func tri(a: Vector3, b: Vector3, c: Vector3, col: Color, n := Vector3.ZERO, uv0 := UV_SOLIDO, uv1 := UV_SOLIDO, uv2 := UV_SOLIDO) -> void:
 		if not (_es_finito(a) and _es_finito(b) and _es_finito(c)):
 			return
-		var cr := (b - a).cross(c - a)
+		var cr := (c - a).cross(b - a)
 		if cr.length_squared() < 1e-9:
 			return
 		var nn := n.normalized() if n.length_squared() > 1e-6 else cr.normalized()
+		# En Godot 4 con cull_disabled, el winding frontal es horario desde fuera (cr.dot(nn) > 0).
+		# Si el winding apunta en contra de la normal deseada, invertir b/c evita que el shader invierta NORMAL.
+		var vb := b
+		var vc := c
+		var uvb := uv1
+		var uvc := uv2
+		if cr.dot(nn) < 0.0:
+			vb = c
+			vc = b
+			uvb = uv2
+			uvc = uv1
 		var base := puntos.size()
 		puntos.append(a)
-		puntos.append(b)
-		puntos.append(c)
+		puntos.append(vb)
+		puntos.append(vc)
 		colores.append(col)
 		colores.append(col)
 		colores.append(col)
@@ -49,8 +60,8 @@ class BufferMalla:
 		normales.append(nn)
 		normales.append(nn)
 		uvs.append(uv0)
-		uvs.append(uv1)
-		uvs.append(uv2)
+		uvs.append(uvb)
+		uvs.append(uvc)
 		indices.append(base)
 		indices.append(base + 1)
 		indices.append(base + 2)
@@ -62,11 +73,17 @@ class BufferMalla:
 		if cr.length_squared() < 1e-9:
 			return
 		var nn := n.normalized() if n.length_squared() > 1e-6 else cr.normalized()
+		var p1 := b
+		var p2 := c
+		var p3 := d
+		if cr.dot(nn) < 0.0:
+			p1 = d
+			p3 = b
 		var base := puntos.size()
 		puntos.append(a)
-		puntos.append(b)
-		puntos.append(c)
-		puntos.append(d)
+		puntos.append(p1)
+		puntos.append(p2)
+		puntos.append(p3)
 		for _k in 4:
 			colores.append(col)
 			normales.append(nn)
@@ -214,9 +231,23 @@ static func agregar_losa_poligonal(buf: BufferMalla, poli_base: PackedVector2Arr
 			var a := p[tris[i]]
 			var b := p[tris[i + 1]]
 			var c := p[tris[i + 2]]
-			buf.tri(Vector3(a.x, y_sup, a.y), Vector3(c.x, y_sup, c.y), Vector3(b.x, y_sup, b.y), col, Vector3.UP)
+			var va := Vector3(a.x, y_sup, a.y)
+			var vb := Vector3(b.x, y_sup, b.y)
+			var vc := Vector3(c.x, y_sup, c.y)
+			# Asegurar devanado CCW visto desde +Y (normal geométrica hacia arriba)
+			# para que cull_disabled en arquitectura.gdshader NO invierta NORMAL.
+			if (vc - va).cross(vb - va).y >= 0.0:
+				buf.tri(va, vc, vb, col, Vector3.UP)
+			else:
+				buf.tri(va, vb, vc, col, Vector3.UP)
 			if espesor > 0.005:
-				buf.tri(Vector3(a.x, y_inf, a.y), Vector3(b.x, y_inf, b.y), Vector3(c.x, y_inf, c.y), col_canto, Vector3.DOWN)
+				var ba := Vector3(a.x, y_inf, a.y)
+				var bb := Vector3(b.x, y_inf, b.y)
+				var bc := Vector3(c.x, y_inf, c.y)
+				if (bb - ba).cross(bc - ba).y <= 0.0:
+					buf.tri(ba, bb, bc, col_canto, Vector3.DOWN)
+				else:
+					buf.tri(ba, bc, bb, col_canto, Vector3.DOWN)
 			i += 3
 		if agregar_cantos and espesor > 0.005:
 			for j in p.size():
@@ -691,10 +722,18 @@ static func _construir_techo(buf: BufferMalla, doc: Dictionary, techo: Dictionar
 		var e3c: Vector3 = to_p.call(-hw - alero, -0.04, hd + alero)
 		var r0c: Vector3 = to_p.call(-rx, h_cumbrera, 0.0)
 		var r1c: Vector3 = to_p.call(rx, h_cumbrera, 0.0)
-		buf.quad(e3c, e2c, r1c, r0c, col)
-		buf.quad(e1c, e0c, r0c, r1c, col)
-		buf.tri(e0c, e3c, r0c, col.darkened(0.06))
-		buf.tri(e2c, e1c, r1c, col.darkened(0.06))
+		var n_izq := (e3c - e0c).cross(r0c - e0c).normalized()
+		if n_izq.y < 0.0: n_izq = -n_izq
+		var n_der := (e1c - e2c).cross(r1c - e2c).normalized()
+		if n_der.y < 0.0: n_der = -n_der
+		var n_sur := (e2c - e3c).cross(r0c - e3c).normalized()
+		if n_sur.y < 0.0: n_sur = -n_sur
+		var n_norte := (e0c - e1c).cross(r1c - e1c).normalized()
+		if n_norte.y < 0.0: n_norte = -n_norte
+		buf.quad(e3c, e2c, r1c, r0c, col, n_sur)
+		buf.quad(e1c, e0c, r0c, r1c, col, n_norte)
+		buf.tri(e0c, e3c, r0c, col.darkened(0.04), n_izq)
+		buf.tri(e2c, e1c, r1c, col.darkened(0.04), n_der)
 		# Soffit inferior para evitar huecos vistos desde abajo.
 		buf.quad(e0c + Vector3.DOWN * 0.12, e1c + Vector3.DOWN * 0.12, e2c + Vector3.DOWN * 0.12, e3c + Vector3.DOWN * 0.12, col_remate)
 		# Tapacanes

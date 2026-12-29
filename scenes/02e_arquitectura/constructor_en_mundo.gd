@@ -7,6 +7,9 @@ extends Node
 const Controlador = preload("res://world/urbanismo/arquitectura_editor/controlador_arq.gd")
 const PanelArq = preload("res://ui/02e_arquitectura/panel_arquitectura.gd")
 const Estilo = preload("res://ui/estilo_comarca.gd")
+const Planos = preload("res://world/urbanismo/arquitectura_editor/planos_arq.gd")
+const Miniaturas = preload("res://ui/02e_arquitectura/miniaturas_arq.gd")
+const Demos = preload("res://world/urbanismo/arquitectura_editor/demos_arq.gd")
 
 var barrio_escena: Node = null
 var controlador := Controlador.new()
@@ -33,6 +36,28 @@ func _montar_lanzador() -> void:
 	panel.montar(controlador)
 	panel.visible = false
 	panel.solicitud_cerrar.connect(cerrar_constructor)
+	panel.solicitud_guardar_plano.connect(func(nombre: String) -> void:
+		var img: Image = await Miniaturas.capturar_plano(self, controlador.doc, Vector2i(256, 160))
+		Planos.guardar_plano(controlador.doc, nombre, img)
+		panel.actualizar_lista_planos(Planos.listar_planos())
+	)
+	panel.solicitud_cargar_plano.connect(func(ruta: String) -> void:
+		var res := Planos.cargar_plano(ruta)
+		if bool(res["ok"]):
+			var ori: Vector3 = controlador.doc["parcela"]["origen_mundo"]
+			var giro := float(controlador.doc["parcela"]["giro"])
+			var copia := Planos.instanciar_copia(res["documento"], ori, giro)
+			if bool(copia["ok"]):
+				controlador.cargar_documento(copia["documento"], true)
+	)
+	panel.solicitud_cargar_demos.connect(func() -> void:
+		var ori_prev: Vector3 = controlador.doc["parcela"]["origen_mundo"]
+		Demos.construir_y_guardar_todas(controlador, true)
+		controlador.doc["parcela"]["origen_mundo"] = ori_prev
+		controlador.reconstruir_todo()
+		panel.actualizar_lista_planos(Planos.listar_planos())
+	)
+	panel.actualizar_lista_planos(Planos.listar_planos())
 	panel.solicitud_vista_superior.connect(func() -> void:
 		barrio_escena.camara.angulo = 84.0
 		barrio_escena.camara.actualizar()

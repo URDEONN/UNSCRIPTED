@@ -5,6 +5,9 @@ extends Node3D
 const Controlador = preload("res://world/urbanismo/arquitectura_editor/controlador_arq.gd")
 const PanelArq = preload("res://ui/02e_arquitectura/panel_arquitectura.gd")
 const Materiales = preload("res://world/urbanismo/arquitectura_editor/materiales_arq.gd")
+const Planos = preload("res://world/urbanismo/arquitectura_editor/planos_arq.gd")
+const Miniaturas = preload("res://ui/02e_arquitectura/miniaturas_arq.gd")
+const Demos = preload("res://world/urbanismo/arquitectura_editor/demos_arq.gd")
 
 var controlador := Controlador.new()
 var panel := PanelArq.new()
@@ -51,6 +54,53 @@ func _ready() -> void:
 	)
 	controlador.activar(_contexto())
 	controlador.fijar_grid(true, 0.50, true)
+	panel.solicitud_guardar_plano.connect(_on_guardar_plano)
+	panel.solicitud_cargar_plano.connect(_on_cargar_plano)
+	panel.solicitud_cargar_demos.connect(_on_cargar_demos)
+	panel.actualizar_lista_planos(Planos.listar_planos())
+	var args := OS.get_cmdline_user_args()
+	if "demos" in args:
+		_on_cargar_demos()
+	else:
+		for a: String in args:
+			if a.begins_with("plano="):
+				_on_cargar_plano(a.substr(6))
+
+
+func _on_guardar_plano(nombre: String) -> void:
+	var img: Image = await Miniaturas.capturar_plano(self, controlador.doc, Vector2i(256, 160))
+	Planos.guardar_plano(controlador.doc, nombre, img)
+	panel.actualizar_lista_planos(Planos.listar_planos())
+
+
+func _on_cargar_plano(ruta: String) -> void:
+	var res := Planos.cargar_plano(ruta)
+	if bool(res["ok"]):
+		controlador.cargar_documento(res["documento"], true)
+		var orig: Vector3 = controlador.doc["parcela"]["origen_mundo"]
+		enfocar(orig + Vector3(0, 1.5, 0), 26.0, -0.62, -0.58)
+
+
+func _on_cargar_demos() -> void:
+	var docs := Demos.construir_y_guardar_todas(controlador, true)
+	controlador.limpiar_viviendas_finalizadas()
+	var posiciones := [
+		Vector3(-28, 0, -18),
+		Vector3(0, 0, -18),
+		Vector3(28, 0, -18),
+		Vector3(-18, 0, 18),
+		Vector3(18, 0, 18),
+	]
+	for i in docs.size():
+		var d: Dictionary = docs[i]
+		d["parcela"]["origen_mundo"] = posiciones[i]
+		d["parcela"]["cota_base"] = float(posiciones[i].y) + (0.85 if i == 4 else 0.0)
+		if i == 0:
+			controlador.cargar_documento(d, false)
+		else:
+			controlador.instanciar_vivienda_finalizada(d, true)
+	panel.actualizar_lista_planos(Planos.listar_planos())
+	enfocar(Vector3(0, 1.0, 0), 62.0, -0.45, -0.65)
 
 
 func _contexto() -> Dictionary:
@@ -112,7 +162,7 @@ func _construir_suelo() -> void:
 			var p2 := Vector3(x1, terreno_obj.altura(x1, z1) - 0.34, z1)
 			var p3 := Vector3(x0, terreno_obj.altura(x0, z1) - 0.34, z1)
 			var n := (p2 - p0).cross(p1 - p0).normalized()
-			var col := Color(0.28, 0.39, 0.22) if ((ix + iz) % 2 == 0) else Color(0.26, 0.37, 0.21)
+			var col := Color(0.24, 0.34, 0.19) if ((ix + iz) % 2 == 0) else Color(0.22, 0.31, 0.18)
 			st.set_color(col)
 			st.set_normal(n)
 			st.add_vertex(p0)
