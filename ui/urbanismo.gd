@@ -65,6 +65,7 @@ var _preview_cable_mat := StandardMaterial3D.new()
 var vereda_lado_def := "ambos"
 var vereda_ancho_def := 1.5
 var vereda_mat_def := "hormigon"
+var vereda_franja_def := false
 var vereda_editando := false
 var vereda_tmp_cfg: Dictionary = {}
 var _preview_vereda_mesh := MeshInstance3D.new()
@@ -198,6 +199,8 @@ var resultado := ""
 var mostrar_hasta := 0
 const Catalogo = preload("res://ui/previews/catalogo.gd")
 const Ficha = preload("res://ui/previews/ficha.gd")
+var _miniaturas_viales := preload("res://ui/02e_vial/miniaturas.gd").new()
+var _fichas_calle: Dictionary[Ficha, bool] = {}
 var herramientas := preload("res://ui/herramientas.gd").new()
 
 func _exit_tree() -> void:
@@ -616,11 +619,12 @@ func boton(fila: Container,texto: String,accion: Callable) -> Button:
 	fila.add_child(b)
 	return b
 
-func ficha(texto: String,clave: String,accion: Callable) -> Ficha:
+func ficha(texto: String,clave: String,accion: Callable,textura: Texture2D = null) -> Ficha:
 	var b := Ficha.new()
 	b.ajustes = juego.preferencias
 	panel.add_child(b)
-	var textura := Catalogo.obtener(clave)
+	if textura == null:
+		textura = Catalogo.obtener(clave)
 	miniaturas[clave] = textura
 	b.preparar(textura,texto,clave)
 	b.pressed.connect(accion)
@@ -678,6 +682,7 @@ func _perfil() -> String:
 	return "doble" if not unica else ("unica" if estrecha else "par")
 
 func _vaciar_panel() -> void:
+	_fichas_calle.clear()
 	panel.custom_minimum_size.y = 0
 	for b in subbarra.get_children():
 		subbarra.remove_child(b)
@@ -686,16 +691,42 @@ func _vaciar_panel() -> void:
 		panel.remove_child(b)
 		b.queue_free()
 
+func _acera_miniatura(perfil: Dictionary) -> Dictionary:
+	if conversion:
+		return Ciudad.acera_defecto(perfil.tipo, perfil.perfil)
+	return {lado=vereda_lado_def, ancho=vereda_ancho_def, material=vereda_mat_def,
+		franja_verde=vereda_franja_def}
+
+func _ficha_vial(titulo: String, perfil: Dictionary, curvada: bool, accion: Callable) -> Ficha:
+	var clave := Catalogo.via(perfil.tipo, curvada, perfil.perfil, perfil.inversa)
+	var textura := _miniaturas_viales.obtener(perfil, curvada, _acera_miniatura(perfil))
+	var b := ficha(titulo, clave, accion, textura)
+	if perfil.tipo == "Calle":
+		_fichas_calle[b] = curvada
+	return b
+
+func _refrescar_miniaturas_viales() -> void:
+	if _fichas_calle.is_empty():
+		return
+	var perfil := Ciudad.perfil_vial("Calle", _perfil(), inversa)
+	var acera := _acera_miniatura(perfil)
+	for b: Ficha in _fichas_calle:
+		var textura := _miniaturas_viales.obtener(perfil, _fichas_calle[b], acera)
+		miniaturas[b.clave] = textura
+		b.cambiar_textura(textura)
+
 func _selector() -> void:
 	_vaciar_panel()
-	resumen_perfil = _descripcion(Ciudad.perfil_vial(tipo,_perfil(),inversa))
+	var perfil_actual := Ciudad.perfil_vial(tipo, _perfil(), inversa)
+	resumen_perfil = _descripcion(perfil_actual)
 	for nombre: String in ["Calle","Tierra","Ruta"]:
 		var codigo := "par" if estrecha and nombre=="Ruta" else _perfil()
-		var b := ficha(nombre,Catalogo.via(nombre,curva,codigo,inversa),_superficie.bind(nombre))
+		var perfil := Ciudad.perfil_vial(nombre, codigo, inversa)
+		var b := _ficha_vial(nombre, perfil, curva, _superficie.bind(nombre))
 		b.marcar(nombre==tipo)
-		b.descripcion = nombre+" · "+_descripcion(Ciudad.perfil_vial(nombre,codigo,inversa))
+		b.descripcion = nombre+" · "+_descripcion(perfil)
 	if not conversion:
-		var trazado := ficha("Recta" if curva else "Curva",Catalogo.via(tipo,not curva,_perfil(),inversa),_trazado)
+		var trazado := _ficha_vial("Recta" if curva else "Curva", perfil_actual, not curva, _trazado)
 		trazado.descripcion = "Cambiar el trazado de "+tipo+" · la curva requiere un punto de control"
 	boton(panel,"Sentido único" if unica else "Doble sentido",_circulacion).tooltip_text = "Alternar circulación"
 	var carriles := boton(panel,"1 carril" if estrecha else "2 carriles",_carriles)
@@ -2254,6 +2285,7 @@ func _poblar_subbarra_vereda(para_seleccion: bool) -> void:
 				_actualizar_preview_vereda()
 			else:
 				vereda_lado_def = lk
+				_refrescar_miniaturas_viales()
 			_poblar_subbarra_vereda(para_seleccion))
 		bl.custom_minimum_size.y = 30
 		bl.add_theme_font_size_override("font_size", 13)
@@ -2266,6 +2298,7 @@ func _poblar_subbarra_vereda(para_seleccion: bool) -> void:
 				_actualizar_preview_vereda()
 			else:
 				vereda_ancho_def = an_v
+				_refrescar_miniaturas_viales()
 			_poblar_subbarra_vereda(para_seleccion))
 		ba.custom_minimum_size.y = 30
 		ba.add_theme_font_size_override("font_size", 13)
@@ -2279,6 +2312,7 @@ func _poblar_subbarra_vereda(para_seleccion: bool) -> void:
 				_actualizar_preview_vereda()
 			else:
 				vereda_mat_def = mk
+				_refrescar_miniaturas_viales()
 			_poblar_subbarra_vereda(para_seleccion))
 		bm.custom_minimum_size.y = 30
 		bm.add_theme_font_size_override("font_size", 13)

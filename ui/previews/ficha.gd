@@ -10,7 +10,6 @@ func preparar(recurso: Texture2D,rotulo: String,id: String) -> void:
 	clave = id
 	accessibility_name = rotulo
 	toggle_mode = true
-	icon = recurso
 	text = ""
 	add_theme_constant_override("icon_max_width",1)
 	Estilo.plano(self)
@@ -20,7 +19,7 @@ func preparar(recurso: Texture2D,rotulo: String,id: String) -> void:
 	imagen.mouse_filter = MOUSE_FILTER_IGNORE
 	imagen.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	imagen.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	imagen.texture = recurso
+	cambiar_textura(recurso)
 	imagen.material = ShaderMaterial.new()
 	imagen.material.shader = preload("res://rendering/shaders/miniatura.gdshader")
 	add_child(titulo)
@@ -33,6 +32,10 @@ func preparar(recurso: Texture2D,rotulo: String,id: String) -> void:
 	resized.connect(ajustar)
 	adaptar()
 	Estilo.aparecer(self)
+
+func cambiar_textura(recurso: Texture2D) -> void:
+	icon = recurso
+	imagen.texture = recurso
 
 func adaptar() -> void:
 	var k := clampf(get_viewport_rect().size.x/1672.,.69,1.35)
