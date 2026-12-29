@@ -1,6 +1,7 @@
 extends RefCounted
 ## Contribuciones dispersas por vértice. Se recalculan desde la altura original.
 const Ciudad = preload("res://simulation/urbanismo/ciudad.gd")
+const Trazado = preload("res://world/urbanismo/vial_02e/trazado.gd")
 const CatEdif = preload("res://simulation/urbanismo/catalogo_edificios.gd")
 var ciudad: Ciudad
 var terreno: Node3D
@@ -39,7 +40,7 @@ func aplicar(o: Dictionary,alta: bool) -> void:
 					var c: Curve2D = o.curva
 					var s := c.get_closest_offset(p)
 					var d := p.distance_to(c.sample_baked(s))
-					var limite := maxf(7.,o.ancho*.5+2.)
+					var limite := maxf(7.,o.calzada*.5+4.1)
 					if d>limite:
 						continue
 					for i in [-4,-2,0,2,4]:
@@ -176,12 +177,17 @@ func _combinar(k: int) -> void:
 		var d: float = capa.z+RADIO_BASE-v.calzada*.5
 		if capa.z<v.ancho*.5+.8:
 			calzadas += 1
-		if capa.z<maxf(v.ancho*.5+.8,v.calzada*.5+2.3):
+		var margen := maxf(v.ancho * 0.5 + 0.8, v.calzada * 0.5 + 2.3)
+		var acera: Dictionary = v.get("acera_cfg", {})
+		if str(acera.get("lado", "ninguno")) != "ninguno":
+			margen = maxf(margen, v.calzada * 0.5 + float(acera.ancho) + (Trazado.FRANJA if acera.franja_verde else 0.0) + 0.72)
+		if capa.z < margen:
 			bosque.exclusion[k] = true
 		if v.tipo=="Calle":
-			if d<perfil.x:
-				# Las calles urbanas renderizan veredas 3D reales en veredas.gd; ocultar banda 2D legacy para evitar z-fighting.
-				vereda = 0.0
+			# Una solera elevada oculta la transici?n subm?trica del asfalto
+			# interpolado sobre la cuadr?cula del terreno.
+			if str(acera.get("lado", "ninguno")) != "ninguno":
+				d -= 0.14
 			# Unión suave de calzadas de distinto ancho.
 			const RADIO := 1.65
 			var mezcla := maxf(0,RADIO-absf(perfil.x-d))

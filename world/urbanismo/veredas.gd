@@ -4,6 +4,7 @@ extends Node3D
 ## esquinas redondeadas en cruces, rebajes vehiculares y soporte de 4 materiales.
 ## No se genera automáticamente en caminos de tierra ni rutas rurales.
 
+const Cruces = preload("res://world/urbanismo/vial_02e/cruces.gd")
 const Trazado = preload("res://world/urbanismo/vial_02e/trazado.gd")
 const Geo = preload("res://rendering/geometria.gd")
 const Ciudad = preload("res://simulation/urbanismo/ciudad.gd")
@@ -26,6 +27,9 @@ const ALTO_REBAJE := 0.035
 
 var material := ShaderMaterial.new()
 var _por_via := {}
+var _por_cruce := {}
+var _firmas_via := {}
+var _firmas_cruce := {}
 var _revision_cache := -1
 var _ciudad_id_cache := -1
 
@@ -42,6 +46,9 @@ func limpiar() -> void:
 		remove_child(child)
 		child.queue_free()
 	_por_via.clear()
+	_por_cruce.clear()
+	_firmas_via.clear()
+	_firmas_cruce.clear()
 
 static func color_material(nombre: String) -> Color:
 	return COLOR_MATERIAL.get(nombre if nombre in MATERIALES_VALIDOS else "hormigon", COLOR_MATERIAL["hormigon"])
@@ -80,14 +87,31 @@ func _agregar_rebaje(salida: Array, curva: Curve2D, acceso: Vector2, radio: floa
 		salida.append({s = s, lado = lado, radio = radio})
 
 
-func crear_preview_via(ciudad: Ciudad, v: Dictionary, cfg: Dictionary) -> ArrayMesh:
-	var lado_cfg: String = str(cfg.get("lado", "ambos"))
-	var ancho: float = float(cfg.get("ancho", Ciudad.ACERA))
-	if lado_cfg == "ninguno" or ancho <= 0.05:
-		return null
+func crear_preview_via(ciudad: Ciudad, v: Dictionary, cfg: Dictionary, previa := {}) -> ArrayMesh:
 	var rebajes := _recolectar_rebajes(ciudad)
-	var mat_nom: String = str(cfg.get("material", "hormigon"))
-	return _construir_via(ciudad, v, lado_cfg, ancho, bool(cfg.get("franja_verde", false)), rebajes.get(int(v.id), []), mat_nom)
+	var red := previa if not previa.is_empty() else {vias = ciudad.vias, nodos = ciudad.nodos}
+	var vias: Dictionary = red.vias.duplicate()
+	vias[int(v.id)] = v.duplicate()
+	vias[int(v.id)].acera_cfg = Trazado.acera(v, cfg)
+	var plan := _planificar(vias, red.nodos)
+	var g := Geo.new()
+	_construir_via(g, ciudad, vias[int(v.id)], rebajes.get(int(v.id), []), plan.vias.get(int(v.id), []))
+	for pares: Array in plan.cruces.values():
+		for par: Dictionary in pares:
+			if par.a.id == v.id or par.b.id == v.id:
+				_construir_esquina(g, ciudad, vias, par)
+	return null if g.puntos.is_empty() else g.malla()
+
+
+func invalidar_area(ciudad: Ciudad, area: Rect2) -> void:
+	for v: Dictionary in ciudad.vias.values():
+		if (v.caja as Rect2).intersects(area):
+			_firmas_via.erase(int(v.id))
+	for n: Vector2i in _firmas_cruce.keys():
+		if area.grow(16.0).has_point(Vector2(n)):
+			_firmas_cruce.erase(n)
+	_revision_cache = -1
+
 
 func reconstruir(ciudad: Ciudad) -> void:
 	if not ciudad:
@@ -95,63 +119,90 @@ func reconstruir(ciudad: Ciudad) -> void:
 	var cid := ciudad.get_instance_id()
 	if _ciudad_id_cache == cid and _revision_cache == ciudad.revision:
 		return
+	if _ciudad_id_cache != cid:
+		limpiar()
 	_ciudad_id_cache = cid
 	_revision_cache = ciudad.revision
-	for child in get_children():
-		remove_child(child)
-		child.queue_free()
-	_por_via.clear()
 	var rebajes := _recolectar_rebajes(ciudad)
-	for vid_v: Variant in ciudad.vias:
-		var vid := int(vid_v)
+	var plan := _planificar(ciudad.vias, ciudad.nodos)
+	_quitar_ausentes(_por_via, _firmas_via, ciudad.vias)
+	_quitar_ausentes(_por_cruce, _firmas_cruce, plan.cruces)
+	for vid: int in ciudad.vias:
 		if vid <= 0:
 			continue
 		var v: Dictionary = ciudad.vias[vid]
-		var cfg: Dictionary = v.get("acera_cfg", Ciudad.acera_defecto(v.tipo, v.perfil))
-		var lado_cfg: String = str(cfg.get("lado", "ninguno"))
-		var ancho: float = float(cfg.get("ancho", 0.0))
-		if lado_cfg == "ninguno" or ancho <= 0.05:
+		var cortes: Array = plan.vias.get(vid, [])
+		var entradas: Array = rebajes.get(vid, [])
+		var firma := hash([v.curva, v.calzada, Trazado.acera(v), cortes, entradas])
+		if _firmas_via.get(vid) == firma:
 			continue
-		var mat_nom: String = str(cfg.get("material", "hormigon"))
-		var malla := _construir_via(ciudad, v, lado_cfg, ancho, bool(cfg.get("franja_verde", false)), rebajes.get(vid, []), mat_nom)
-		if malla and malla.get_surface_count() > 0:
-			var mi := MeshInstance3D.new()
-			mi.mesh = malla
-			mi.material_override = material
-			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			add_child(mi)
-			_por_via[vid] = mi
+		_firmas_via[vid] = firma
+		var g := Geo.new()
+		_construir_via(g, ciudad, v, entradas, cortes)
+		_actualizar_malla(_por_via, vid, g)
+	for n: Vector2i in plan.cruces:
+		var pares: Array = plan.cruces[n]
+		var valores: Array = []
+		for par: Dictionary in pares:
+			var va: Dictionary = ciudad.vias[par.a.id]
+			var vb: Dictionary = ciudad.vias[par.b.id]
+			valores.append([par, va.curva, vb.curva, va.calzada, vb.calzada, Trazado.acera(va), Trazado.acera(vb)])
+		var firma := hash(valores)
+		if _firmas_cruce.get(n) == firma:
+			continue
+		_firmas_cruce[n] = firma
+		var g := Geo.new()
+		for par: Dictionary in pares:
+			_construir_esquina(g, ciudad, ciudad.vias, par)
+		_actualizar_malla(_por_cruce, n, g)
 
-	# Esquinas redondeadas conectadas entre veredas adyacentes en cruces.
-	var g_esq := Geo.new()
-	_construir_esquinas(g_esq, ciudad)
-	if not g_esq.puntos.is_empty():
-		var m_esq := g_esq.malla()
-		if m_esq and m_esq.get_surface_count() > 0:
-			var mi_esq := MeshInstance3D.new()
-			mi_esq.mesh = m_esq
-			mi_esq.material_override = material
-			mi_esq.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			add_child(mi_esq)
 
-func _radios_corte(ciudad: Ciudad, v: Dictionary) -> Dictionary:
-	var r := {}
-	for k: Vector2i in v.cortes:
-		var max_calz := 0.0
-		var con: Dictionary = ciudad.nodos.get(k, {})
-		for vid_v: Variant in con:
-			var vid := int(vid_v)
-			if vid == int(v.id) or not ciudad.vias.has(vid):
-				continue
-			max_calz = maxf(max_calz, float(ciudad.vias[vid].calzada))
-		r[k] = (max_calz * 0.5 + 0.55) if max_calz > 0.01 else 3.95
-	return r
+func _quitar_ausentes(nodos: Dictionary, firmas: Dictionary, presentes: Dictionary) -> void:
+	for k: Variant in firmas.keys():
+		if not presentes.has(k):
+			if nodos.has(k):
+				nodos[k].free()
+				nodos.erase(k)
+			firmas.erase(k)
 
-func _factor_rebaje(lado: float, rebajes: Array, s: float, largo: float, radios: Dictionary, cortes: Dictionary) -> float:
+
+func _actualizar_malla(nodos: Dictionary, clave: Variant, g: Geo) -> void:
+	if g.puntos.is_empty():
+		if nodos.has(clave):
+			nodos[clave].free()
+			nodos.erase(clave)
+		return
+	var mi: MeshInstance3D = nodos.get(clave)
+	if not mi:
+		mi = MeshInstance3D.new()
+		mi.material_override = material
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		nodos[clave] = mi
+		add_child(mi)
+	mi.mesh = g.malla()
+
+
+func _planificar(vias: Dictionary, nodos: Dictionary) -> Dictionary:
+	var plan := {vias = {}, cruces = {}}
+	for n: Vector2i in nodos:
+		var pares := Cruces.planificar(Ciudad.brazos_cruce(vias, nodos, n))
+		if pares.is_empty():
+			continue
+		plan.cruces[n] = pares
+		for par: Dictionary in pares:
+			for c: Dictionary in [par.a, par.b]:
+				if c.id > 0 and c.ancho > 0.0:
+					if not plan.vias.has(c.id):
+						plan.vias[c.id] = []
+					plan.vias[c.id].append(c)
+	return plan
+
+
+func _factor_rebaje(lado: float, rebajes: Array, s: float, largo: float, cortes: Array) -> float:
 	var f := smoothstep(0.0, 0.9, minf(s, largo - s))
-	for k: Vector2i in cortes:
-		var radio := float(radios.get(k, 3.95))
-		f = minf(f, smoothstep(radio, radio + 0.9, absf(s - float(cortes[k]))))
+	for corte: Dictionary in cortes:
+		if lado == float(corte.lado):
+			f = minf(f, smoothstep(0.0, 0.9, absf(s - float(corte.s))))
 	for rebaje: Dictionary in rebajes:
 		if lado == float(rebaje.lado):
 			f = minf(f, smoothstep(float(rebaje.radio), float(rebaje.radio) + 0.65, absf(s - float(rebaje.s))))
@@ -181,20 +232,18 @@ func _piso(g: Geo, interior: Array[Vector3], exterior: Array[Vector3], i: int, c
 	_cara_orientada(g, a, b, c, d, col, normal, [Vector2(0, s), Vector2(ancho, s), Vector2(ancho, t), Vector2(0, t)])
 
 
-func _construir_via(ciudad: Ciudad, v: Dictionary, lado_cfg: String, ancho: float, franja_verde: bool, lista_rebajes: Array, mat_nom := "hormigon") -> ArrayMesh:
-	var g := Geo.new()
+func _construir_via(g: Geo, ciudad: Ciudad, v: Dictionary, lista_rebajes: Array, cortes: Array) -> void:
+	var cfg := Trazado.acera(v)
+	if cfg.lado == "ninguno":
+		return
 	var curva: Curve2D = v.curva
-	var largo: float = float(v.largo)
-	var radios := _radios_corte(ciudad, v)
-	var col_base := color_material(mat_nom)
+	var largo := float(v.largo)
+	var col_base := color_material(cfg.material)
 	var est: Array[float] = []
-	for k: Vector2i in v.cortes:
-		var sc := float(v.cortes[k])
-		var rb := float(radios.get(k, 3.95))
-		for st: float in [sc - rb, sc + rb]:
-			if st > 0.05 and st < largo - 0.05:
-				est.append(st)
-	# Añadir estaciones cerca de cada rebaje vehicular para transiciones nítidas.
+	for corte: Dictionary in cortes:
+		var inicio := float(corte.desde)
+		var fin := float(corte.hasta)
+		est.append_array([maxf(0.0, inicio - 0.9), inicio, fin, minf(largo, fin + 0.9)])
 	for rb_it: Dictionary in lista_rebajes:
 		var s_rb := float(rb_it.s)
 		var r_rb := float(rb_it.get("radio", 2.0))
@@ -203,17 +252,14 @@ func _construir_via(ciudad: Ciudad, v: Dictionary, lado_cfg: String, ancho: floa
 			est.append(s_e)
 	var estaciones := Trazado.estaciones(curva, est, ciudad.altura)
 
-	var lados: Array[float] = []
-	if lado_cfg in ["ambos", "derecha"]:
-		lados.append(1.0)
-	if lado_cfg in ["ambos", "izquierda"]:
-		lados.append(-1.0)
-	var b_calzada: float = float(v.calzada) * 0.5
-	var ancho_verde := Trazado.FRANJA if franja_verde else 0.0
-	var ancho_solera := minf(ANCHO_SOLERA, ancho * 0.2)
-	var ancho_piso := ancho - ancho_solera
-
-	for lado: float in lados:
+	var b_calzada := float(v.calzada) * 0.5
+	for lado: float in [-1.0, 1.0]:
+		if not Trazado.tiene_lado(cfg, lado):
+			continue
+		var extension := Trazado.ancho_efectivo(v, cfg, lado)
+		var ancho_verde := minf(Trazado.FRANJA, maxf(0.0, extension - float(cfg.ancho))) if cfg.franja_verde else 0.0
+		var ancho_solera := minf(ANCHO_SOLERA, (extension - ancho_verde) * 0.2)
+		var ancho_piso := extension - ancho_verde - ancho_solera
 		var puntos_in: Array[Vector3] = []
 		var puntos_solera: Array[Vector3] = []
 		var puntos_v_end: Array[Vector3] = []
@@ -222,7 +268,6 @@ func _construir_via(ciudad: Ciudad, v: Dictionary, lado_cfg: String, ancho: floa
 		var puntos_faldon: Array[Vector3] = []
 		var normales_n: Array[Vector3] = []
 		var factores: Array[float] = []
-		var valido: Array[bool] = []
 		for s: float in estaciones:
 			var m := Trazado.marco(curva, s)
 			var c_pt := m[0]
@@ -234,16 +279,7 @@ func _construir_via(ciudad: Ciudad, v: Dictionary, lado_cfg: String, ancho: floa
 			var h_in := ciudad.altura(p_in)
 			var h_ve := ciudad.altura(p_ve)
 			var h_out := ciudad.altura(p_out)
-			var f := _factor_rebaje(lado, lista_rebajes, s, largo, radios, v.cortes)
-			var bloqueado := false
-			for k: Vector2i in v.cortes:
-				var rb := float(radios.get(k, 3.95))
-				if absf(s - float(v.cortes[k])) < rb - 0.05:
-					bloqueado = true
-					break
-			if not bloqueado:
-				if not ciudad.punto_libre_de_calzadas(p_in, 0.04, int(v.id)) or not ciudad.punto_libre_de_calzadas(p_out, 0.04, int(v.id)):
-					bloqueado = true
+			var f := _factor_rebaje(lado, lista_rebajes, s, largo, cortes)
 			var dy := lerpf(ALTO_REBAJE, ALTO_SOLERA, f)
 			puntos_in.append(Vector3(p_in.x, h_in + dy, p_in.y))
 			puntos_solera.append(Vector3(p_sol.x, ciudad.altura(p_sol) + dy, p_sol.y))
@@ -253,10 +289,15 @@ func _construir_via(ciudad: Ciudad, v: Dictionary, lado_cfg: String, ancho: floa
 			puntos_faldon.append(Vector3(p_out.x, h_out - 0.22, p_out.y))
 			normales_n.append(Vector3(n.x, 0.0, n.y))
 			factores.append(f)
-			valido.append(not bloqueado)
 
 		for i in estaciones.size() - 1:
-			if not valido[i] or not valido[i + 1]:
+			var media := (estaciones[i] + estaciones[i + 1]) * 0.5
+			var dentro := false
+			for corte: Dictionary in cortes:
+				if lado == float(corte.lado) and media > float(corte.desde) and media < float(corte.hasta):
+					dentro = true
+					break
+			if dentro:
 				continue
 			var f_med := (factores[i] + factores[i + 1]) * 0.5
 			var es_rebaje := f_med < 0.5
@@ -274,79 +315,84 @@ func _construir_via(ciudad: Ciudad, v: Dictionary, lado_cfg: String, ancho: floa
 			_piso(g, puntos_v_end, puntos_out, i, col_piso, ancho_piso, desde, hasta)
 			# Faldón exterior asentado al terreno (+n_avg).
 			_cara_orientada(g, puntos_out[i], puntos_faldon[i], puntos_faldon[i + 1], puntos_out[i + 1], COLOR_SOLERA, n_avg)
-	if g.puntos.is_empty():
-		return null
-	return g.malla()
 
-func _tiene_lado(v: Dictionary, lado: float) -> bool:
-	if int(v.id) <= 0:
-		return false
-	var cfg: Dictionary = v.get("acera_cfg", Ciudad.acera_defecto(v.tipo, v.perfil))
-	var lc := str(cfg.get("lado", "ninguno"))
-	if lc == "ambos":
-		return true
-	return (lc == "derecha" and lado > 0.0) or (lc == "izquierda" and lado < 0.0)
 
-func _construir_esquinas(g: Geo, ciudad: Ciudad) -> void:
-	const SEG_ARCO := 6
-	for n: Vector2i in ciudad.nodos:
-		var brazos := Ciudad.brazos_cruce(ciudad.vias, ciudad.nodos, n)
-		if brazos.size() < 2:
-			continue
-		var validos: Array[Dictionary] = []
-		for b: Dictionary in brazos:
-			if int(b.via_id) > 0 and str(b.via.tipo) != "Tierra":
-				b.ang = (-(b.dir_hacia as Vector2)).angle()
-				validos.append(b)
-		if validos.size() < 2:
-			continue
-		validos.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a.ang) < float(b.ang))
-		for i in validos.size():
-			var a: Dictionary = validos[i]
-			var b: Dictionary = validos[(i + 1) % validos.size()]
-			var da: Vector2 = -(a.dir_hacia as Vector2)
-			var db: Vector2 = -(b.dir_hacia as Vector2)
-			var diff := fposmod(float(b.ang) - float(a.ang), TAU)
-			if diff < deg_to_rad(55.0) or diff > deg_to_rad(135.0):
-				continue
-			var va: Dictionary = a.via
-			var vb: Dictionary = b.via
-			var side_a_in := -1.0 if float(a.signo_hacia) > 0.0 else 1.0
-			var side_b_in := 1.0 if float(b.signo_hacia) > 0.0 else -1.0
-			if not _tiene_lado(va, side_a_in) or not _tiene_lado(vb, side_b_in):
-				continue
-			var cfg_a: Dictionary = va.get("acera_cfg", Ciudad.acera_defecto(va.tipo, va.perfil))
-			var cfg_b: Dictionary = vb.get("acera_cfg", Ciudad.acera_defecto(vb.tipo, vb.perfil))
-			var wa := float(cfg_a.get("ancho", 1.5))
-			var wb := float(cfg_b.get("ancho", 1.5))
-			var col_esq := color_material(str(cfg_a.get("material", "hormigon")))
-			var sa := clampf(float(a.s_corte) - float(a.signo_hacia) * float(a.r_borde_cruce), 0.1, float(va.largo) - 0.1)
-			var sb := clampf(float(b.s_corte) - float(b.signo_hacia) * float(b.r_borde_cruce), 0.1, float(vb.largo) - 0.1)
-			var na_out := Ciudad.derecha_2d(da)
-			var nb_out := -Ciudad.derecha_2d(db)
-			var pa_in: Vector2 = va.curva.sample_baked(sa) + na_out * (float(va.calzada) * 0.5 + 0.02)
-			var pb_in: Vector2 = vb.curva.sample_baked(sb) + nb_out * (float(vb.calzada) * 0.5 + 0.02)
-			var pa_out := pa_in + na_out * wa
-			var pb_out := pb_in + nb_out * wb
-			var p_pivot := (pa_out + pb_out) * 0.5
-			if not (ciudad.punto_libre_de_calzadas(pa_in, 0.04, int(va.id)) and ciudad.punto_libre_de_calzadas(pb_in, 0.04, int(vb.id))):
-				continue
-			# Arco suave de esquina conectando pa_in -> pb_in alrededor de p_pivot.
-			var v_piv := Vector3(p_pivot.x, ciudad.altura(p_pivot) + ALTO_REBAJE, p_pivot.y)
-			for si in SEG_ARCO:
-				var t0 := float(si) / float(SEG_ARCO)
-				var t1 := float(si + 1) / float(SEG_ARCO)
-				var p0_arc := pa_in.lerp(pb_in, t0)
-				var p1_arc := pa_in.lerp(pb_in, t1)
-				# Curvar suavemente hacia el interior del vértice (sin ángulo recto abrupto).
-				var bulge0 := sin(t0 * PI) * 0.35 * minf(wa, wb)
-				var bulge1 := sin(t1 * PI) * 0.35 * minf(wa, wb)
-				var n_arc := (p_pivot - (pa_in + pb_in) * 0.5).normalized()
-				p0_arc -= n_arc * bulge0
-				p1_arc -= n_arc * bulge1
-				var va0 := Vector3(p0_arc.x, ciudad.altura(p0_arc) + ALTO_REBAJE, p0_arc.y)
-				var va1 := Vector3(p1_arc.x, ciudad.altura(p1_arc) + ALTO_REBAJE, p1_arc.y)
-				var vs0 := Vector3(p0_arc.x, ciudad.altura(p0_arc) - 0.02, p0_arc.y)
-				var vs1 := Vector3(p1_arc.x, ciudad.altura(p1_arc) - 0.02, p1_arc.y)
-				_cara_orientada(g, v_piv, va0, va1, va1, col_esq, Vector3.UP)
-				_cara_orientada(g, vs0, va0, va1, vs1, COLOR_SOLERA, Vector3(-n_arc.x, 0.0, -n_arc.y))
+func _arco(a: Vector2, control: Vector2, b: Vector2, t: float) -> Vector2:
+	return a.lerp(control, t).lerp(control.lerp(b, t), t)
+
+
+func _control(a: Vector2, da: Vector2, b: Vector2, db: Vector2, angulo: float) -> Vector2:
+	if angulo < PI - 0.14:
+		var cruce: Variant = Geometry2D.line_intersects_line(a, da, b, db)
+		if cruce != null and a.distance_to(cruce) + b.distance_to(cruce) < 2.2 * a.distance_to(b):
+			return cruce
+	return a.lerp(b, 0.5)
+
+
+func _vertice(ciudad: Ciudad, p: Vector2, elevacion: float) -> Vector3:
+	return Vector3(p.x, ciudad.altura(p) + elevacion, p.y)
+
+
+func _tri(g: Geo, a: Vector3, b: Vector3, c: Vector3, col: Color, deseada: Vector3) -> void:
+	var n := (c - a).cross(b - a)
+	if n.length_squared() < 0.00000001:
+		return
+	var i := g.puntos.size()
+	if n.dot(deseada) < 0.0:
+		n = -n
+		var anterior := b
+		b = c
+		c = anterior
+	for p: Vector3 in [a, b, c]:
+		g.puntos.append(p)
+		g.tonos.append(col)
+		g.normales.append(n.normalized())
+		g.uv.append(Vector2(-1, 0))
+	g.indices.append_array(PackedInt32Array([i, i + 1, i + 2]))
+
+
+func _construir_esquina(g: Geo, ciudad: Ciudad, vias: Dictionary, par: Dictionary) -> void:
+	var a: Dictionary = par.a
+	var b: Dictionary = par.b
+	if a.id <= 0 or b.id <= 0 or minf(float(a.ancho), float(b.ancho)) <= 0.0:
+		return
+	var va: Dictionary = vias[a.id]
+	var vb: Dictionary = vias[b.id]
+	var sa := Trazado.seccion(va, float(a.s), float(a.lado), ciudad.altura)
+	var sb := Trazado.seccion(vb, float(b.s), float(b.lado), ciudad.altura)
+	var ai: Vector2 = sa.borde_calzada - sa.normal * 0.08
+	var bi: Vector2 = sb.borde_calzada - sb.normal * 0.08
+	var ao: Vector2 = sa.borde_vereda
+	var bo: Vector2 = sb.borde_vereda
+	var ci := _control(ai, sa.dir, bi, sb.dir, float(par.angulo))
+	var co := _control(ao, sa.dir, bo, sb.dir, float(par.angulo))
+	var material_a := color_material(Trazado.acera(va).material)
+	var material_b := color_material(Trazado.acera(vb).material)
+	var angulo := float(par.angulo)
+	var segmentos := clampi(ceili(absf(PI - angulo) / 0.23), 2, 12)
+	for i in segmentos:
+		var t := float(i) / segmentos
+		var u := float(i + 1) / segmentos
+		var p := _arco(ai, ci, bi, t)
+		var q := _arco(ai, ci, bi, u)
+		var r := _arco(ao, co, bo, t)
+		var s := _arco(ao, co, bo, u)
+		var pi := _vertice(ciudad, p, ALTO_REBAJE)
+		var qi := _vertice(ciudad, q, ALTO_REBAJE)
+		var ri := _vertice(ciudad, r, ALTO_REBAJE)
+		var si := _vertice(ciudad, s, ALTO_REBAJE)
+		var col := material_a if t < 0.5 else material_b
+		_tri(g, pi, ri, qi, col, Vector3.UP)
+		_tri(g, ri, si, qi, col, Vector3.UP)
+		var normal := Vector3(p.x - r.x, 0.0, p.y - r.y)
+		var suelo_p := _vertice(ciudad, p, -0.03)
+		var suelo_q := _vertice(ciudad, q, -0.03)
+		_tri(g, suelo_p, pi, qi, COLOR_SOLERA, normal)
+		_tri(g, suelo_p, qi, suelo_q, COLOR_SOLERA, normal)
+		var suelo_r := _vertice(ciudad, r, -0.22)
+		var suelo_s := _vertice(ciudad, s, -0.22)
+		_tri(g, ri, suelo_r, si, COLOR_SOLERA, -normal)
+		_tri(g, suelo_r, suelo_s, si, COLOR_SOLERA, -normal)
+		if angulo < PI - 0.14:
+			var asfalto := Color(0.29, 0.29, 0.30, 0.8)
+			_tri(g, _vertice(ciudad, ci, 0.018), _vertice(ciudad, p, 0.018), _vertice(ciudad, q, 0.018), asfalto, Vector3.UP)

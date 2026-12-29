@@ -83,6 +83,8 @@ void fragment() {
 		// Franja verde lateral.
 		col = mix(vec3(0.38, 0.45, 0.25), vec3(0.45, 0.51, 0.29), clamp(mancha + 0.5, 0.0, 1.0));
 		col *= (0.95 + 0.08 * grano);
+	} else if (mid == 8) {
+		col *= (.97 + .06 * grano + .06 * mancha);
 	}
 
 	ALBEDO = pow(clamp(col, vec3(0.01), vec3(1.0)), vec3(2.2));

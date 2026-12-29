@@ -151,7 +151,8 @@ func dict_via(c: Curve2D,tipo: String,id: int,perfil := "doble",inversa := false
 	var v := perfil_vial(tipo,perfil,inversa)
 	if v.is_empty():
 		return {error="Perfil incompatible con la superficie o el sentido"}
-	v.merge({id=id,clase="via",curva=c,largo=c.get_baked_length(),caja=caja.grow(maxf(7.,v.ancho*.5+2.)),
+	var radios := Vector2(INF, INF) if id == 0 else TrazadoVial.radios_interiores(c)
+	v.merge({id=id,clase="via",curva=c,largo=c.get_baked_length(),radios_borde=radios,caja=caja.grow(maxf(7.,v.calzada*.5+4.1)),
 		control=Vector2.INF,media=0.,nivelacion=0.,conexiones=0,cortes={},pendiente=0.,
 		error="",aviso="",revision=revision,tramos=[],estado="Abierta",
 		acera_cfg=acera_defecto(tipo,perfil)})
@@ -189,7 +190,7 @@ func trazar(a: Vector2,b: Vector2,tipo := "Calle",control := Vector2.INF,recuper
 	for p: Vector2 in [a,b,control] if control.is_finite() else [a,b]:
 		if p.abs().x>512. or p.abs().y>512.:
 			return {error="Fuera del mapa"}
-	if control.is_finite() and (control.distance_to(a)<.05 or control.distance_to(b)<.05 or absf((a-control).angle_to(b-control))<sqrt(.7)):
+	if control.is_finite() and (control.distance_to(a)<.05 or control.distance_to(b)<.05):
 		return {error="Separa el control de los extremos de la curva"}
 	var c := Curve2D.new()
 	c.bake_interval = .5
@@ -231,17 +232,14 @@ func trazar(a: Vector2,b: Vector2,tipo := "Calle",control := Vector2.INF,recuper
 			var ref := cerca(p)
 			if ref.d<minf(4.,(vias[ref.id].ancho+v.ancho)*.5-.01) and absf(ref.t.dot((p-q).normalized()))>.86 and not (ref.id>0 and (ref.s<.05 or ref.s>vias[ref.id].largo-.05) and ref.d>2.8):
 				v.error = "Calzada superpuesta"
-		if i>=3 and i<v.largo-3:
-			var u := p-c.sample_baked(i-3)
-			var w := c.sample_baked(i+3)-p
-			if absf(u.angle_to(w))>.51:
-				v.error = "Curva demasiado cerrada"
 	for extremo: Vector2 in [a,b]:
 		var r := cerca(extremo)
 		if not recuperando and r.d>.35 and r.d<minf(5.,(vias[r.id].ancho+v.ancho)*.5-.01):
 			v.error = "Une el extremo al eje de la vía"
 	if not v.error and not recuperando:
-		v.error = _validar_cortes(v)
+		v.error = TrazadoVial.validar(v)
+		if not v.error:
+			v.error = _validar_cortes(v)
 	return v
 
 func _validar_cortes(v: Dictionary) -> String:
@@ -422,7 +420,10 @@ func configurar_acera(via_id: int, cfg: Dictionary) -> bool:
 	var lado: String = str(cfg.get("lado","ambos"))
 	if lado not in ["ambos","izquierda","derecha","ninguno"]:
 		return false
-	v.acera_cfg = TrazadoVial.acera(v, cfg)
+	var nueva := TrazadoVial.acera(v, cfg)
+	if TrazadoVial.validar(v, nueva):
+		return false
+	v.acera_cfg = nueva
 	revision += 1
 	detalle_modificado.emit()
 	return true
@@ -824,12 +825,16 @@ func convertir(id: int,tipo: String,perfil: String,inversa := false) -> Dictiona
 	nueva.cortes = base.cortes.duplicate()
 	nueva.tramos = base.tramos.duplicate()
 	nueva.conversion = true
+	if tipo == base.tipo:
+		nueva.acera_cfg = TrazadoVial.acera(base)
 	if tipo==base.tipo and perfil==base.perfil and inversa==base.inversa:
 		nueva.error = "Esta vía ya tiene ese perfil"
 	elif ocupacion.is_valid() and ocupacion.call(id):
 		nueva.error = OCUPADA
 	elif nueva.ancho>base.ancho:
 		nueva.error = _validar_ampliacion(nueva)
+	if not nueva.error:
+		nueva.error = TrazadoVial.validar(nueva)
 	if not nueva.error:
 		nueva.error = _validar_red(nueva)
 	return nueva
