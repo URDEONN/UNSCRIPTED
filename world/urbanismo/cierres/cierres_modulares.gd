@@ -476,7 +476,7 @@ static func _infill(g: Geo, estilo: int, a: Vector3, b: Vector3, opciones: Dicti
 ## si no, interpola linealmente entre a.y y b.y.
 static func _terreno_y(opciones: Dictionary, a: Vector3, b: Vector3, t: float) -> float:
 	var fn: Variant = opciones.get("terreno_fn")
-	if fn is Callable:
+	if fn is Callable and (fn as Callable).is_valid():
 		var p := a.lerp(b, t)
 		return float(fn.call(p.x, p.z))
 	return lerpf(a.y, b.y, t)

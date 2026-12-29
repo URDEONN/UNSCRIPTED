@@ -168,7 +168,7 @@ static func preparar(puntos: Variant, estilo: int, opciones: Dictionary = {}, al
 	# Opciones efectivas para trazar().
 	var ops := opciones.duplicate(true)
 	ops["modo_terreno"] = MODO_ESCALONADO if escalonado else (MODO_NIVELACION if nivelacion else (modo if modo != MODO_ESCALONADO else MODO_PENDIENTE))
-	if usa_terreno:
+	if usa_terreno and altura_fn.is_valid():
 		ops["terreno_fn"] = altura_fn
 	if escalonado:
 		ops["postes_altura"] = postes_altura
