@@ -19,6 +19,7 @@ func _init(c: Ciudad,t: Node3D,b: Node3D) -> void:
 	original = c.mapa.altitudes.duplicate()
 	c.cambio.connect(aplicar)
 	c.acceso_modificado.connect(reconectar)
+	c.acera_modificada.connect(actualizar_acera)
 
 func reconectar(o: Dictionary) -> void:
 	aplicar(o,false)
@@ -138,13 +139,27 @@ func aplicar(o: Dictionary,alta: bool) -> void:
 			else:
 				continue
 			_combinar(k)
-			terreno.marcar(x,z)
-			for dz in [-1,1]:
-				for dx in [-1,1]:
-					var r := Vector2i(clampi(x+dx,-256,255),clampi(z+dz,-256,255))
-					regiones[Vector2i(floori(r.x/32.)*32,floori(r.y/32.)*32)] = true
+			_marcar(x, z)
 
 	tiempos["via_us" if via else "nivelacion_us"] += Time.get_ticks_usec()-inicio
+
+func actualizar_acera(via: Dictionary) -> void:
+	var caja: Rect2 = via.caja
+	for z in range(maxi(-256, floori(caja.position.y)), mini(256, ceili(caja.end.y)) + 1):
+		for x in range(maxi(-256, floori(caja.position.x)), mini(256, ceili(caja.end.x)) + 1):
+			var k := (z + 256) * 513 + x + 256
+			if capas.has(k) and capas[k].has(via.id):
+				_combinar(k)
+				_marcar(x, z)
+
+
+func _marcar(x: int, z: int) -> void:
+	terreno.marcar(x, z)
+	for dz: int in [-1, 1]:
+		for dx: int in [-1, 1]:
+			var r := Vector2i(clampi(x + dx, -256, 255), clampi(z + dz, -256, 255))
+			regiones[Vector2i(floori(r.x / 32.0) * 32, floori(r.y / 32.0) * 32)] = true
+
 
 func _combinar(k: int) -> void:
 	var h := original[k]

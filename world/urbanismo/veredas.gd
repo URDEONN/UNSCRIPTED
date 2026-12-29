@@ -88,12 +88,12 @@ func _agregar_rebaje(salida: Array, curva: Curve2D, acceso: Vector2, radio: floa
 
 
 func crear_preview_via(ciudad: Ciudad, v: Dictionary, cfg: Dictionary, previa := {}) -> ArrayMesh:
-	var rebajes := _recolectar_rebajes(ciudad)
+	var rebajes := _recolectar_rebajes(ciudad) if ciudad.vias.has(int(v.id)) else {}
 	var red := previa if not previa.is_empty() else {vias = ciudad.vias, nodos = ciudad.nodos}
 	var vias: Dictionary = red.vias.duplicate()
 	vias[int(v.id)] = v.duplicate()
 	vias[int(v.id)].acera_cfg = Trazado.acera(v, cfg)
-	var plan := _planificar(vias, red.nodos)
+	var plan := _planificar(vias, red.nodos, int(v.id))
 	var g := Geo.new()
 	_construir_via(g, ciudad, vias[int(v.id)], rebajes.get(int(v.id), []), plan.vias.get(int(v.id), []))
 	for pares: Array in plan.cruces.values():
@@ -182,9 +182,11 @@ func _actualizar_malla(nodos: Dictionary, clave: Variant, g: Geo) -> void:
 	mi.mesh = g.malla()
 
 
-func _planificar(vias: Dictionary, nodos: Dictionary) -> Dictionary:
+func _planificar(vias: Dictionary, nodos: Dictionary, solo_via := -1) -> Dictionary:
 	var plan := {vias = {}, cruces = {}}
 	for n: Vector2i in nodos:
+		if solo_via > 0 and not nodos[n].has(solo_via):
+			continue
 		var pares := Cruces.planificar(Ciudad.brazos_cruce(vias, nodos, n))
 		if pares.is_empty():
 			continue

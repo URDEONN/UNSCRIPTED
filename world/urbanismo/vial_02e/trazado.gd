@@ -95,29 +95,50 @@ static func recta(curva: Curve2D) -> bool:
 
 
 static func radios_interiores(curva: Curve2D) -> Vector2:
-	var limite := Vector2(INF, INF)
+	var radio := Vector2(INF, INF)
 	if recta(curva):
-		return limite
-	var largo := curva.get_baked_length()
-	for i in range(1, maxi(1, ceili(largo * 2.0))):
-		var s := i * 0.5
-		var a := curva.sample_baked(maxf(0.0, s - 0.9))
-		var b := curva.sample_baked(s)
-		var c := curva.sample_baked(minf(largo, s + 0.9))
+		return radio
+	for i in curva.point_count - 1:
+		var a := curva.get_point_position(i)
+		var d := curva.get_point_position(i + 1)
+		var b := a + curva.get_point_out(i)
+		var c := d + curva.get_point_in(i + 1)
 		var u := b - a
 		var v := c - b
-		if u.length_squared() < 0.0001 or v.length_squared() < 0.0001:
-			continue
-		var giro := u.cross(v)
-		if u.dot(v) <= 0.0:
-			limite = Vector2(minf(limite.x, 0.1), minf(limite.y, 0.1))
-		elif absf(giro) > 0.0001:
-			var radio := u.length() * v.length() * a.distance_to(c) / (2.0 * absf(giro))
-			if giro > 0.0:
-				limite.x = minf(limite.x, radio)
-			else:
-				limite.y = minf(limite.y, radio)
-	return limite
+		var w := d - c
+		var pasos := maxi(16, ceili((u.length() + v.length() + w.length()) / 0.65))
+		# Usar la derivada de la B?zier. En la polil?nea horneada la
+		# curvatura se concentra en los v?rtices y falsea el radio m?nimo.
+		var direccion_previa := Vector2.ZERO
+		for j in pasos + 1:
+			var t := float(j) / pasos
+			var q := 1.0 - t
+			var primera := 3.0 * (u * q * q + 2.0 * v * q * t + w * t * t)
+			if not direccion_previa.is_zero_approx() and primera.dot(direccion_previa) < 0.0:
+				radio = Vector2.ZERO
+			if not primera.is_zero_approx():
+				direccion_previa = primera
+			var segunda := 6.0 * ((v - u) * q + (w - v) * t)
+			var cruz := primera.cross(segunda)
+			if primera.length_squared() < 0.000001 and j > 0 and j < pasos:
+				radio = Vector2.ZERO
+			elif absf(cruz) > 0.0001:
+				var r := pow(primera.length(), 3.0) / absf(cruz)
+				if cruz > 0.0:
+					radio.x = minf(radio.x, r)
+				else:
+					radio.y = minf(radio.y, r)
+		if i > 0:
+			var previo := -curva.get_point_in(i)
+			if previo.is_zero_approx():
+				previo = a - curva.get_point_position(i - 1)
+			var siguiente := u if not u.is_zero_approx() else d - a
+			var giro := previo.angle_to(siguiente)
+			if giro > 0.22:
+				radio.x = 0.0
+			elif giro < -0.22:
+				radio.y = 0.0
+	return radio
 
 
 static func ancho_lado(cfg: Dictionary, lado: float) -> float:
@@ -180,8 +201,15 @@ static func _contorno_cruzado(contorno: PackedVector2Array) -> bool:
 				for j: int in vecinos:
 					if i - j <= 1 or (i == n - 1 and j == 0):
 						continue
-					if Geometry2D.segment_intersects_segment(a, b, contorno[j], contorno[j + 1]) != null:
+					var c := contorno[j]
+					var d := contorno[j + 1]
+					if Geometry2D.segment_intersects_segment(a, b, c, d) != null:
 						return true
+					if absf((b - a).cross(d - c)) < 0.00001 and absf((b - a).cross(c - a)) < 0.00001:
+						if Geometry2D.get_closest_point_to_segment(c, a, b).distance_squared_to(c) < 0.000001:
+							return true
+						if Geometry2D.get_closest_point_to_segment(a, c, d).distance_squared_to(a) < 0.000001:
+							return true
 				vecinos.append(i)
 				celdas[celda] = vecinos
 	return false
