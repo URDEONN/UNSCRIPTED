@@ -1,5 +1,9 @@
 # Registro de decisiones
 
+## Sprint 02E-A · Vialidad
+
+[Informe de implementación y pruebas](SPRINT_02E_A_VIAL.md).
+
 ## Sprint 02D · integración general
 
 Se preservan los tres historiales. La colisión de cercos sigue el avance de obra y los cristales usan el mismo campo de nubes que las carrocerías. [Informe de integración](INTEGRACION_02D.md).

@@ -1,5 +1,9 @@
 # Validación y regresión
 
+## Sprint 02E-A · Vialidad
+
+[Informe de implementación y pruebas](SPRINT_02E_A_VIAL.md).
+
 ## Sprint 02D · integración general
 
 El lanzador con el argumento Validar corre las suites integradas. El informe incluye pruebas de guardado, evidencias gráficas y la comparación con 02C. [Informe de integración](INTEGRACION_02D.md).

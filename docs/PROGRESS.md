@@ -1,5 +1,9 @@
 # Continuidad
 
+## Sprint 02E-A · Vialidad
+
+[Informe de implementación y pruebas](SPRINT_02E_A_VIAL.md).
+
 ## Sprint 02D · integración general
 
 Viviendas V3, vehículos V2, ambiente y conducción reunidos en la rama local de integración. [Informe de integración](INTEGRACION_02D.md).

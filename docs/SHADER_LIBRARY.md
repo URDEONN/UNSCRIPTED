@@ -38,3 +38,7 @@ El cielo procedural ilumina el hemisferio superior e inferior con colores distin
 - Environment Lab mantiene el ciclo solar y separa hora y nubosidad. Los ajustes del ensayo se restauran al cerrarlo, salvo que se elija Mantener.
 
 En 02D-C, `estela.gdshader` distingue polvo, frenado y roce en las instancias existentes del pool.
+
+## Veredas 02E-A
+
+El shader vereda.gdshader usa UV en metros de recorrido para juntas de losas y adoquines. Las caras verticales y las esquinas pueden usar coordenadas de mundo. Una sola superficie por vía agrupa pisos, soleras y rebajes.
