@@ -180,7 +180,7 @@ func seccion_vial(id: int, estacion: float, lado: float) -> Dictionary:
 	return TrazadoVial.seccion(vias[id], clampf(estacion, 0.0, float(vias[id].largo)), lado, altura)
 
 
-func trazar(a: Vector2,b: Vector2,tipo := "Calle",control := Vector2.INF,recuperando := false,perfil := "doble",inversa := false) -> Dictionary:
+func trazar(a: Vector2,b: Vector2,tipo := "Calle",control := Vector2.INF,recuperando := false,perfil := "doble",inversa := false,cfg_acera := {}) -> Dictionary:
 	if not PERFILES.has(tipo) or not a.is_finite() or not b.is_finite() or (control!=Vector2.INF and not control.is_finite()):
 		return {error="Geometría inválida"}
 	var largo := a.distance_to(b)
@@ -202,6 +202,7 @@ func trazar(a: Vector2,b: Vector2,tipo := "Calle",control := Vector2.INF,recuper
 	if v.error:
 		return v
 	v.control = control
+	v.acera_cfg = TrazadoVial.acera(v, cfg_acera)
 	for extremo: Vector2 in [a,b]:
 		if cerca(extremo).d<=.35:
 			v.conexiones += 1
@@ -411,8 +412,8 @@ static func plazas_edificio(o: Dictionary, vias: Dictionary = {}) -> Array[Dicti
 
 static func acera_defecto(tipo: String, perfil := "doble") -> Dictionary:
 	if tipo=="Calle":
-		return {lado="ambos",ancho=ACERA*.5 if perfil=="unica" else ACERA,franja_verde=false}
-	return {lado="ninguno",ancho=0.,franja_verde=false}
+		return {lado="ambos",ancho=ACERA*.5 if perfil=="unica" else ACERA,franja_verde=false,material="hormigon"}
+	return {lado="ninguno",ancho=0.,franja_verde=false,material="hormigon"}
 
 func configurar_acera(via_id: int, cfg: Dictionary) -> bool:
 	if not vias.has(via_id) or via_id<=0:
@@ -421,8 +422,7 @@ func configurar_acera(via_id: int, cfg: Dictionary) -> bool:
 	var lado: String = str(cfg.get("lado","ambos"))
 	if lado not in ["ambos","izquierda","derecha","ninguno"]:
 		return false
-	var ancho_a: float = clampf(float(cfg.get("ancho",ACERA)),0.,3.0)
-	v.acera_cfg = {lado=lado,ancho=0. if lado=="ninguno" else ancho_a,franja_verde=bool(cfg.get("franja_verde",false))}
+	v.acera_cfg = TrazadoVial.acera(v, cfg)
 	revision += 1
 	detalle_modificado.emit()
 	return true

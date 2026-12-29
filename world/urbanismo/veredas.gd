@@ -20,6 +20,7 @@ const COLOR_MATERIAL := {
 const COLOR_SOLERA := Color(0.52, 0.50, 0.46, 0.5)
 const COLOR_RAMPA := Color(0.63, 0.61, 0.55, 0.6)
 const COLOR_VERDE := Color(0.40, 0.47, 0.26, 0.7)
+const ANCHO_SOLERA := 0.12
 const ALTO_SOLERA := 0.14
 const ALTO_REBAJE := 0.035
 
@@ -48,31 +49,36 @@ static func color_material(nombre: String) -> Color:
 func _recolectar_rebajes(ciudad: Ciudad) -> Dictionary:
 	var rebajes := {}
 	for o: Dictionary in ciudad.objetos.values():
-		if o.clase != "obra" or int(o.via) <= 0:
+		var vid := int(o.get("via", -1))
+		if o.clase != "obra" or vid <= 0 or not ciudad.vias.has(vid):
 			continue
-		var vid := int(o.via)
 		if not rebajes.has(vid):
 			rebajes[vid] = []
-		var var_o: int = int(o.get("variante", int(o.id) % 6))
-		if str(o.tipo) == "P10":
-			for lx_p10: float in [-5.6, 5.6]:
-				var ap_10: Vector2 = CatEdif.local_a_mundo_2d(o, Vector2(lx_p10, 6.92))
-				var fp_10: Vector2 = ciudad.vias[vid].curva.get_closest_point(ap_10)
-				rebajes[vid].append({p = fp_10, radio = 2.0})
-		elif CatEdif.tiene_garaje(str(o.tipo)):
-			rebajes[vid].append({p = o.salida, radio = 2.1})
-			for pl: Dictionary in Ciudad.plazas_edificio(o, ciudad.vias):
-				rebajes[vid].append({p = pl.entrada_calzada, radio = 2.2})
-		else:
-			var puertas_o: Array[Dictionary] = CatEdif.puertas_locales(str(o.tipo), var_o)
-			if not puertas_o.is_empty():
-				for pt_o: Dictionary in puertas_o:
-					var ap_w: Vector2 = CatEdif.local_a_mundo_2d(o, pt_o.pos)
-					var fp_w: Vector2 = ciudad.vias[vid].curva.get_closest_point(ap_w)
-					rebajes[vid].append({p = fp_w, radio = 1.25})
-			else:
-				rebajes[vid].append({p = o.frente, radio = 1.25})
+		var curva: Curve2D = ciudad.vias[vid].curva
+		var variante := int(o.get("variante", int(o.id) % 6))
+		var tipo := str(o.tipo)
+		if tipo == "P10":
+			for x: float in [-5.6, 5.6]:
+				_agregar_rebaje(rebajes[vid], curva, CatEdif.local_a_mundo_2d(o, Vector2(x, 6.92)), 1.85)
+		elif CatEdif.tiene_garaje(tipo):
+			_agregar_rebaje(rebajes[vid], curva, o.entrada, 1.65, o.salida)
+			for plaza: Dictionary in Ciudad.plazas_edificio(o, ciudad.vias):
+				_agregar_rebaje(rebajes[vid], curva, plaza.punto, 1.65, plaza.entrada_calzada)
+		var puertas := CatEdif.puertas_locales(tipo, variante)
+		for puerta: Dictionary in puertas:
+			_agregar_rebaje(rebajes[vid], curva, CatEdif.local_a_mundo_2d(o, puerta.pos), 0.64)
+		if puertas.is_empty() and tipo != "P10" and not CatEdif.tiene_garaje(tipo):
+			_agregar_rebaje(rebajes[vid], curva, o.acceso, 0.64, o.frente)
 	return rebajes
+
+
+func _agregar_rebaje(salida: Array, curva: Curve2D, acceso: Vector2, radio: float, eje := Vector2.INF) -> void:
+	var s := curva.get_closest_offset(eje if eje.is_finite() else acceso)
+	var marco := Trazado.marco(curva, s)
+	var lado := signf((acceso - marco[0]).dot(marco[2]))
+	if lado != 0.0:
+		salida.append({s = s, lado = lado, radio = radio})
+
 
 func crear_preview_via(ciudad: Ciudad, v: Dictionary, cfg: Dictionary) -> ArrayMesh:
 	var lado_cfg: String = str(cfg.get("lado", "ambos"))
@@ -141,25 +147,39 @@ func _radios_corte(ciudad: Ciudad, v: Dictionary) -> Dictionary:
 		r[k] = (max_calz * 0.5 + 0.55) if max_calz > 0.01 else 3.95
 	return r
 
-func _factor_rebaje(p: Vector2, lista_rebajes: Array, s: float, largo: float, radios: Dictionary, cortes: Dictionary) -> float:
-	if s < 3.6 or s > largo - 3.6:
-		return 0.0
+func _factor_rebaje(lado: float, rebajes: Array, s: float, largo: float, radios: Dictionary, cortes: Dictionary) -> float:
+	var f := smoothstep(0.0, 0.9, minf(s, largo - s))
 	for k: Vector2i in cortes:
-		var r_b: float = float(radios.get(k, 3.95))
-		if absf(s - float(cortes[k])) < r_b + 1.4:
-			return 0.0
-	for rb: Dictionary in lista_rebajes:
-		if p.distance_to(rb.p) < float(rb.radio):
-			return 0.25
-	return 1.0
+		var radio := float(radios.get(k, 3.95))
+		f = minf(f, smoothstep(radio, radio + 0.9, absf(s - float(cortes[k]))))
+	for rebaje: Dictionary in rebajes:
+		if lado == float(rebaje.lado):
+			f = minf(f, smoothstep(float(rebaje.radio), float(rebaje.radio) + 0.65, absf(s - float(rebaje.s))))
+	return f
 
-func _cara_orientada(g: Geo, a: Vector3, b: Vector3, c: Vector3, d: Vector3, col: Color, normal_deseada: Vector3) -> void:
-	# Garantizar siempre winding CCW consistente con normal_deseada (evita sombreado invertido entre lados +1 y -1).
-	var n_calc := (c - a).cross(b - a)
-	if n_calc.dot(normal_deseada) >= 0.0:
-		g.cara(a, b, c, d, col, normal_deseada)
+
+func _cara_orientada(g: Geo, a: Vector3, b: Vector3, c: Vector3, d: Vector3, col: Color, normal: Vector3, metros: Array[Vector2] = []) -> void:
+	var i := g.puntos.size()
+	if (c - a).cross(b - a).dot(normal) >= 0.0:
+		g.cara(a, b, c, d, col, normal)
 	else:
-		g.cara(a, d, c, b, col, normal_deseada)
+		g.cara(a, d, c, b, col, normal)
+		if not metros.is_empty():
+			metros = [metros[0], metros[3], metros[2], metros[1]]
+	for j in metros.size():
+		g.uv[i + j] = metros[j]
+
+
+func _piso(g: Geo, interior: Array[Vector3], exterior: Array[Vector3], i: int, col: Color, ancho: float, s: float, t: float) -> void:
+	var a := interior[i]
+	var b := exterior[i]
+	var c := exterior[i + 1]
+	var d := interior[i + 1]
+	var normal := (b - a).cross(d - a).normalized()
+	if normal.y < 0.0:
+		normal = -normal
+	_cara_orientada(g, a, b, c, d, col, normal, [Vector2(0, s), Vector2(ancho, s), Vector2(ancho, t), Vector2(0, t)])
+
 
 func _construir_via(ciudad: Ciudad, v: Dictionary, lado_cfg: String, ancho: float, franja_verde: bool, lista_rebajes: Array, mat_nom := "hormigon") -> ArrayMesh:
 	var g := Geo.new()
@@ -176,9 +196,9 @@ func _construir_via(ciudad: Ciudad, v: Dictionary, lado_cfg: String, ancho: floa
 				est.append(st)
 	# Añadir estaciones cerca de cada rebaje vehicular para transiciones nítidas.
 	for rb_it: Dictionary in lista_rebajes:
-		var s_rb := curva.get_closest_offset(rb_it.p as Vector2)
+		var s_rb := float(rb_it.s)
 		var r_rb := float(rb_it.get("radio", 2.0))
-		for d_off: float in [-r_rb - 0.5, -r_rb, r_rb, r_rb + 0.5]:
+		for d_off: float in [-r_rb - 0.65, -r_rb, r_rb, r_rb + 0.65]:
 			var s_e := clampf(s_rb + d_off, 0.05, largo - 0.05)
 			est.append(s_e)
 	var estaciones := Trazado.estaciones(curva, est, ciudad.altura)
@@ -189,11 +209,13 @@ func _construir_via(ciudad: Ciudad, v: Dictionary, lado_cfg: String, ancho: floa
 	if lado_cfg in ["ambos", "izquierda"]:
 		lados.append(-1.0)
 	var b_calzada: float = float(v.calzada) * 0.5
-	var ancho_verde := 0.55 if franja_verde and ancho >= 1.1 else 0.0
-	var ancho_piso := maxf(0.55, ancho - ancho_verde)
+	var ancho_verde := Trazado.FRANJA if franja_verde else 0.0
+	var ancho_solera := minf(ANCHO_SOLERA, ancho * 0.2)
+	var ancho_piso := ancho - ancho_solera
 
 	for lado: float in lados:
 		var puntos_in: Array[Vector3] = []
+		var puntos_solera: Array[Vector3] = []
 		var puntos_v_end: Array[Vector3] = []
 		var puntos_out: Array[Vector3] = []
 		var puntos_suelo: Array[Vector3] = []
@@ -205,13 +227,14 @@ func _construir_via(ciudad: Ciudad, v: Dictionary, lado_cfg: String, ancho: floa
 			var m := Trazado.marco(curva, s)
 			var c_pt := m[0]
 			var n := m[2] * lado
-			var p_in := c_pt + n * (b_calzada + 0.02)
-			var p_ve := p_in + n * ancho_verde
+			var p_in := c_pt + n * (b_calzada - 0.08)
+			var p_sol := c_pt + n * (b_calzada + ancho_solera)
+			var p_ve := p_sol + n * ancho_verde
 			var p_out := p_ve + n * ancho_piso
 			var h_in := ciudad.altura(p_in)
 			var h_ve := ciudad.altura(p_ve)
 			var h_out := ciudad.altura(p_out)
-			var f := _factor_rebaje(p_in, lista_rebajes, s, largo, radios, v.cortes)
+			var f := _factor_rebaje(lado, lista_rebajes, s, largo, radios, v.cortes)
 			var bloqueado := false
 			for k: Vector2i in v.cortes:
 				var rb := float(radios.get(k, 3.95))
@@ -223,6 +246,7 @@ func _construir_via(ciudad: Ciudad, v: Dictionary, lado_cfg: String, ancho: floa
 					bloqueado = true
 			var dy := lerpf(ALTO_REBAJE, ALTO_SOLERA, f)
 			puntos_in.append(Vector3(p_in.x, h_in + dy, p_in.y))
+			puntos_solera.append(Vector3(p_sol.x, ciudad.altura(p_sol) + dy, p_sol.y))
 			puntos_v_end.append(Vector3(p_ve.x, h_ve + dy, p_ve.y))
 			puntos_out.append(Vector3(p_out.x, h_out + dy, p_out.y))
 			puntos_suelo.append(Vector3(p_in.x, h_in - 0.02, p_in.y))
@@ -241,18 +265,13 @@ func _construir_via(ciudad: Ciudad, v: Dictionary, lado_cfg: String, ancho: floa
 			var n_avg := (normales_n[i] + normales_n[i + 1]).normalized()
 			# Cara vertical de la solera hacia la calzada (-n_avg).
 			_cara_orientada(g, puntos_suelo[i], puntos_in[i], puntos_in[i + 1], puntos_suelo[i + 1], col_sol, -n_avg)
-			# Superficie transitable con normal superior calculada según pendiente real.
-			if ancho_verde > 0.05:
-				var n_top_v := (puntos_v_end[i] - puntos_in[i]).cross(puntos_in[i + 1] - puntos_in[i]).normalized()
-				if n_top_v.y < 0.0: n_top_v = -n_top_v
-				_cara_orientada(g, puntos_in[i], puntos_v_end[i], puntos_v_end[i + 1], puntos_in[i + 1], COLOR_VERDE, n_top_v)
-				var n_top_p := (puntos_out[i] - puntos_v_end[i]).cross(puntos_v_end[i + 1] - puntos_v_end[i]).normalized()
-				if n_top_p.y < 0.0: n_top_p = -n_top_p
-				_cara_orientada(g, puntos_v_end[i], puntos_out[i], puntos_out[i + 1], puntos_v_end[i + 1], col_piso, n_top_p)
-			else:
-				var n_top := (puntos_out[i] - puntos_in[i]).cross(puntos_in[i + 1] - puntos_in[i]).normalized()
-				if n_top.y < 0.0: n_top = -n_top
-				_cara_orientada(g, puntos_in[i], puntos_out[i], puntos_out[i + 1], puntos_in[i + 1], col_piso, n_top)
+			var desde := estaciones[i]
+			var hasta := estaciones[i + 1]
+			_piso(g, puntos_in, puntos_solera, i, col_sol, ancho_solera, desde, hasta)
+			if ancho_verde > 0.0:
+				var verde := COLOR_VERDE if not es_rebaje else col_piso
+				_piso(g, puntos_solera, puntos_v_end, i, verde, ancho_verde, desde, hasta)
+			_piso(g, puntos_v_end, puntos_out, i, col_piso, ancho_piso, desde, hasta)
 			# Faldón exterior asentado al terreno (+n_avg).
 			_cara_orientada(g, puntos_out[i], puntos_faldon[i], puntos_faldon[i + 1], puntos_out[i + 1], COLOR_SOLERA, n_avg)
 	if g.puntos.is_empty():
