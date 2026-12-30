@@ -34,6 +34,9 @@ class Caja:
 	func activa() -> bool:
 		return obra.is_empty() or int(obra.etapa) >= etapa_minima
 
+	func solapa_altura(y: float, alto: float) -> bool:
+		return y <= base + altura + .15 and y + alto >= base - .08
+
 	func extension(n: Vector2) -> float:
 		return absf(n.dot(eje))*mitad.x+absf(n.cross(eje))*mitad.y
 
@@ -196,6 +199,9 @@ func _indexar() -> void:
 	_indice.clear()
 	_resaltos.clear()
 	_suelo = Vector2.INF
+	# puede_colocar también reindexa antes de avanzar. Invalidar la lista local
+	# aunque el vehículo permanezca quieto al demoler o reconstruir.
+	ultimo_centro = Vector2.INF
 	_revision = ciudad.revision
 	for o: Dictionary in ciudad.objetos.values():
 		if o.clase!="obra":
@@ -298,7 +304,7 @@ func puede_colocar(caja: Caja) -> bool:
 	for x in range(-1,2):
 		for z in range(-1,2):
 			for otra: Caja in _indice.get(region+Vector2i(x,z),[]):
-				if otra.activa() and caja.separacion(otra)!=Vector2.ZERO:
+				if otra.activa() and otra.solapa_altura(caja.base, caja.altura) and caja.separacion(otra)!=Vector2.ZERO:
 					return false
 	if arboles.is_valid():
 		for p: Vector2 in arboles.call(caja.centro,caja.radio+1.):
@@ -337,8 +343,12 @@ func avanzar(dt: float) -> void:
 	var transicion_suelo := 1. - exp(-dt * 8.)
 	_agarre_actual = lerpf(_agarre_actual, TRACCION[superficie], transicion_suelo)
 	_rodadura_actual = lerpf(_rodadura_actual, RODADURA[superficie], transicion_suelo)
-	for i in SUBPASOS:
-		var paso := dt/SUBPASOS
+	# Limitar la distancia por integración al caer los FPS, incluso en reversa.
+	var pasos := maxi(SUBPASOS, ceili(velocidad.length() * dt / 0.25))
+	for i in pasos:
+		var paso := dt / pasos
+		if i > 0 and coche.centro.distance_squared_to(ultimo_centro) >= 16.0:
+			_entorno()
 		if apoyado:
 			_motor(paso)
 		coche.centro += velocidad*paso
@@ -463,7 +473,7 @@ func _resolver(otra: Caja) -> void:
 	if not otra.activa():
 		return
 	var base := pose.origin.y
-	if base > otra.base + otra.altura + .15 or base + coche.altura < otra.base - .08:
+	if not otra.solapa_altura(base, coche.altura):
 		return
 	var separacion := coche.separacion(otra)
 	if separacion!=Vector2.ZERO:

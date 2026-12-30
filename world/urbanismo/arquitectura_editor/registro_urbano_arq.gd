@@ -7,10 +7,6 @@ class_name RegistroUrbanoArq
 
 const Datos = preload("res://world/urbanismo/arquitectura_editor/datos_arq.gd")
 const Topo = preload("res://world/urbanismo/arquitectura_editor/topologia_arq.gd")
-## Prolongación inferior de las cajas de planta baja (zócalo macizo hasta el terreno).
-const PROFUNDIDAD_ZOCALO := 12.0
-
-
 ## Extrae cajas orientadas en coordenadas globales XZ + Y base/alto:
 ##  - Paredes divididas por vanos (puertas abiertas y portones abiertos son transitables).
 ##  - Portones cerrados de garaje bloquean el paso.
@@ -23,13 +19,18 @@ static func extraer_cajas_colision(doc: Dictionary) -> Array[Dictionary]:
 	for pl: Dictionary in doc.get("plantas", []):
 		var nivel := int(pl.get("nivel", 0))
 		var y_base := cota_base + Datos.y_piso(doc, nivel)
-		# En planta baja el muro descansa sobre zócalo/cimiento macizo hasta el terreno:
-		# la caja se prolonga hacia abajo para que ningún vehículo pase bajo una casa
-		# con cimiento elevado o construida en pendiente.
-		var extension_inf := PROFUNDIDAD_ZOCALO if nivel == 0 else 0.0
+		# Sólo la huella de habitaciones interiores recibe cimentación en la malla.
+		var cimentadas := {}
+		if nivel == 0:
+			for hab: Dictionary in pl.get("habitaciones", []):
+				if Topo.es_habitacion_interior(hab):
+					for id: String in hab.get("pared_ids", []):
+						cimentadas[id] = true
+		var espesor := maxf(0.12, float(doc["parcela"].get("altura_cimiento", 0.35)))
 		var aberturas: Array = pl.get("aberturas", [])
 		for pared: Dictionary in pl.get("paredes", []):
 			var pid := str(pared.get("id", ""))
+			var extension_inf := espesor if cimentadas.has(pid) else 0.0
 			var a_l: Vector2 = pared["a"]
 			var b_l: Vector2 = pared["b"]
 			var largo := a_l.distance_to(b_l)
@@ -43,6 +44,7 @@ static func extraer_cajas_colision(doc: Dictionary) -> Array[Dictionary]:
 					abs_p.append(ab)
 			# Dividir pared en tramos sólidos alrededor de puertas/portones abiertos.
 			var cortes: Array[Vector2] = []
+			var dir_l := (b_l - a_l) / largo
 			for ab: Dictionary in abs_p:
 				var clase := str(ab.get("clase", ""))
 				if clase != "puerta":
@@ -53,7 +55,18 @@ static func extraer_cajas_colision(doc: Dictionary) -> Array[Dictionary]:
 				var w := maxf(0.4, float(ab.get("ancho", 0.9)))
 				var t := clampf(float(ab.get("pos_t", 0.5)), 0.0, 1.0)
 				var s_c := t * largo
-				cortes.append(Vector2(maxf(0.0, s_c - w * 0.5), minf(largo, s_c + w * 0.5)))
+				var corte := Vector2(maxf(0.0, s_c - w * 0.5), minf(largo, s_c + w * 0.5))
+				cortes.append(corte)
+				var altura_libre := float(ab.get("alto", 2.1))
+				if alto > altura_libre:
+					var centro := a_l + dir_l * (corte.x + corte.y) * 0.5
+					cajas.append({
+						"centro": Datos.local_a_mundo_2d(doc, centro),
+						"eje": dir_l.rotated(float(doc["parcela"]["giro"])),
+						"mitad": Vector2((corte.y - corte.x) * 0.5, grosor * 0.5),
+						"base": y_base + altura_libre, "alto": alto - altura_libre,
+						"tipo": "dintel", "nivel": nivel,
+					})
 			cortes.sort_custom(func(x: Vector2, y: Vector2) -> bool: return x.x < y.x)
 			var tramos: Array[Vector2] = []
 			var cursor := 0.0
@@ -63,8 +76,7 @@ static func extraer_cajas_colision(doc: Dictionary) -> Array[Dictionary]:
 				cursor = maxf(cursor, co.y)
 			if largo > cursor + 0.08:
 				tramos.append(Vector2(cursor, largo))
-			var dir_l := (b_l - a_l) / largo
-			var mitad_grosor := maxf(grosor * 0.5, 0.19)
+			var mitad_grosor := grosor * 0.5
 			for tr: Vector2 in tramos:
 				var s0 := tr.x
 				var s1 := tr.y
@@ -88,44 +100,6 @@ static func extraer_cajas_colision(doc: Dictionary) -> Array[Dictionary]:
 					"nivel": nivel,
 				})
 
-		# Núcleo anti-túnel para recintos cerrados en planta baja sin puertas abiertas.
-		if nivel == 0:
-			var paredes_con_vano_abierto: Dictionary = {}
-			for ab_v: Dictionary in aberturas:
-				if str(ab_v.get("clase", "")) == "puerta" and bool(ab_v.get("abierta", false)):
-					paredes_con_vano_abierto[str(ab_v.get("pared_id", ""))] = true
-			for hab: Dictionary in pl.get("habitaciones", []):
-				if not Topo.es_habitacion_interior(hab):
-					continue
-				var tiene_vano_abierto := false
-				for pid_h: Variant in hab.get("pared_ids", []):
-					if paredes_con_vano_abierto.has(str(pid_h)):
-						tiene_vano_abierto = true
-						break
-				if tiene_vano_abierto:
-					continue
-				var ph: PackedVector2Array = hab.get("poligono", PackedVector2Array())
-				if ph.size() < 3:
-					continue
-				var box_h := Topo.aabb_poligono(ph)
-				if box_h.size.x < 1.4 or box_h.size.y < 1.4:
-					continue
-				var ratio_h := Topo.area_poligono(ph) / maxf(0.01, box_h.size.x * box_h.size.y)
-				if ratio_h < 0.92:
-					continue
-				var cen_h := Datos.local_a_mundo_2d(doc, box_h.get_center())
-				var giro_doc := float(doc.get("parcela", {}).get("giro", 0.0))
-				var alt_pl := maxf(2.2, float(pl.get("altura_muro", 2.7)))
-				cajas.append({
-					"centro": cen_h,
-					"eje": Vector2.from_angle(giro_doc),
-					"mitad": Vector2(maxf(0.35, box_h.size.x * 0.5 - 0.22), maxf(0.35, box_h.size.y * 0.5 - 0.22)),
-					"base": y_base - PROFUNDIDAD_ZOCALO,
-					"alto": alt_pl + PROFUNDIDAD_ZOCALO,
-					"tipo": "nucleo_habitacion",
-					"nivel": 0,
-				})
-
 	# Elementos y decoraciones exteriores (pilares transitables vs obstáculos sólidos).
 	var giro_base := float(doc.get("parcela", {}).get("giro", 0.0))
 	for el: Dictionary in doc.get("exterior", {}).get("elementos", []):
@@ -143,8 +117,8 @@ static func extraer_cajas_colision(doc: Dictionary) -> Array[Dictionary]:
 			continue
 
 		if tipo_e in ["porche", "cobertizo", "quincho"]:
-			var hw := maxf(0.45, w_e * 0.5) - 0.14
-			var hd := maxf(0.45, l_e * 0.5) - 0.14
+			var hw := w_e * (0.44 if tipo_e == "quincho" else 0.45)
+			var hd := l_e * (0.42 if tipo_e == "quincho" else 0.45)
 			var alto_p := maxf(2.0, h_e)
 			for loc_p: Vector2 in [
 				Vector2(-hw, hd), Vector2(hw, hd),
@@ -154,34 +128,34 @@ static func extraer_cajas_colision(doc: Dictionary) -> Array[Dictionary]:
 				cajas.append({
 					"centro": p_w,
 					"eje": eje_el,
-					"mitad": Vector2(0.15, 0.15),
-					"base": cota_base - PROFUNDIDAD_ZOCALO,
-					"alto": alto_p + PROFUNDIDAD_ZOCALO,
+					"mitad": Vector2(0.12, 0.12),
+					"base": cota_base - 0.32,
+					"alto": alto_p,
 					"tipo": "pilar",
 					"nivel": 0,
 				})
 			if tipo_e == "quincho":
 				# Bloque trasero macizo de parrilla y mesón.
-				var p_parr := Datos.local_a_mundo_2d(doc, c_l + Vector2(0.0, -hd + 0.28).rotated(rot))
+				var p_parr := Datos.local_a_mundo_2d(doc, c_l + Vector2(0.005 * w_e, -0.24 * l_e).rotated(rot))
 				cajas.append({
 					"centro": p_parr,
 					"eje": eje_el,
-					"mitad": Vector2(maxf(0.4, w_e * 0.44), 0.38),
-					"base": cota_base - PROFUNDIDAD_ZOCALO,
-					"alto": 2.2 + PROFUNDIDAD_ZOCALO,
+					"mitad": Vector2(w_e * 0.425, 0.38),
+					"base": cota_base - 0.32,
+					"alto": 2.2,
 					"tipo": "elemento_ext",
 					"nivel": 0,
 				})
 		elif tipo_e == "tendedero":
-			var hw_t := maxf(0.4, w_e * 0.5 - 0.12)
+			var hw_t := maxf(0.5, w_e * 0.46)
 			for sx_t: float in [-hw_t, hw_t]:
 				var pt_w := Datos.local_a_mundo_2d(doc, c_l + Vector2(sx_t, 0.0).rotated(rot))
 				cajas.append({
 					"centro": pt_w,
 					"eje": eje_el,
 					"mitad": Vector2(0.14, 0.14),
-					"base": cota_base - PROFUNDIDAD_ZOCALO,
-					"alto": maxf(1.8, h_e) + PROFUNDIDAD_ZOCALO,
+					"base": cota_base - 0.32,
+					"alto": maxf(1.8, h_e),
 					"tipo": "poste_ext",
 					"nivel": 0,
 				})
@@ -191,8 +165,8 @@ static func extraer_cajas_colision(doc: Dictionary) -> Array[Dictionary]:
 				"centro": pa_w,
 				"eje": eje_el,
 				"mitad": Vector2(0.28, 0.28),
-				"base": cota_base - PROFUNDIDAD_ZOCALO,
-				"alto": maxf(2.4, h_e) + PROFUNDIDAD_ZOCALO,
+				"base": cota_base - 0.32,
+				"alto": maxf(2.4, h_e),
 				"tipo": "tronco_jardin",
 				"nivel": 0,
 			})
@@ -204,8 +178,8 @@ static func extraer_cajas_colision(doc: Dictionary) -> Array[Dictionary]:
 				"centro": pe_w,
 				"eje": eje_el,
 				"mitad": Vector2(maxf(0.22, w_e * 0.5), maxf(0.22, l_e * 0.5)),
-				"base": cota_base - PROFUNDIDAD_ZOCALO,
-				"alto": alto_obs + PROFUNDIDAD_ZOCALO,
+				"base": cota_base - 0.32,
+				"alto": alto_obs,
 				"tipo": "elemento_ext",
 				"nivel": 0,
 			})

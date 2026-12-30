@@ -625,7 +625,9 @@ func editar_vivienda(doc_id: String) -> void:
 
 
 func demoler_vivienda(doc_id: String) -> bool:
-	if doc_id.is_empty():
+	if doc_id.is_empty() or editor_ui == null or editor_ui.ciudad == null:
+		return false
+	if not editor_ui.ciudad.viviendas_personalizadas.has(doc_id) and not controlador._nodos_finalizados.has(doc_id):
 		return false
 	for i in controlador.viviendas_guardadas.size():
 		if str(controlador.viviendas_guardadas[i].get("id", "")) == doc_id:
@@ -638,7 +640,9 @@ func demoler_vivienda(doc_id: String) -> bool:
 	terreno_mod.quitar_operaciones_de_doc(doc_id, juego.mapa, juego.terreno, juego.bosque, editor_ui.obras, editor_ui.ciudad, true)
 	if editor_ui != null and editor_ui.ciudad != null:
 		RegUrbano.eliminar_de_ciudad(editor_ui.ciudad, doc_id)
-	controlador.adaptador.restaurar_toda_vegetacion()
+	controlador.adaptador.restaurar_vegetacion(doc_id)
+	for restante: Dictionary in controlador.viviendas_guardadas:
+		controlador.adaptador.despejar_vegetacion(restante, 1.0)
 	return true
 
 
@@ -675,8 +679,7 @@ func confirmar_y_salir() -> void:
 		controlador._ciudad_ref = editor_ui.ciudad
 	var res := controlador.confirmar_vivienda(false)
 	if bool(res.get("ok", false)):
-		if editor_ui != null and editor_ui.ciudad != null:
-			RegUrbano.sincronizar_en_ciudad(editor_ui.ciudad, controlador.doc)
+		# El controlador ya registró la copia finalizada. Evitar una segunda revisión.
 		cerrar_todo()
 
 
