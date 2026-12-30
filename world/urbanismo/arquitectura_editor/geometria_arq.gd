@@ -29,11 +29,8 @@ class BufferMalla:
 	func vacio() -> bool:
 		return indices.is_empty()
 
-	func _es_finito(v: Vector3) -> bool:
-		return is_finite(v.x) and is_finite(v.y) and is_finite(v.z)
-
 	func tri(a: Vector3, b: Vector3, c: Vector3, col: Color, n := Vector3.ZERO, uv0 := UV_SOLIDO, uv1 := UV_SOLIDO, uv2 := UV_SOLIDO) -> void:
-		if not (_es_finito(a) and _es_finito(b) and _es_finito(c)):
+		if not (a.is_finite() and b.is_finite() and c.is_finite()):
 			return
 		var cr := (c - a).cross(b - a)
 		if cr.length_squared() < 1e-9:
@@ -68,7 +65,7 @@ class BufferMalla:
 		indices.append(base + 2)
 
 	func quad(a: Vector3, b: Vector3, c: Vector3, d: Vector3, col: Color, n := Vector3.ZERO, uv_base := UV_SOLIDO, uv_es_ventana := false) -> void:
-		if not (_es_finito(a) and _es_finito(b) and _es_finito(c) and _es_finito(d)):
+		if not (a.is_finite() and b.is_finite() and c.is_finite() and d.is_finite()):
 			return
 		var cr := (c - a).cross(b - a)
 		if cr.length_squared() < 1e-9:
@@ -94,6 +91,8 @@ class BufferMalla:
 			uvs.append(uv_base + Vector2(0.98, 0.98))
 			uvs.append(uv_base + Vector2(0.98, 0.02))
 			uvs.append(uv_base + Vector2(0.02, 0.02))
+		elif uv_base == UV_SOLIDO:
+			uvs.append_array(_uv_cara)
 		else:
 			uvs.append(uv_base)
 			uvs.append(uv_base + Vector2(0.5, 0.0))
@@ -106,25 +105,49 @@ class BufferMalla:
 		indices.append(base + 2)
 		indices.append(base + 3)
 
+	# La topología de cada caja es fija. Escribir sus seis caras de una vez
+	# evita seis productos cruzados, seis normalizaciones y seis comprobaciones
+	# del mismo winding. Los índices conservan el orden de quad().
+	static var _uv_cara := PackedVector2Array([UV_SOLIDO, Vector2(-1.5, 0.0), Vector2(-1.5, 0.5), Vector2(-2.0, 0.5)])
+
 	func caja(centro: Vector3, tam: Vector3, col: Color, rot_y := 0.0) -> void:
-		var hx := tam.x * 0.5
-		var hy := tam.y * 0.5
-		var hz := tam.z * 0.5
+		if not centro.is_finite() or not tam.is_finite() or not is_finite(rot_y) or tam[tam.min_axis_index()] <= 0.00001:
+			return
 		var bx := Basis(Vector3.UP, rot_y)
-		var rx := bx * Vector3(hx, 0, 0)
-		var ry := Vector3(0, hy, 0)
-		var rz := bx * Vector3(0, 0, hz)
-		var nx := bx * Vector3.RIGHT
-		var nz := bx * Vector3.BACK
-		# Arriba y abajo
-		quad(centro - rx + ry - rz, centro + rx + ry - rz, centro + rx + ry + rz, centro - rx + ry + rz, col, Vector3.UP)
-		quad(centro - rx - ry + rz, centro + rx - ry + rz, centro + rx - ry - rz, centro - rx - ry - rz, col, Vector3.DOWN)
-		# +X y -X
-		quad(centro + rx - ry - rz, centro + rx + ry - rz, centro + rx + ry + rz, centro + rx - ry + rz, col, nx)
-		quad(centro - rx - ry + rz, centro - rx + ry + rz, centro - rx + ry - rz, centro - rx - ry - rz, col, -nx)
-		# +Z y -Z
-		quad(centro - rx - ry + rz, centro - rx + ry + rz, centro + rx + ry + rz, centro + rx - ry + rz, col, nz)
-		quad(centro + rx - ry - rz, centro + rx + ry - rz, centro - rx + ry - rz, centro - rx - ry - rz, col, -nz)
+		var nx := bx.x
+		var nz := bx.z
+		var rx := nx * (tam.x * 0.5)
+		var ry := Vector3.UP * (tam.y * 0.5)
+		var rz := nz * (tam.z * 0.5)
+		var a := centro - rx - ry - rz
+		var b := centro + rx - ry - rz
+		var c := centro + rx - ry + rz
+		var d := centro - rx - ry + rz
+		var e := centro - rx + ry - rz
+		var f := centro + rx + ry - rz
+		var g := centro + rx + ry + rz
+		var h := centro - rx + ry + rz
+		var base := puntos.size()
+		puntos.append_array(PackedVector3Array([
+			e,f,g,h, d,c,b,a, b,c,g,f, d,a,e,h, d,h,g,c, b,f,e,a
+		]))
+		var u := Vector3.UP
+		normales.append_array(PackedVector3Array([
+			u,u,u,u, -u,-u,-u,-u, nx,nx,nx,nx, -nx,-nx,-nx,-nx, nz,nz,nz,nz, -nz,-nz,-nz,-nz
+		]))
+		var tintas := PackedColorArray()
+		tintas.resize(24)
+		tintas.fill(col)
+		colores.append_array(tintas)
+		for cara in 6:
+			uvs.append_array(_uv_cara)
+			var i := base + cara * 4
+			indices.append(i)
+			indices.append(i + 1)
+			indices.append(i + 2)
+			indices.append(i)
+			indices.append(i + 2)
+			indices.append(i + 3)
 
 	func prisma_orientado(a: Vector2, b: Vector2, y0: float, y1: float, grosor: float, col_ext: Color, col_int: Color, col_canto: Color) -> void:
 		var ab := b - a
