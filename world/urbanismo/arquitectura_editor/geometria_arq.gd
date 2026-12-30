@@ -1613,6 +1613,37 @@ static func _pavimento(buf: BufferMalla, doc: Dictionary, altura_fn: Callable, c
 		anterior = fila
 
 
+## Subdivide por la arista más larga. Las dos caras vecinas muestrean
+## el mismo punto medio y se conserva el borde de un patio cóncavo.
+static func superficie_terreno(buf: BufferMalla, doc: Dictionary, altura_fn: Callable, poli: PackedVector2Array, offset: float, col: Color) -> void:
+	if not altura_fn.is_valid():
+		agregar_losa_poligonal(buf, poli, offset - 0.32, 0.08, col)
+		return
+	var pendientes: Array[Vector2] = []
+	for idx: int in Geometry2D.triangulate_polygon(poli):
+		pendientes.append(poli[idx])
+	var alturas := {}
+	var paso := maxf(1.25, Topo.aabb_poligono(poli).size.length()/36.0)
+	while pendientes.size() >= 3:
+		var a: Vector2 = pendientes.pop_back()
+		var b: Vector2 = pendientes.pop_back()
+		var c: Vector2 = pendientes.pop_back()
+		var largos := Vector3(a.distance_squared_to(b),b.distance_squared_to(c),c.distance_squared_to(a))
+		var k := largos.max_axis_index()
+		if largos[k] > paso*paso:
+			var v := [a,b,c,a,b]
+			var mitad: Vector2 = v[k].lerp(v[k+1],0.5)
+			pendientes.append_array([v[k],mitad,v[k+2],mitad,v[k+1],v[k+2]])
+			continue
+		for pt: Vector2 in [a,b,c]:
+			if not alturas.has(pt):
+				var m := Datos.local_a_mundo_2d(doc,pt)
+				var y := float(altura_fn.call(m.x,m.y)) - float(doc.parcela.cota_base)
+				alturas[pt] = Vector3(pt.x,y+offset,pt.y)
+		var n: Vector3 = (alturas[c]-alturas[a]).cross(alturas[b]-alturas[a])
+		buf.tri(alturas[a],alturas[b],alturas[c],col,n if n.y>=0 else -n)
+
+
 static func _construir_exterior(buf: BufferMalla, doc: Dictionary, colisiones: Array = [], altura_fn := Callable()) -> void:
 	var ext: Dictionary = doc.get("exterior", {})
 	var idx_capa := 0
@@ -1624,7 +1655,7 @@ static func _construir_exterior(buf: BufferMalla, doc: Dictionary, colisiones: A
 		var col_base: Color = sup.get("color", Materiales.color_exterior(mat_k))
 		var col := Materiales.color_exterior(mat_k, Color(col_base.r, col_base.g, col_base.b))
 		var y_off := float(sup.get("cota_offset", 0.02)) + float(idx_capa) * 0.004
-		agregar_losa_poligonal(buf, poli, y_off - 0.30, 0.08, col, [], true)
+		superficie_terreno(buf, doc, altura_fn, poli, y_off, col)
 		idx_capa += 1
 
 	var y_suelo := -0.32

@@ -1599,6 +1599,11 @@ func _buscar_pieza(pt: Vector2, planta: Dictionary) -> Dictionary:
 		for tramo: Dictionary in doc.exterior.get("cercos", []):
 			if pt.distance_to(Geometry2D.get_closest_point_to_segment(pt, tramo.a, tramo.b)) <= 0.3:
 				return {"tipo": "cerco", "id": tramo.id}
+		if _buscar_elemento_ext_en(pt).is_empty() and _buscar_pared_cercana(pt, planta, 0.55).is_empty():
+			for i in range(doc.exterior.superficies.size()-1,-1,-1):
+				var sup: Dictionary = doc.exterior.superficies[i]
+				if Geometry2D.is_point_in_polygon(pt,sup.poligono):
+					return {"tipo":"superficie_ext","id":sup.id}
 	return {}
 
 
@@ -2412,7 +2417,7 @@ func _mouse_a_local_crudo(screen_pos: Vector2) -> Vector2:
 	if categoria == "TECHOS":
 		var pl_t := Datos.obtener_planta(doc, nivel_activo)
 		y_nivel += float(pl_t.get("altura_muro", 2.7))
-	elif categoria in ["EXTERIOR", "CERCOS", "CIMIENTOS", "TERRENO"]:
+	elif categoria in ["EXTERIOR", "CERCOS", "CIMIENTOS", "TERRENO"] or (nivel_activo == 0 and categoria in ["SELECCIONAR","DEMOLICION"]):
 		var p_t := adaptador.proyectar_raton_a_plano(screen_pos, cota_b)
 		if p_t == Vector3.INF:
 			return Vector2.INF
@@ -3101,7 +3106,10 @@ func _generar_preview() -> void:
 		var wm_e := Datos.local_a_mundo_2d(doc, _hover_local)
 		var y_e := adaptador.altura_en(wm_e.x, wm_e.y) - float(doc.get("parcela", {}).get("cota_base", 0.0))
 		_hover_valido = _cabe_elemento(_hover_local, rotacion_actual, def_e.ancho, def_e.largo)
-		Geo._construir_elemento_exterior_malla(buf, tipo_ext_act, _hover_local, y_e, rotacion_actual, def_e.ancho, def_e.largo, def_e.alto, Color.WHITE)
+		if tipo_ext_act in ["sendero","entrada_vehicular","estacionamiento"]:
+			Geo._pavimento(buf,doc,adaptador.callable_altura(),_hover_local,rotacion_actual,def_e.ancho,def_e.largo,def_e.alto,Color.WHITE,tipo_ext_act=="estacionamiento")
+		else:
+			Geo._construir_elemento_exterior_malla(buf, tipo_ext_act, _hover_local, y_e, rotacion_actual, def_e.ancho, def_e.largo, def_e.alto, Color.WHITE)
 		_ultima_medida = "%s (%.1f×%.1f m) · R rotar" % [def_e["nombre"], def_e["ancho"], def_e["largo"]]
 	elif not _poligono_temp.is_empty():
 		for i in _poligono_temp.size():
@@ -3137,7 +3145,11 @@ func _actualizar_resaltado_seleccion() -> void:
 	var buf := Geo.BufferMalla.new()
 	var tipo := str(seleccion.get("tipo", ""))
 	var sid := str(seleccion.get("id", ""))
-	if tipo == "cerco":
+	if tipo == "superficie_ext":
+		for sup: Dictionary in doc.exterior.superficies:
+			if sup.id == sid:
+				Geo.superficie_terreno(buf,doc,adaptador.callable_altura(),sup.poligono,0.09,Color.WHITE)
+	elif tipo == "cerco":
 		for tramo: Dictionary in doc.exterior.cercos:
 			if tramo.id == sid:
 				Cercos.agregar(buf, [], {"parcela": doc.parcela, "exterior": {"cercos": [tramo]}}, adaptador.callable_altura())
@@ -3172,7 +3184,9 @@ func _actualizar_resaltado_seleccion() -> void:
 			if str(el_s.get("id", "")) == sid:
 				var ce: Vector2 = el_s.get("centro", Vector2.ZERO)
 				var he := maxf(0.25, float(el_s.get("alto", 0.8)))
-				buf.caja(Vector3(ce.x, -0.32 + he * 0.5, ce.y), Vector3(float(el_s.get("ancho", 1.0)) + 0.14, he + 0.10, float(el_s.get("largo", 1.0)) + 0.14), Color.WHITE, -float(el_s.get("rotacion", 0.0)))
+				var punto := Datos.local_a_mundo_2d(doc,ce)
+				var cota := adaptador.altura_en(punto.x,punto.y) - float(doc.parcela.cota_base)
+				buf.caja(Vector3(ce.x, cota + he * 0.5, ce.y), Vector3(float(el_s.get("ancho", 1.0)) + 0.14, he + 0.10, float(el_s.get("largo", 1.0)) + 0.14), Color.WHITE, -float(el_s.get("rotacion", 0.0)))
 				break
 	elif tipo == "techo":
 		for t_s: Dictionary in doc.get("techumbres", []):

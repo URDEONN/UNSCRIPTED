@@ -81,6 +81,38 @@ func _ejecutar() -> void:
 	var chk := Geo.verificar_malla_valida(Geo.construir_vivienda_combinada(ctrl.doc)["mesh"])
 	_assert_ok(bool(chk["ok"]) and int(chk["triangulos"]) > 100, "Malla C4 completa válida (tris=%d inv=%d deg=%d)" % [chk["triangulos"], chk["invalidos"], chk["degenerados"]])
 
+	# Cada pieza en un solar limpio permite comprobar la elección más cercana.
+	for clave: String in Datos.TIPOS_ELEMENTO_EXT:
+		ctrl.nueva_parcela_rect(Vector3.ZERO, 18, 18)
+		var colocado := ctrl.agregar_elemento_exterior(clave, Vector2.ZERO)
+		ctrl.categoria = "SELECCIONAR"
+		ctrl._on_click_corto(Vector2.ZERO,Vector2.ZERO)
+		_assert_ok(ctrl.seleccion.get("id") == colocado.id, "Selección " + clave)
+		_assert_ok(ctrl.rotar_elemento_exterior(colocado.id,-PI*0.5), "Rotación inversa " + clave)
+		var doc := Datos.desde_json_dict(JSON.parse_string(JSON.stringify(Datos.a_json_dict(ctrl.doc))))
+		var el: Dictionary = doc.exterior.elementos[0]
+		_assert_ok(el.tipo == clave and is_equal_approx(el.rotacion,1.5*PI), "Persistencia " + clave)
+		ctrl.categoria = "DEMOLICION"
+		ctrl._on_click_corto(Vector2.ZERO,Vector2.ZERO)
+		_assert_ok(ctrl.doc.exterior.elementos.is_empty(), "Demolición " + clave)
+		ctrl.deshacer()
+		_assert_ok(ctrl.doc.exterior.elementos.size() == 1, "Deshacer " + clave)
+		ctrl.rehacer()
+		_assert_ok(ctrl.doc.exterior.elementos.is_empty(), "Rehacer " + clave)
+	var patio := Topo.rect_poligono(Vector2.ZERO, 6, 4)
+	ctrl.agregar_superficie_exterior(patio)
+	ctrl.categoria = "SELECCIONAR"
+	ctrl._on_click_corto(Vector2.ZERO,Vector2.ZERO)
+	_assert_ok(ctrl.seleccion.get("tipo") == "superficie_ext", "Seleccionar superficie")
+	ctrl.categoria = "DEMOLICION"
+	ctrl._on_click_corto(Vector2.ZERO,Vector2.ZERO)
+	_assert_ok(ctrl.doc.exterior.superficies.is_empty(), "Demoler superficie")
+	var buf := Geo.BufferMalla.new()
+	Geo.superficie_terreno(buf, ctrl.doc, func(x: float, z: float) -> float: return 0.15*x+0.05*z, patio, 0.02, Color.WHITE)
+	var sigue_cota := buf.puntos.size() > 6
+	for punto: Vector3 in buf.puntos:
+		sigue_cota = sigue_cota and absf(punto.y-0.15*punto.x-0.05*punto.z-0.02)<0.001
+	_assert_ok(sigue_cota,"Pavimento con cota muestreada")
 	ctrl.queue_free()
 	print("TEST_C4_FIN fallos=", fallos)
 	quit(1 if fallos > 0 else 0)
