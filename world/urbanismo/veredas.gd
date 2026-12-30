@@ -6,6 +6,7 @@ extends Node3D
 
 const Cruces = preload("res://world/urbanismo/vial_02e/cruces.gd")
 const Trazado = preload("res://world/urbanismo/vial_02e/trazado.gd")
+const Recorte = preload("res://world/urbanismo/vial_02e/recorte.gd")
 const Geo = preload("res://rendering/geometria.gd")
 const Ciudad = preload("res://simulation/urbanismo/ciudad.gd")
 const CatEdif = preload("res://simulation/urbanismo/catalogo_edificios.gd")
@@ -88,28 +89,20 @@ func _agregar_rebaje(salida: Array, curva: Curve2D, acceso: Vector2, radio: floa
 
 
 func crear_preview_via(ciudad: Ciudad, v: Dictionary, cfg: Dictionary, previa := {}) -> ArrayMesh:
-	var rebajes := _recolectar_rebajes(ciudad) if ciudad.vias.has(int(v.id)) else {}
 	var red := previa if not previa.is_empty() else {vias = ciudad.vias, nodos = ciudad.nodos}
 	var vias: Dictionary = red.vias.duplicate()
 	vias[int(v.id)] = v.duplicate()
 	vias[int(v.id)].acera_cfg = Trazado.acera(v, cfg)
-	var plan := _planificar(vias, red.nodos, int(v.id))
+	var superficies := _superficies(ciudad, vias, red.nodos)
 	var g := Geo.new()
-	_construir_via(g, ciudad, vias[int(v.id)], rebajes.get(int(v.id), []), plan.vias.get(int(v.id), []))
-	for pares: Array in plan.cruces.values():
-		for par: Dictionary in pares:
-			if par.a.id == v.id or par.b.id == v.id:
-				_construir_esquina(g, ciudad, vias, par)
-	return null if g.puntos.is_empty() else g.malla()
+	_anexar(g, superficies.vias.get(int(v.id)))
+	for datos: Dictionary in superficies.cruces.values():
+		if datos.vias.has(int(v.id)):
+			_anexar(g, datos.malla)
+	return null if g.indices.is_empty() else g.malla()
 
 
-func invalidar_area(ciudad: Ciudad, area: Rect2) -> void:
-	for v: Dictionary in ciudad.vias.values():
-		if (v.caja as Rect2).intersects(area):
-			_firmas_via.erase(int(v.id))
-	for n: Vector2i in _firmas_cruce.keys():
-		if area.grow(16.0).has_point(Vector2(n)):
-			_firmas_cruce.erase(n)
+func invalidar_area(_ciudad: Ciudad, _area: Rect2) -> void:
 	_revision_cache = -1
 
 
@@ -123,38 +116,90 @@ func reconstruir(ciudad: Ciudad) -> void:
 		limpiar()
 	_ciudad_id_cache = cid
 	_revision_cache = ciudad.revision
+	var superficies := _superficies(ciudad, ciudad.vias, ciudad.nodos)
+	_quitar_ausentes(_por_via, _firmas_via, superficies.vias)
+	_quitar_ausentes(_por_cruce, _firmas_cruce, superficies.cruces)
+	for vid: int in superficies.vias:
+		_actualizar_si_cambio(_por_via, _firmas_via, vid, superficies.vias[vid])
+	for n: Vector2i in superficies.cruces:
+		_actualizar_si_cambio(_por_cruce, _firmas_cruce, n, superficies.cruces[n].malla)
+
+
+func _superficies(ciudad: Ciudad, vias: Dictionary, nodos: Dictionary) -> Dictionary:
+	var plan := _planificar(vias, nodos)
+	var recorte := Recorte.new()
+	recorte.calzadas(vias, ciudad.altura)
+	var salida := {vias = {}, cruces = {}}
+	var recintos := {}
+	for recinto: Dictionary in Cruces.recintos_residuales(vias, nodos):
+		if not _recinto_libre(ciudad, recinto.contorno):
+			continue
+		if not recintos.has(recinto.nodo):
+			recintos[recinto.nodo] = []
+		recintos[recinto.nodo].append(recinto)
+		if not plan.cruces.has(recinto.nodo):
+			plan.cruces[recinto.nodo] = []
+	var cruces: Array = plan.cruces.keys()
+	cruces.sort()
+	# Primero se reserva el pavimento del encuentro. Es parte de la misma
+	# superficie de circulaci?n para todos los brazos, incluso los de otro cruce.
+	for n: Vector2i in cruces:
+		var asfalto := Geo.new()
+		var relacionadas := {}
+		for par: Dictionary in plan.cruces[n]:
+			relacionadas[par.a.id] = true
+			relacionadas[par.b.id] = true
+			_construir_esquina(null, asfalto, ciudad, vias, par)
+		for recinto: Dictionary in recintos.get(n, []):
+			for id: int in recinto.vias:
+				relacionadas[id] = true
+			var puntos: PackedVector2Array = recinto.contorno
+			var indices := Geometry2D.triangulate_polygon(puntos)
+			for i in range(0, indices.size(), 3):
+				_tri(asfalto, _vertice(ciudad, puntos[indices[i]], 0.024), _vertice(ciudad, puntos[indices[i + 1]], 0.024),
+					_vertice(ciudad, puntos[indices[i + 2]], 0.024), Color(0.29, 0.29, 0.30, 0.8), Vector3.UP)
+		salida.cruces[n] = {vias = relacionadas, malla = recorte.recortar(asfalto, -1)}
 	var rebajes := _recolectar_rebajes(ciudad)
-	var plan := _planificar(ciudad.vias, ciudad.nodos)
-	_quitar_ausentes(_por_via, _firmas_via, ciudad.vias)
-	_quitar_ausentes(_por_cruce, _firmas_cruce, plan.cruces)
-	for vid: int in ciudad.vias:
+	var ids: Array = vias.keys()
+	ids.sort()
+	for vid: int in ids:
 		if vid <= 0:
 			continue
-		var v: Dictionary = ciudad.vias[vid]
-		var cortes: Array = plan.vias.get(vid, [])
-		var entradas: Array = rebajes.get(vid, [])
-		var firma := hash([v.curva, v.calzada, Trazado.acera(v), cortes, entradas])
-		if _firmas_via.get(vid) == firma:
-			continue
-		_firmas_via[vid] = firma
 		var g := Geo.new()
-		_construir_via(g, ciudad, v, entradas, cortes)
-		_actualizar_malla(_por_via, vid, g)
-	for n: Vector2i in plan.cruces:
-		var pares: Array = plan.cruces[n]
-		var valores: Array = []
-		for par: Dictionary in pares:
-			var va: Dictionary = ciudad.vias[par.a.id]
-			var vb: Dictionary = ciudad.vias[par.b.id]
-			valores.append([par, va.curva, vb.curva, va.calzada, vb.calzada, Trazado.acera(va), Trazado.acera(vb)])
-		var firma := hash(valores)
-		if _firmas_cruce.get(n) == firma:
-			continue
-		_firmas_cruce[n] = firma
+		_construir_via(g, ciudad, vias[vid], rebajes.get(vid, []), plan.vias.get(vid, []))
+		salida.vias[vid] = recorte.recortar(g, vid, vid)
+	var siguiente := int(ids.back()) + 1 if not ids.is_empty() else 1
+	for n: Vector2i in cruces:
 		var g := Geo.new()
-		for par: Dictionary in pares:
-			_construir_esquina(g, ciudad, ciudad.vias, par)
-		_actualizar_malla(_por_cruce, n, g)
+		for par: Dictionary in plan.cruces[n]:
+			_construir_esquina(g, null, ciudad, vias, par)
+		_anexar(salida.cruces[n].malla, recorte.recortar(g, siguiente))
+		siguiente += 1
+	return salida
+
+
+func _recinto_libre(ciudad: Ciudad, poligono: PackedVector2Array) -> bool:
+	for objeto: Dictionary in ciudad.objetos.values():
+		if objeto.clase == "via":
+			continue
+		for p: Vector2 in poligono:
+			if ciudad.distancia(objeto, p) < 0.15:
+				return false
+		if Geometry2D.is_point_in_polygon(objeto.p, poligono):
+			return false
+	return true
+
+
+func _anexar(destino: Geo, origen: Geo) -> void:
+	if not origen:
+		return
+	var base := destino.puntos.size()
+	destino.puntos.append_array(origen.puntos)
+	destino.tonos.append_array(origen.tonos)
+	destino.normales.append_array(origen.normales)
+	destino.uv.append_array(origen.uv)
+	for i: int in origen.indices:
+		destino.indices.append(base + i)
 
 
 func _quitar_ausentes(nodos: Dictionary, firmas: Dictionary, presentes: Dictionary) -> void:
@@ -164,6 +209,14 @@ func _quitar_ausentes(nodos: Dictionary, firmas: Dictionary, presentes: Dictiona
 				nodos[k].free()
 				nodos.erase(k)
 			firmas.erase(k)
+
+
+func _actualizar_si_cambio(nodos: Dictionary, firmas: Dictionary, clave: Variant, g: Geo) -> void:
+	var firma := hash([g.puntos, g.indices, g.uv, g.tonos])
+	if firmas.get(clave) == firma:
+		return
+	firmas[clave] = firma
+	_actualizar_malla(nodos, clave, g)
 
 
 func _actualizar_malla(nodos: Dictionary, clave: Variant, g: Geo) -> void:
@@ -182,11 +235,9 @@ func _actualizar_malla(nodos: Dictionary, clave: Variant, g: Geo) -> void:
 	mi.mesh = g.malla()
 
 
-func _planificar(vias: Dictionary, nodos: Dictionary, solo_via := -1) -> Dictionary:
+func _planificar(vias: Dictionary, nodos: Dictionary) -> Dictionary:
 	var plan := {vias = {}, cruces = {}}
 	for n: Vector2i in nodos:
-		if solo_via > 0 and not nodos[n].has(solo_via):
-			continue
 		var pares := Cruces.planificar(Ciudad.brazos_cruce(vias, nodos, n))
 		if pares.is_empty():
 			continue
@@ -353,7 +404,7 @@ func _tri(g: Geo, a: Vector3, b: Vector3, c: Vector3, col: Color, deseada: Vecto
 	g.indices.append_array(PackedInt32Array([i, i + 1, i + 2]))
 
 
-func _construir_esquina(g: Geo, ciudad: Ciudad, vias: Dictionary, par: Dictionary) -> void:
+func _construir_esquina(g: Geo, asfalto: Geo, ciudad: Ciudad, vias: Dictionary, par: Dictionary) -> void:
 	var a: Dictionary = par.a
 	var b: Dictionary = par.b
 	if a.id <= 0 or b.id <= 0 or minf(float(a.ancho), float(b.ancho)) <= 0.0:
@@ -379,22 +430,23 @@ func _construir_esquina(g: Geo, ciudad: Ciudad, vias: Dictionary, par: Dictionar
 		var q := _arco(ai, ci, bi, u)
 		var r := _arco(ao, co, bo, t)
 		var s := _arco(ao, co, bo, u)
-		var pi := _vertice(ciudad, p, ALTO_REBAJE)
-		var qi := _vertice(ciudad, q, ALTO_REBAJE)
-		var ri := _vertice(ciudad, r, ALTO_REBAJE)
-		var si := _vertice(ciudad, s, ALTO_REBAJE)
-		var col := material_a if t < 0.5 else material_b
-		_tri(g, pi, ri, qi, col, Vector3.UP)
-		_tri(g, ri, si, qi, col, Vector3.UP)
-		var normal := Vector3(p.x - r.x, 0.0, p.y - r.y)
-		var suelo_p := _vertice(ciudad, p, -0.03)
-		var suelo_q := _vertice(ciudad, q, -0.03)
-		_tri(g, suelo_p, pi, qi, COLOR_SOLERA, normal)
-		_tri(g, suelo_p, qi, suelo_q, COLOR_SOLERA, normal)
-		var suelo_r := _vertice(ciudad, r, -0.22)
-		var suelo_s := _vertice(ciudad, s, -0.22)
-		_tri(g, ri, suelo_r, si, COLOR_SOLERA, -normal)
-		_tri(g, suelo_r, suelo_s, si, COLOR_SOLERA, -normal)
-		if angulo < PI - 0.14:
-			var asfalto := Color(0.29, 0.29, 0.30, 0.8)
-			_tri(g, _vertice(ciudad, ci, 0.018), _vertice(ciudad, p, 0.018), _vertice(ciudad, q, 0.018), asfalto, Vector3.UP)
+		if g:
+			var pi := _vertice(ciudad, p, ALTO_REBAJE)
+			var qi := _vertice(ciudad, q, ALTO_REBAJE)
+			var ri := _vertice(ciudad, r, ALTO_REBAJE)
+			var si := _vertice(ciudad, s, ALTO_REBAJE)
+			var col := material_a if t < 0.5 else material_b
+			_tri(g, pi, ri, qi, col, Vector3.UP)
+			_tri(g, ri, si, qi, col, Vector3.UP)
+			var normal := Vector3(p.x - r.x, 0.0, p.y - r.y)
+			var suelo_p := _vertice(ciudad, p, -0.03)
+			var suelo_q := _vertice(ciudad, q, -0.03)
+			_tri(g, suelo_p, pi, qi, COLOR_SOLERA, normal)
+			_tri(g, suelo_p, qi, suelo_q, COLOR_SOLERA, normal)
+			var suelo_r := _vertice(ciudad, r, -0.22)
+			var suelo_s := _vertice(ciudad, s, -0.22)
+			_tri(g, ri, suelo_r, si, COLOR_SOLERA, -normal)
+			_tri(g, suelo_r, suelo_s, si, COLOR_SOLERA, -normal)
+		if asfalto and angulo < PI - 0.14:
+			var color_asfalto := Color(0.29, 0.29, 0.30, 0.8)
+			_tri(asfalto, _vertice(ciudad, ci, 0.018), _vertice(ciudad, p, 0.018), _vertice(ciudad, q, 0.018), color_asfalto, Vector3.UP)

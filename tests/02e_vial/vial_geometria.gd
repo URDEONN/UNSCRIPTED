@@ -4,6 +4,8 @@ const Comarca = preload("res://world/generation/comarca.gd")
 const Ciudad = preload("res://simulation/urbanismo/ciudad.gd")
 const Veredas = preload("res://world/urbanismo/veredas.gd")
 const Trazado = preload("res://world/urbanismo/vial_02e/trazado.gd")
+const Cruces = preload("res://world/urbanismo/vial_02e/cruces.gd")
+const Casos = preload("res://scenes/02e_vial/casos.gd")
 const Miniaturas = preload("res://ui/02e_vial/miniaturas.gd")
 
 var fallos := 0
@@ -59,6 +61,7 @@ func _ejecutar() -> void:
 	_cruce(Vector2(165, 155), Vector2(165, 207), "T")
 	_cruce(Vector2(165, 117), Vector2(165, 207), "X")
 	_cruce(Vector2(123, 143), Vector2(202, 205), "oblicuo")
+	_cruces_cercanos()
 	_historial()
 	_miniaturas()
 	veredas.free()
@@ -83,7 +86,7 @@ func _forma(ciudad: Ciudad, c: Curve2D, cfg: Dictionary, etiqueta: String) -> vo
 	casos += 1
 	var v := ciudad.dict_via(c, "Calle", 1)
 	_exigir(not v.error and Trazado.validar(v, cfg).is_empty(), "%s trazado %s, radios %s" % [etiqueta, Trazado.validar(v, cfg), v.radios_borde])
-	var m := veredas.crear_preview_via(ciudad, v, cfg)
+	var m := veredas.crear_preview_via(ciudad, v, cfg, {vias = {}, nodos = {}})
 	var sin_acera := str(cfg.lado) == "ninguno"
 	_exigir((m == null) == sin_acera, "%s debe generar la geometria pedida" % etiqueta)
 	if not m:
@@ -113,14 +116,17 @@ func _malla_valida(m: ArrayMesh, etiqueta: String) -> void:
 	_exigir(valido and not indices.is_empty(), etiqueta + " triangulos finitos no degenerados")
 
 
-func _hay_piso(m: ArrayMesh, punto: Vector2) -> bool:
+func _hay_piso(m: ArrayMesh, punto: Vector2, solo_vereda := false) -> bool:
 	var arrays := m.surface_get_arrays(0)
 	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	var colores: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
 	for i in range(0, indices.size(), 3):
 		var a := vertices[indices[i]]
 		var b := vertices[indices[i + 1]]
 		var c := vertices[indices[i + 2]]
+		if solo_vereda and colores[indices[i]].a > 0.75:
+			continue
 		if (c - a).cross(b - a).y > 0.00001 and Geometry2D.is_point_in_polygon(punto,
 			PackedVector2Array([Vector2(a.x, a.z), Vector2(b.x, b.z), Vector2(c.x, c.z)])):
 			return true
@@ -148,6 +154,30 @@ func _cruce(a: Vector2, b: Vector2, nombre: String) -> void:
 		var definitiva := veredas.crear_preview_via(ciudad, ciudad.vias[cruce.id], cruce.acera_cfg)
 		_exigir(definitiva != null and definitiva.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] ==
 			m.surface_get_arrays(0)[Mesh.ARRAY_VERTEX], nombre + " malla previa y final con altura fija")
+
+
+func _cruces_cercanos() -> void:
+	casos += 1
+	var ciudad := Ciudad.new(mapa)
+	_exigir(Casos.encuentro(ciudad) and ciudad.nodos.size() == 4, "probetas con cruces oblicuos pr?ximos")
+	_exigir(not Cruces.recintos_residuales(ciudad.vias, ciudad.nodos).is_empty(), "una isla estrecha queda dentro de la superficie conjunta")
+	veredas.reconstruir(ciudad)
+	var ocupaciones := 0
+	var muestras := 0
+	for via: Dictionary in ciudad.vias.values():
+		if int(via.id) <= 0:
+			continue
+		for s: int in range(1, floori(via.largo)):
+			var marco := Trazado.marco(via.curva, float(s))
+			for lado: float in [-0.84, -0.48, 0.0, 0.48, 0.84]:
+				var punto := marco[0] + marco[2] * float(via.calzada) * 0.5 * lado
+				muestras += 1
+				for nodo: MeshInstance3D in veredas.get_children():
+					if _hay_piso(nodo.mesh, punto, true):
+						ocupaciones += 1
+						break
+	_exigir(ocupaciones == 0, "veredas dentro de la calzada: %d de %d muestras" % [ocupaciones, muestras])
+	print("02E_1_CORREDOR ocupaciones=", ocupaciones, " muestras=", muestras)
 
 
 func _historial() -> void:

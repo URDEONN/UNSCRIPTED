@@ -58,3 +58,70 @@ static func _corte(brazo: Dictionary, lado: float, ancho: float, distancia: floa
 		id = int(brazo.via_id), s = boca, lado = lado, ancho = ancho,
 		desde = minf(s, boca), hasta = maxf(s, boca),
 	}
+
+
+# Los ciclos cortos de tres cruces pueden encerrar un retazo inaccesible:
+# s?lo se cierra cuando el espacio entre sus calzadas no admite una isla ?til.
+static func recintos_residuales(vias: Dictionary, nodos: Dictionary) -> Array[Dictionary]:
+	var grafo := {}
+	for v: Dictionary in vias.values():
+		if int(v.id) <= 0 or v.tipo != "Calle":
+			continue
+		var cortes: Array = v.cortes.keys()
+		cortes.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return float(v.cortes[a]) < float(v.cortes[b]))
+		for i in cortes.size() - 1:
+			var a: Vector2i = cortes[i]
+			var b: Vector2i = cortes[i + 1]
+			if not nodos.has(a) or not nodos.has(b) or float(v.cortes[b]) - float(v.cortes[a]) > 32.0:
+				continue
+			if not grafo.has(a):
+				grafo[a] = {}
+			if not grafo.has(b):
+				grafo[b] = {}
+			grafo[a][b] = v
+			grafo[b][a] = v
+	var resultado: Array[Dictionary] = []
+	var claves: Array = grafo.keys()
+	claves.sort()
+	var orden := {}
+	for i in claves.size():
+		orden[claves[i]] = i
+	for a: Vector2i in claves:
+		var vecinos: Array = grafo[a].keys()
+		vecinos.sort()
+		for i in vecinos.size():
+			var b: Vector2i = vecinos[i]
+			if int(orden[b]) <= int(orden[a]):
+				continue
+			for j in range(i + 1, vecinos.size()):
+				var c: Vector2i = vecinos[j]
+				if int(orden[c]) <= int(orden[a]) or not grafo[b].has(c):
+					continue
+				var ab: Dictionary = grafo[a][b]
+				var bc: Dictionary = grafo[b][c]
+				var ca: Dictionary = grafo[c][a]
+				if ab.id == bc.id or bc.id == ca.id or ca.id == ab.id:
+					continue
+				var lados := Vector3(Vector2(a).distance_to(Vector2(b)), Vector2(b).distance_to(Vector2(c)), Vector2(c).distance_to(Vector2(a)))
+				var doble_area := absf(Vector2(b - a).cross(Vector2(c - a)))
+				var pavimentado := lados.dot(Vector3(float(ab.calzada), float(bc.calzada), float(ca.calzada))) * 0.5
+				if doble_area <= 2.0 or (doble_area - pavimentado) / (lados.x + lados.y + lados.z) > 1.6:
+					continue
+				var contorno := PackedVector2Array()
+				_borde_recinto(contorno, ab, a, b)
+				_borde_recinto(contorno, bc, b, c)
+				_borde_recinto(contorno, ca, c, a)
+				if Geometry2D.triangulate_polygon(contorno).is_empty():
+					continue
+				resultado.append({nodo = a, vias = [ab.id, bc.id, ca.id], contorno = contorno})
+	return resultado
+
+
+static func _borde_recinto(contorno: PackedVector2Array, via: Dictionary, a: Vector2i, b: Vector2i) -> void:
+	var desde := float(via.cortes[a])
+	var hasta := float(via.cortes[b])
+	var tramos := maxi(1, ceili(absf(hasta - desde) / 2.0))
+	for i in tramos:
+		var punto := Vector2(a) if i == 0 else Trazado.marco(via.curva, lerpf(desde, hasta, float(i) / tramos))[0]
+		if contorno.is_empty() or not punto.is_equal_approx(contorno[-1]):
+			contorno.append(punto)
