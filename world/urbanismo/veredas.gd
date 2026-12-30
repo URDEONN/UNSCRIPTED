@@ -91,47 +91,57 @@ func _agregar_rebaje(salida: Array, curva: Curve2D, acceso: Vector2, radio: floa
 
 
 func crear_preview_via(ciudad: Ciudad, v: Dictionary, cfg: Dictionary, previa := {}) -> ArrayMesh:
-	return _malla_preview(ciudad, v, cfg, previa, false, Callable())
+	return _malla_preview(ciudad, v, cfg, previa, false, Callable(), null)
 
 
-func presentar_preview(ciudad: Ciudad, v: Dictionary, cfg: Dictionary, previa := {}, altura := Callable()) -> ArrayMesh:
+func presentar_preview(ciudad: Ciudad, v: Dictionary, cfg: Dictionary, previa := {},
+		altura := Callable(), visual: MeshInstance3D = null) -> ArrayMesh:
 	restaurar_preview()
-	return _malla_preview(ciudad, v, cfg, previa, true, altura)
+	return _malla_preview(ciudad, v, cfg, previa, true, altura, visual)
 
 
 func restaurar_preview() -> void:
 	for nodo: MeshInstance3D in _ocultas_preview:
 		if is_instance_valid(nodo):
-			nodo.show()
+			nodo.set_instance_shader_parameter(&"modo_preview", 0)
 	_ocultas_preview.clear()
 
 
-func _malla_preview(ciudad: Ciudad, v: Dictionary, cfg: Dictionary, previa: Dictionary, sustituir: bool, altura: Callable) -> ArrayMesh:
+func _malla_preview(ciudad: Ciudad, v: Dictionary, cfg: Dictionary, previa: Dictionary,
+		sustituir: bool, altura: Callable, visual: MeshInstance3D) -> ArrayMesh:
 	var red := previa if not previa.is_empty() else {vias = ciudad.vias, nodos = ciudad.nodos}
 	var vias: Dictionary = red.vias.duplicate()
 	var vid := int(v.id)
 	vias[vid] = v.duplicate()
 	vias[vid].acera_cfg = Trazado.acera(v, cfg)
-	var superficies := _superficies(ciudad, vias, red.nodos)
-	var afectadas := {vid: true}
-	if sustituir:
-		var caja: Rect2 = v.caja
-		for id: int in superficies.vias:
-			if caja.intersects(vias[id].caja, true):
-				afectadas[id] = true
+	var caja: Rect2 = v.caja
+	if ciudad.vias.has(vid):
+		caja = caja.merge(ciudad.vias[vid].caja)
+	var corte := caja.grow(5.0)
+	# Un margen mantiene los recortes que llegan desde la celda vecina.
+	var limites: Array[Rect2] = [corte.grow(1.0)]
+	var superficies := _superficies(ciudad, vias, red.nodos, limites)
 	var g := Geo.new()
-	for id: int in afectadas:
-		_anexar(g, superficies.vias.get(id))
-		if sustituir:
-			_ocultar_preview(_por_via.get(id))
-	for n: Vector2i in superficies.cruces:
-		var datos: Dictionary = superficies.cruces[n]
-		for id: int in datos.vias:
-			if afectadas.has(id):
-				_anexar(g, datos.malla)
-				if sustituir:
-					_ocultar_preview(_por_cruce.get(n))
-				break
+	if sustituir:
+		for geometria: Geo in superficies.vias.values():
+			_anexar(g, geometria)
+		if visual:
+			var zona := Vector4(corte.position.x, corte.position.y, corte.end.x, corte.end.y)
+			visual.set_instance_shader_parameter(&"region_preview", zona)
+			visual.set_instance_shader_parameter(&"modo_preview", 2)
+			for conjunto: Dictionary in [_por_via, _por_cruce]:
+				for mi: MeshInstance3D in conjunto.values():
+					var caja_3d := mi.get_aabb()
+					var caja_2d := Rect2(Vector2(caja_3d.position.x, caja_3d.position.z), Vector2(caja_3d.size.x, caja_3d.size.z))
+					if caja_2d.intersects(corte, true):
+						mi.set_instance_shader_parameter(&"region_preview", zona)
+						mi.set_instance_shader_parameter(&"modo_preview", 1)
+						_ocultas_preview.append(mi)
+	else:
+		_anexar(g, superficies.vias.get(vid))
+	for datos: Dictionary in superficies.cruces.values():
+		if sustituir or datos.vias.has(vid):
+			_anexar(g, datos.malla)
 	if altura.is_valid():
 		for i in g.puntos.size():
 			var p := g.puntos[i]
@@ -139,12 +149,6 @@ func _malla_preview(ciudad: Ciudad, v: Dictionary, cfg: Dictionary, previa: Dict
 			p.y += float(altura.call(horizontal)) - ciudad.altura(horizontal)
 			g.puntos[i] = p
 	return null if g.indices.is_empty() else g.malla()
-
-
-func _ocultar_preview(nodo: MeshInstance3D) -> void:
-	if is_instance_valid(nodo) and nodo.visible:
-		nodo.hide()
-		_ocultas_preview.append(nodo)
 
 
 func invalidar_area(_ciudad: Ciudad, _area: Rect2) -> void:
@@ -170,10 +174,10 @@ func reconstruir(ciudad: Ciudad) -> void:
 		_actualizar_si_cambio(_por_cruce, _firmas_cruce, n, superficies.cruces[n].malla)
 
 
-func _superficies(ciudad: Ciudad, vias: Dictionary, nodos: Dictionary) -> Dictionary:
+func _superficies(ciudad: Ciudad, vias: Dictionary, nodos: Dictionary, limites: Array[Rect2] = []) -> Dictionary:
 	var plan := _planificar(vias, nodos)
 	var recorte := Recorte.new()
-	recorte.calzadas(vias)
+	recorte.calzadas(vias, limites)
 	var salida := {vias = {}, cruces = {}}
 	var recintos := {}
 	for recinto: Dictionary in Cruces.recintos_residuales(vias, nodos):
@@ -189,6 +193,8 @@ func _superficies(ciudad: Ciudad, vias: Dictionary, nodos: Dictionary) -> Dictio
 	# Primero se reserva el pavimento del encuentro. Es parte de la misma
 	# superficie de circulación para todos los brazos, incluso los de otro cruce.
 	for n: Vector2i in cruces:
+		if not Recorte.toca_limites(Rect2(Vector2(n), Vector2.ZERO).grow(20.0), limites):
+			continue
 		var asfalto := Geo.new()
 		var relacionadas := {}
 		for par: Dictionary in plan.cruces[n]:
@@ -203,22 +209,22 @@ func _superficies(ciudad: Ciudad, vias: Dictionary, nodos: Dictionary) -> Dictio
 			for i in range(0, indices.size(), 3):
 				_tri(asfalto, _vertice(ciudad, puntos[indices[i]], 0.024), _vertice(ciudad, puntos[indices[i + 1]], 0.024),
 					_vertice(ciudad, puntos[indices[i + 2]], 0.024), Color(0.29, 0.29, 0.30, 0.8), Vector3.UP)
-		salida.cruces[n] = {vias = relacionadas, malla = recorte.recortar(asfalto, -1)}
+		salida.cruces[n] = {vias = relacionadas, malla = recorte.recortar(asfalto, -1, -1, limites)}
 	var rebajes := _recolectar_rebajes(ciudad)
 	var ids: Array = vias.keys()
 	ids.sort()
 	for vid: int in ids:
-		if vid <= 0:
+		if vid <= 0 or not Recorte.toca_limites(vias[vid].caja, limites):
 			continue
 		var g := Geo.new()
 		_construir_via(g, ciudad, vias[vid], rebajes.get(vid, []), plan.vias.get(vid, []))
-		salida.vias[vid] = recorte.recortar(g, vid, vid)
+		salida.vias[vid] = recorte.recortar(g, vid, vid, limites)
 	var siguiente := int(ids.back()) + 1 if not ids.is_empty() else 1
-	for n: Vector2i in cruces:
+	for n: Vector2i in salida.cruces:
 		var g := Geo.new()
 		for par: Dictionary in plan.cruces[n]:
 			_construir_esquina(g, null, ciudad, vias, par)
-		_anexar(salida.cruces[n].malla, recorte.recortar(g, siguiente))
+		_anexar(salida.cruces[n].malla, recorte.recortar(g, siguiente, -1, limites))
 		siguiente += 1
 	return salida
 

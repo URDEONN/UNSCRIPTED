@@ -71,6 +71,9 @@ func _ejecutar() -> void:
 	await _mover(pantalla_b)
 	_comprobar(editor.propuesta.get("error", "") == "" and editor.propuesta.has("curva"),
 		"El mouse genera una previsualización válida: " + str(editor.propuesta.get("error", "")))
+	await create_timer(0.16).timeout
+	_comprobar(editor._preview_vereda_mesh.visible and editor._preview_vereda_mesh.mesh != null,
+		"La previsualización exacta aparece al estabilizar el cursor")
 	if "captura" in OS.get_cmdline_user_args():
 		await _capturar("gestor")
 	await _clic(pantalla_b)

@@ -41,4 +41,4 @@ En 02D-C, `estela.gdshader` distingue polvo, frenado y roce en las instancias ex
 
 ## Veredas 02E-A
 
-El shader vereda.gdshader usa UV en metros de recorrido para juntas de losas y adoquines. Las caras verticales y las esquinas pueden usar coordenadas de mundo. Una sola superficie por vía agrupa pisos, soleras y rebajes.
+El shader vereda.gdshader usa UV en metros de recorrido para juntas de losas y adoquines. Las caras verticales pueden usar coordenadas de mundo. Pisos, soleras y rebajes se agrupan por vía o encuentro. En 02E.1 la previsualización usa `region_preview` en metros XZ y `modo_preview` por instancia. El modo 0 dibuja la superficie completa, el 1 oculta la parte existente dentro de la región y el 2 limita la propuesta a esa región. Se activa durante la previsualización y reutiliza el material existente.

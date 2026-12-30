@@ -11,8 +11,10 @@ var _celdas: Dictionary = {}
 var _piezas: Array[Dictionary] = []
 
 
-func calzadas(vias: Dictionary) -> void:
+func calzadas(vias: Dictionary, limites: Array[Rect2] = []) -> void:
 	for via: Dictionary in vias.values():
+		if not toca_limites(via.caja, limites):
+			continue
 		var curva: Curve2D = via.curva
 		var mitad := float(via.calzada) * 0.5 - BORDE
 		var anterior := PackedVector2Array()
@@ -22,12 +24,22 @@ func calzadas(vias: Dictionary) -> void:
 			var izquierda := marco[0] - marco[2] * mitad
 			var derecha := marco[0] + marco[2] * mitad
 			if anterior.size() == 2:
-				_agregar(Geometry2D.convex_hull(PackedVector2Array(
-					[anterior[0], anterior[1], izquierda, derecha])), -3 - int(via.id))
+				var puntos := PackedVector2Array([anterior[0], anterior[1], izquierda, derecha])
+				if toca_limites(_caja(puntos), limites):
+					_agregar(Geometry2D.convex_hull(puntos), -3 - int(via.id))
 			anterior = PackedVector2Array([izquierda, derecha])
 
 
-func recortar(origen: Geo, reservar: int = -2, via_propia := -1) -> Geo:
+static func toca_limites(caja: Rect2, limites: Array[Rect2]) -> bool:
+	if limites.is_empty():
+		return true
+	for zona: Rect2 in limites:
+		if caja.intersects(zona, true):
+			return true
+	return false
+
+
+func recortar(origen: Geo, reservar: int = -2, via_propia := -1, limites: Array[Rect2] = []) -> Geo:
 	var salida := Geo.new()
 	for i in range(0, origen.indices.size(), 3):
 		var ia := origen.indices[i]
@@ -38,6 +50,8 @@ func recortar(origen: Geo, reservar: int = -2, via_propia := -1) -> Geo:
 		var c := origen.puntos[ic]
 		var contorno := PackedVector2Array([Vector2(a.x, a.z), Vector2(b.x, b.z), Vector2(c.x, c.z)])
 		var caja := _caja(contorno)
+		if not toca_limites(caja, limites):
+			continue
 		var normal := (c - a).cross(b - a)
 		if normal.length_squared() < 1e-11:
 			continue
@@ -70,8 +84,10 @@ func recortar(origen: Geo, reservar: int = -2, via_propia := -1) -> Geo:
 					salida.normales.append(origen.normales[ia])
 					salida.tonos.append(origen.tonos[ia])
 				salida.indices.append_array(PackedInt32Array([indice, indice + 1, indice + 2]))
-				if reservar >= -1 and n.y > 0.00002:
-					_agregar(PackedVector2Array([Vector2(va.x, va.z), Vector2(vb.x, vb.z), Vector2(vc.x, vc.z)]), reservar)
+		# La unión de lo ya ocupado y este triángulo es la misma que
+		# la unión de lo ocupado y su diferencia recortada.
+		if reservar >= -1 and normal.y > 0.00002 and not piezas.is_empty():
+			_agregar(contorno, reservar)
 	return salida
 
 
@@ -85,20 +101,24 @@ func _interpolar(a: Vector3, b: Vector3, c: Vector3, w: Vector2) -> Vector3:
 
 func _diferencia(poligono: PackedVector2Array, base: PackedVector2Array, corte: PackedVector2Array, margen: float) -> Array[PackedVector2Array]:
 	# Trabajar en coordenadas baricéntricas permite recortar también caras verticales.
-	var interior := poligono
-	var partes: Array[PackedVector2Array] = []
+	var planos: Array[Vector3] = []
 	for i in corte.size():
 		var origen := corte[i]
 		var eje := origen.direction_to(corte[(i + 1) % corte.size()])
-		var distancia := Vector3(eje.cross(base[0] - origen), eje.cross(base[1] - origen), eje.cross(base[2] - origen))
-		if minf(distancia.x, minf(distancia.y, distancia.z)) >= margen:
-			continue
+		var distancia := Vector3(eje.cross(base[0] - origen), eje.cross(base[1] - origen), eje.cross(base[2] - origen)) - Vector3.ONE * margen
+		if maxf(distancia.x, maxf(distancia.y, distancia.z)) < 0.0:
+			return [poligono]
+		if minf(distancia.x, minf(distancia.y, distancia.z)) < 0.0:
+			planos.append(distancia)
+	var interior := poligono
+	var partes: Array[PackedVector2Array] = []
+	for distancia: Vector3 in planos:
 		var dentro := PackedVector2Array()
 		var fuera := PackedVector2Array()
 		var previo := interior[-1]
-		var dp := _distancia(distancia, previo) - margen
+		var dp := _distancia(distancia, previo)
 		for actual: Vector2 in interior:
-			var da := _distancia(distancia, actual) - margen
+			var da := _distancia(distancia, actual)
 			if (dp >= 0.0) != (da >= 0.0):
 				var cruce := previo.lerp(actual, dp / (dp - da))
 				dentro.append(cruce)
@@ -138,10 +158,8 @@ func _agregar(poligono: PackedVector2Array, dueno: int) -> void:
 		for x in range(desde.x, hasta.x + 1):
 			var k := Vector2i(x, z)
 			if not _celdas.has(k):
-				_celdas[k] = PackedInt32Array()
-			var lista: PackedInt32Array = _celdas[k]
-			lista.append(id)
-			_celdas[k] = lista
+				_celdas[k] = []
+			_celdas[k].append(id)
 
 
 func _vecinos(caja: Rect2) -> Dictionary:
@@ -150,7 +168,7 @@ func _vecinos(caja: Rect2) -> Dictionary:
 	var hasta := Vector2i((caja.end / CELDA).floor())
 	for z in range(desde.y, hasta.y + 1):
 		for x in range(desde.x, hasta.x + 1):
-			for i: int in _celdas.get(Vector2i(x, z), PackedInt32Array()):
+			for i: int in _celdas.get(Vector2i(x, z), []):
 				vecinos[i] = true
 	return vecinos
 

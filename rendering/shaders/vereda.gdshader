@@ -1,6 +1,9 @@
 shader_type spatial;
 render_mode diffuse_lambert, specular_disabled;
 
+instance uniform int modo_preview = 0;
+instance uniform vec4 region_preview = vec4(0.0);
+
 varying vec3 mundo_v;
 varying float mat_id_v;
 
@@ -34,6 +37,10 @@ void vertex() {
 void fragment() {
 	// Coordenadas de mundo XZ consistentes en ambos lados de la calle (sin oscurecimiento por local.y).
 	vec2 xz = mundo_v.xz;
+	if (modo_preview != 0) {
+		bool dentro = all(greaterThanEqual(xz, region_preview.xy)) && all(lessThan(xz, region_preview.zw));
+		if ((modo_preview == 1 && dentro) || (modo_preview == 2 && !dentro)) discard;
+	}
 	vec2 losa = UV.x >= 0.0 ? UV : xz;
 	vec2 p = floor(xz * 5.0) / 5.0;
 	float grano = hash21(floor(xz * 10.0));

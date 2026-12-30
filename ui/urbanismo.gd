@@ -74,6 +74,7 @@ var vereda_editando := false
 var vereda_tmp_cfg: Dictionary = {}
 var _preview_vereda_mesh := MeshInstance3D.new()
 var _preview_calzada := MeshInstance3D.new()
+var _temporizador_vial := Timer.new()
 var paso_postes := 18.0
 var _arrastre_postes := false
 var _arrastre_ini := Vector2.INF
@@ -215,6 +216,10 @@ func _exit_tree() -> void:
 func montar(rural: Node) -> void:
 	juego = rural
 	juego.interfaz.add_child(self)
+	_temporizador_vial.one_shot = true
+	_temporizador_vial.wait_time = 0.075
+	_temporizador_vial.timeout.connect(_resolver_preview_vial)
+	add_child(_temporizador_vial)
 	juego.mundo.add_child(grupo)
 	grupo.add_child(veredas)
 	grupo.add_child(demarcaciones)
@@ -711,8 +716,7 @@ func limpiar() -> void:
 	fantasma.hide()
 	_preview_cable_mesh.hide()
 	_cable_hover_id = -1
-	_preview_vereda_mesh.hide()
-	_preview_calzada.hide()
+	_ocultar_preview_vial()
 	_sel_mesh_clave = ""
 	_dem_hover_clave = ""
 	_limpiar_fantasma_extra()
@@ -2239,8 +2243,7 @@ func _process(_dt: float) -> void:
 		marcas.hide()
 		fantasma.hide()
 		if modo == 1:
-			_preview_calzada.hide()
-			_preview_vereda_mesh.hide()
+			_ocultar_preview_vial()
 		cursor = Vector2.INF
 	elif modo!=0:
 		prever(p)
@@ -2309,7 +2312,7 @@ func _actualizar_preview_vereda() -> void:
 	if Ciudad.TrazadoVial.validar(via, vereda_tmp_cfg):
 		_preview_vereda_mesh.hide()
 		return
-	var m_pv := veredas.presentar_preview(ciudad, via, vereda_tmp_cfg)
+	var m_pv := veredas.presentar_preview(ciudad, via, vereda_tmp_cfg, {}, Callable(), _preview_vereda_mesh)
 	if m_pv:
 		_preview_vereda_mesh.mesh = m_pv
 		_preview_vereda_mesh.show()
@@ -2779,7 +2782,7 @@ func prever(p: Vector2) -> void:
 			var cfg := _acera_miniatura(Ciudad.perfil_vial(tipo, _perfil(), inversa))
 			propuesta = ciudad.trazar(inicio, cursor, tipo, control, false, _perfil(), inversa, cfg)
 			error = propuesta.error
-			_previsualizar_via(propuesta)
+			_programar_preview_vial(propuesta)
 			if not error:
 				dibujar_via(g,propuesta)
 			else:
@@ -3154,6 +3157,23 @@ func _prever_extra(p: Vector2, g: Geo) -> void:
 	marcas.mesh = g.malla()
 	marcas.show()
 
+func _ocultar_preview_vial() -> void:
+	_temporizador_vial.stop()
+	_preview_calzada.hide()
+	_preview_vereda_mesh.hide()
+
+
+func _programar_preview_vial(v: Dictionary) -> void:
+	_ocultar_preview_vial()
+	if not v.error:
+		_temporizador_vial.start()
+
+
+func _resolver_preview_vial() -> void:
+	if modo == 1 and inicio.is_finite() and not propuesta.is_empty() and is_visible_in_tree():
+		_previsualizar_via(propuesta)
+
+
 func _previsualizar_via(v: Dictionary) -> void:
 	_preview_calzada.hide()
 	_preview_vereda_mesh.hide()
@@ -3178,7 +3198,7 @@ func _previsualizar_via(v: Dictionary) -> void:
 	if not g.puntos.is_empty():
 		_preview_calzada.mesh = g.malla()
 		_preview_calzada.show()
-	var malla := veredas.presentar_preview(ciudad, v, v.acera_cfg, red, altura)
+	var malla := veredas.presentar_preview(ciudad, v, v.acera_cfg, red, altura, _preview_vereda_mesh)
 	_preview_vereda_mesh.mesh = malla
 	_preview_vereda_mesh.show()
 
