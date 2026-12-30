@@ -1,5 +1,15 @@
 # Validación y regresión
 
+## Sprint 02E.4 · Base de integración
+
+En Windows PowerShell 5.1, sobre `4643c43`, `Diagnostico.ps1` detectó Godot `4.8.stable.official.6b1d9928d`. Pasaron `Validar-Proyecto.ps1 -Grafica` (`SCRIPTS 262 FALLOS 0`, `RURAL_TEST_OK`, `VALIDACION_OK`) y `Probar-02E3.ps1 -Opcion 8` (incluidas diez recargas del barrio, 87 casos de impacto y la aceptación del editor). La validación gráfica necesitó acceso al almacén de certificados de Windows desde el proceso de Godot.
+
+`tests/02e_arquitectura/vistas_02e3.gd` generó nueve vistas en Vulkan `1.4.341` Forward+ con la RTX 3050 Laptop. Se inspeccionaron `20_Editor_1280.png`, `23_Barrio.png` y `24_Conduccion.png`, todas de 1280 × 720, bajo `captures/02e3_arquitectura/despues/`. En el barrio se mantuvo la semilla 37127 y la flota rural de 56 vehículos.
+
+`tools/galeria_02e3.py --godot <ejecutable>` regeneró `captures/02e3_arquitectura/galeria.html` con 114 fichas, 79 pares y las diez viviendas con su vista de `5dab916`. La comparación de `Casas_9.png` muestra el nuevo cerco perimetral y el acceso alineado con el sendero.
+
+Con la misma GPU, resolución y VSync desactivado, `render_02e3.gd` midió 1,21 ms por cuadro con 10 viviendas y 2,02 ms con 250. La incorporación de las últimas 150 tomó 1,15 s. Cada tamaño se midió en una toma de 12 cuadros tras cinco de calentamiento en el escenario aislado de viviendas.
+
 ## Sprint 02E.3 · Constructor arquitectónico
 
 Con Godot 4.8 disponible, ejecutar `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\Probar-02E3.ps1 -Opcion 2` para el barrio. Omitir `-Opcion 2` abre el menú. Las pruebas de conducción registraron 87 comprobaciones sin fallos y se probaron diez restauraciones del barrio en Linux. Las capturas se generan localmente con la opción 10, Git y Python 3.11.

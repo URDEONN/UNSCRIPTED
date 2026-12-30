@@ -1,8 +1,14 @@
 # Continuidad
 
+## Sprint 02E.4 · Preparación en Windows
+
+El worktree `integration/02e4-general` parte de `4643c43`, la entrega de arquitectura 02E.3. Se verificó esa base en Windows con la validación gráfica y la batería del constructor. La galería local pendiente de 02E.3 se regeneró con 114 fichas y 79 comparaciones. [Evidencia de pruebas](TESTING.md#sprint-02e4--base-de-integración).
+
+La [guía de integración](INTEGRACION_BUILDER_V3.md) identifica las ramas vial (`1936447`) y de cierres (`74230e0`). Ambas parten de `948da87`. La comparación previa detectó conflictos en los puntos de entrada del editor, la nivelación vial y la generación de muros de ladrillo. La incorporación de ambas ramas queda pendiente de confirmación del alcance y de los merges locales.
+
 ## Sprint 02E.3 · Constructor arquitectónico
 
-Versión de prueba sobre `5dab916`. Incluye barrio aislado de diez viviendas, cercos editables, entrepisos, techos V5 y ajustes del constructor. La regeneración completa de la galería ampliada se interrumpió. Queda comprobar Windows y el rendimiento en el equipo objetivo.
+Versión de prueba sobre `5dab916`. Incluye barrio aislado de diez viviendas, cercos editables, entrepisos, techos V5 y ajustes del constructor. La verificación en Windows y la galería ampliada quedaron registradas al retomar 02E.4.
 
 ## Sprint 02D · integración general
 

@@ -1,5 +1,9 @@
 # Registro de decisiones
 
+## Sprint 02E.4 · Base para la integración
+
+Se fija `4643c43` como referencia para repetir las pruebas de arquitectura tras incorporar vialidad y cierres. El contrato de herramientas de 02E.1-A establece un único módulo activo por mundo. La integración deberá comprobar ese contrato junto con la persistencia de viviendas y la protección de la calzada ante la terraformación.
+
 ## Sprint 02E.3 · Constructor arquitectónico
 
 El documento V2 incorpora cercos y admite lectura de V1. La conducción usa cajas por tramo y apoyos a cota de terreno, con subpasos adaptativos. El barrio emplea el controlador normal y guarda en `user://02e3/`.
