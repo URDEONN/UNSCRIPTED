@@ -182,7 +182,7 @@ func seccion_vial(id: int, estacion: float, lado: float) -> Dictionary:
 	return TrazadoVial.seccion(vias[id], clampf(estacion, 0.0, float(vias[id].largo)), lado, altura)
 
 
-func trazar(a: Vector2,b: Vector2,tipo := "Calle",control := Vector2.INF,recuperando := false,perfil := "doble",inversa := false,cfg_acera := {}) -> Dictionary:
+func trazar(a: Vector2,b: Vector2,tipo := "Calle",control := Vector2.INF,recuperando := false,perfil := "doble",inversa := false,cfg_acera := {},asas_guardadas: Array = []) -> Dictionary:
 	if not PERFILES.has(tipo) or not a.is_finite() or not b.is_finite() or (control!=Vector2.INF and not control.is_finite()):
 		return {error="Geometría inválida"}
 	var largo := a.distance_to(b)
@@ -197,9 +197,22 @@ func trazar(a: Vector2,b: Vector2,tipo := "Calle",control := Vector2.INF,recuper
 	c.bake_interval = .5
 	c.add_point(a)
 	c.add_point(b)
-	if control!=Vector2.INF:
-		c.set_point_out(0,(control-a)*2/3)
-		c.set_point_in(1,(control-b)*2/3)
+	if control.is_finite():
+		var salida := (control - a) * (2.0 / 3.0)
+		var entrada := (control - b) * (2.0 / 3.0)
+		c.set_point_out(0, salida)
+		c.set_point_in(1, entrada)
+		if recuperando and asas_guardadas.size() == 2:
+			c.set_point_out(0, asas_guardadas[0])
+			c.set_point_in(1, asas_guardadas[1])
+		elif not recuperando:
+			var ajustada := c.duplicate() as Curve2D
+			ajustada.set_point_out(0, _asa_continua(a, salida))
+			ajustada.set_point_in(1, _asa_continua(b, entrada))
+			if ajustada.get_point_out(0) != salida or ajustada.get_point_in(1) != entrada:
+				var candidata := dict_via(ajustada, tipo, siguiente, perfil, inversa)
+				if not candidata.get("error", "") and TrazadoVial.validar(candidata, cfg_acera).is_empty():
+					c = ajustada
 	var v := dict_via(c,tipo,siguiente,perfil,inversa)
 	if v.error:
 		return v
@@ -242,6 +255,29 @@ func trazar(a: Vector2,b: Vector2,tipo := "Calle",control := Vector2.INF,recuper
 		if not v.error:
 			v.error = _validar_cortes(v)
 	return v
+
+func _asa_continua(extremo: Vector2, asa: Vector2) -> Vector2:
+	var elegida := asa
+	var coincidencias := 0
+	const UMBRAL := 0.933 # 21° entre la continuación y el asa propuesta.
+	for via: Dictionary in vias.values():
+		var curva: Curve2D = via.curva
+		if not (via.caja as Rect2).has_point(extremo) or TrazadoVial.cerrada(curva):
+			continue
+		var s := curva.get_closest_offset(extremo)
+		if curva.sample_baked(s).distance_to(extremo) > 0.35:
+			continue
+		coincidencias += 1
+		var inicio_via := s <= 0.35
+		if not inicio_via and s < float(via.largo) - 0.35:
+			continue
+		var tangente := TrazadoVial.marco(curva, 0.0 if inicio_via else float(via.largo))[1]
+		if inicio_via:
+			tangente = -tangente
+		if asa.normalized().dot(tangente) > UMBRAL:
+			elegida = tangente * asa.length()
+	return elegida if coincidencias == 1 else asa
+
 
 func _validar_cortes(v: Dictionary) -> String:
 	var estaciones := [0.,v.largo]

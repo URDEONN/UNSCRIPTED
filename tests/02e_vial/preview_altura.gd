@@ -1,4 +1,4 @@
-﻿extends SceneTree
+extends SceneTree
 
 const Rural = preload("res://scenes/main/rural.gd")
 const Casos = preload("res://scenes/02e_vial/casos.gd")
@@ -39,6 +39,29 @@ func _probar() -> void:
 		error = maxf(error, absf(ciudad.altura(puntos[i]) - esperadas[i]))
 	if error > 0.00002 or nivelacion < 0.015:
 		push_error("La altura previa difiere de la cota final o no se probó nivelación: %f m, %f m." % [error, nivelacion])
+		quit(1)
+		return
+	var siguiente := ciudad.trazar(Casos.MANUAL_B, Vector2(-16, 115), "Calle", Vector2(-32, 116))
+	if not str(siguiente.get("error", "")).is_empty():
+		push_error("La prolongación no se pudo validar: " + str(siguiente.error))
+		quit(1)
+		return
+	var tangente := ciudad.TrazadoVial.marco(via.curva, via.largo)[1]
+	if tangente.dot(siguiente.curva.get_point_out(0).normalized()) < 0.999 or not ciudad.confirmar(siguiente):
+		push_error("La prolongación debe conservar la tangente de salida de la vía.")
+		quit(1)
+		return
+	var mundo := juego.menu.almacen.mundo
+	var parte := mundo.capturar(juego, "0123456789abcdef0123456789abcdef", "Probeta vial", 1)
+	var ult := int(siguiente.id)
+	var preparado := mundo.preparar(parte)
+	if preparado.is_empty():
+		push_error("La prolongación no pudo recuperarse: " + mundo.error)
+		quit(1)
+		return
+	var recuperada: Curve2D = preparado.ciudad.vias[ult].curva
+	if not recuperada.get_point_out(0).is_equal_approx(siguiente.curva.get_point_out(0)):
+		push_error("El guardado debe preservar el asa ajustada.")
 		quit(1)
 		return
 	print("02E_PREVIEW_ALTURA_OK muestras=", puntos.size(), " diferencia_m=", error, " nivelacion_m=", nivelacion)

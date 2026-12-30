@@ -49,6 +49,12 @@ func capturar(j: Node,id: String,nombre: String,creado: int) -> Dictionary:
 		if o.clase=="via":
 			var vo := {id=o.id,tipo=o.tipo,a=o.curva.get_point_position(0),b=o.curva.get_point_position(1),
 				control=o.control if o.control.is_finite() else null,pendiente=o.pendiente,media=o.media,vial=extraer(o,PERFIL)}
+			if o.control.is_finite():
+				var curva: Curve2D = o.curva
+				var salida := curva.get_point_out(0)
+				var entrada := curva.get_point_in(1)
+				if not salida.is_equal_approx((o.control - vo.a) * (2.0 / 3.0)) or not entrada.is_equal_approx((o.control - vo.b) * (2.0 / 3.0)):
+					vo.asas = [salida, entrada]
 			if o.has("acera_cfg"):
 				vo.acera_cfg = o.acera_cfg.duplicate()
 			s.objetos.append(vo)
@@ -183,7 +189,10 @@ func preparar(s: Dictionary) -> Dictionary:
 				if canon.is_empty() or extraer(canon,PERFIL)!=o.vial:
 					return {}
 			error = "Geometría vial inválida"
-			var via := c.trazar(o.a,o.b,o.tipo,Vector2.INF if o.control==null else o.control,true,perfil,inversa)
+			var asas: Variant = o.get("asas", [])
+			if not (asas is Array and (asas.is_empty() or (o.control != null and asas.size() == 2 and punto(asas[0]) and punto(asas[1])))):
+				return {}
+			var via := c.trazar(o.a,o.b,o.tipo,Vector2.INF if o.control==null else o.control,true,perfil,inversa,{},asas)
 			if not c.confirmar(via):
 				error += " · "+via.error
 				return {}
