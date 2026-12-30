@@ -39,7 +39,7 @@ func aplicar(o: Dictionary,alta: bool) -> void:
 				var capa := Vector4.ZERO # altura, peso, distancia al eje, estación o clase de obra
 				if via:
 					capa = _capa_via(o, p, k)
-					if capa == Vector4.ZERO:
+					if capa.w < 0.0:
 						continue
 				else:
 					var d := ciudad.distancia(o,p)
@@ -140,7 +140,7 @@ func _capa_via(via: Dictionary, p: Vector2, k: int) -> Vector4:
 	var d := p.distance_to(c.sample_baked(s))
 	var limite := maxf(7.0, float(via.calzada) * 0.5 + 4.1)
 	if d > limite:
-		return Vector4.ZERO
+		return Vector4(0.0, 0.0, 0.0, -3.0)
 	var h := 0.0
 	for i: int in [-4, -2, 0, 2, 4]:
 		var q := c.sample_baked(s + i * float(Ciudad.PERFILES[via.tipo][2]) * 0.5)
@@ -175,16 +175,19 @@ func _altura_vertice_previa(p: Vector2i, via: Dictionary, memoria: Dictionary) -
 		return memoria[k]
 	var peso := 0.0
 	var suma := 0.0
+	var apoyo := INF
 	var aportes: Dictionary = capas.get(k, {})
 	for id: int in aportes:
 		if id == int(via.id):
 			continue
 		var parte: Vector4 = aportes[id]
 		if parte.w == -1.0 and parte.y > 0.999:
-			memoria[k] = parte.x
-			return parte.x
+			apoyo = parte.x
 		peso += parte.y
 		suma += parte.x * parte.y
+	if is_finite(apoyo):
+		memoria[k] = apoyo
+		return apoyo
 	var candidato := _capa_via(via, Vector2(p), k)
 	peso += candidato.y
 	suma += candidato.x * candidato.y

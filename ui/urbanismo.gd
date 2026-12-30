@@ -3119,9 +3119,10 @@ func _previsualizar_via(v: Dictionary) -> void:
 	if v.error or not v.has("curva"):
 		return
 	var red := ciudad.red_previa(v)
+	var altura := obras.altura_previa(v)
 	var g := Geo.new()
 	var curva_vial: Curve2D = v.curva
-	var estaciones := Ciudad.TrazadoVial.estaciones(curva_vial, [], ciudad.altura)
+	var estaciones := Ciudad.TrazadoVial.estaciones(curva_vial, [], altura)
 	var mitad := float(v.calzada) * 0.5
 	var previa: Array[Vector3] = []
 	for estacion: float in estaciones:
