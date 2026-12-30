@@ -7,6 +7,7 @@ var terreno: Node3D
 var bosque: Node3D
 var original: PackedFloat32Array
 var capas := {}
+var capa_terraformacion := {} # k -> Vector4(h_obj, peso, excluir_veg, es_fijo)
 var regiones := {}
 var tiempos := {"nivelacion_us":0,"via_us":0,"regiones_us":0}
 const RADIO_BASE := 3.4 # Coordenada común del borde de calzada en el material.
@@ -145,6 +146,25 @@ func aplicar(o: Dictionary,alta: bool) -> void:
 
 	tiempos["via_us" if via else "nivelacion_us"] += Time.get_ticks_usec()-inicio
 
+func aplicar_terraformacion_vertices(vertices: Dictionary) -> void:
+	var inicio := Time.get_ticks_usec()
+	for k: int in vertices:
+		var v: Vector4 = vertices[k]
+		if v.y > 0.001 or v.z > 0.5 or v.w > 0.5:
+			capa_terraformacion[k] = v
+		else:
+			capa_terraformacion.erase(k)
+		var z := floori(float(k) / 513.0) - 256
+		var x := (k % 513) - 256
+		_combinar(k)
+		terreno.marcar(x, z)
+		for dz in [-1, 1]:
+			for dx in [-1, 1]:
+				var r := Vector2i(clampi(x + dx, -256, 255), clampi(z + dz, -256, 255))
+				regiones[Vector2i(floori(r.x / 32.0) * 32, floori(r.y / 32.0) * 32)] = true
+	refrescar()
+	tiempos["nivelacion_us"] += Time.get_ticks_usec() - inicio
+
 func _combinar(k: int) -> void:
 	var h := original[k]
 	var peso := 0.
@@ -160,7 +180,7 @@ func _combinar(k: int) -> void:
 	var p := Vector2((k%513)-256,floori(k/513.)-256)
 	var marca := Vector4.ZERO
 	bosque.exclusion.erase(k)
-	for id: int in capas[k]:
+	for id: int in capas.get(k, {}):
 		var capa: Vector4 = capas[k][id]
 		peso += capa.y
 		suma += capa.x*capa.y
@@ -205,6 +225,15 @@ func _combinar(k: int) -> void:
 			marca = _pintura(v,p,capa.w)
 	if peso>0:
 		h = lerpf(h,suma/peso,minf(1,peso))
+	if calzadas==0 and capa_terraformacion.has(k):
+		var tf: Vector4 = capa_terraformacion[k]
+		var w_tf := tf.y * smoothstep(3.5, 5.5, ciudad.mapa.distancias[k])
+		if w_tf > 0.0:
+			h = lerpf(h, tf.x, minf(1.0, w_tf))
+			if tf.w > 0.5 and w_tf > 0.999:
+				apoyo = tf.x
+		if tf.z > 0.5:
+			bosque.exclusion[k] = true
 	if calzadas==1 and marca.w>0. and ciudad.mapa.distancias[k]>5.:
 		terreno.pintura[k] = marca
 	else:
@@ -216,7 +245,7 @@ func _combinar(k: int) -> void:
 	else:
 		terreno.rutas.erase(k)
 		terreno.urbana.erase(k)
-	if capas[k].is_empty():
+	if capas.has(k) and capas[k].is_empty():
 		capas.erase(k)
 
 func _pintura(v: Dictionary,p: Vector2,s: float) -> Vector4:
