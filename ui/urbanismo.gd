@@ -225,6 +225,7 @@ func montar(rural: Node) -> void:
 	_preview_cable_mesh.hide()
 	grupo.add_child(_preview_cable_mesh)
 	_preview_vereda_mesh.material_override = veredas.material
+	_preview_vereda_mesh.visibility_changed.connect(_restaurar_veredas_preview)
 	_preview_vereda_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_preview_vereda_mesh.hide()
 	grupo.add_child(_preview_vereda_mesh)
@@ -2255,6 +2256,11 @@ func _cancelar_editor_veredas() -> void:
 	if modo == 0:
 		elegir(0)
 
+func _restaurar_veredas_preview() -> void:
+	if not _preview_vereda_mesh.is_visible_in_tree():
+		veredas.restaurar_preview()
+
+
 func _actualizar_preview_vereda() -> void:
 	if not vereda_editando or seleccion <= 0 or not ciudad.vias.has(seleccion):
 		_preview_vereda_mesh.hide()
@@ -2263,12 +2269,14 @@ func _actualizar_preview_vereda() -> void:
 	if Ciudad.TrazadoVial.validar(via, vereda_tmp_cfg):
 		_preview_vereda_mesh.hide()
 		return
-	var m_pv := veredas.crear_preview_via(ciudad, via, vereda_tmp_cfg)
+	var m_pv := veredas.presentar_preview(ciudad, via, vereda_tmp_cfg)
 	if m_pv:
 		_preview_vereda_mesh.mesh = m_pv
 		_preview_vereda_mesh.show()
 	else:
-		_preview_vereda_mesh.hide()
+		# Una previsualización vacía también sustituye la vereda existente.
+		_preview_vereda_mesh.mesh = null
+		_preview_vereda_mesh.show()
 
 func _aplicar_vereda_en_via(vid: int, cfg: Dictionary, mostrar_aviso := true) -> bool:
 	if vid <= 0 or not ciudad.vias.has(vid):
@@ -3121,17 +3129,16 @@ func _previsualizar_via(v: Dictionary) -> void:
 		var perfil: Array[Vector3] = []
 		for lado: float in [-1.0, 1.0]:
 			var p := m[0] + m[2] * (mitad * lado)
-			perfil.append(Vector3(p.x, ciudad.altura(p) + 0.04, p.y))
+			perfil.append(Vector3(p.x, float(altura.call(p)) + 0.04, p.y))
 		if not previa.is_empty():
 			g.cara(previa[0], previa[1], perfil[1], perfil[0], Color.WHITE, Vector3.UP)
 		previa = perfil
 	if not g.puntos.is_empty():
 		_preview_calzada.mesh = g.malla()
 		_preview_calzada.show()
-	var malla := veredas.crear_preview_via(ciudad, v, v.acera_cfg, red)
-	if malla:
-		_preview_vereda_mesh.mesh = malla
-		_preview_vereda_mesh.show()
+	var malla := veredas.presentar_preview(ciudad, v, v.acera_cfg, red, altura)
+	_preview_vereda_mesh.mesh = malla
+	_preview_vereda_mesh.show()
 
 
 func dibujar_via(g: Geo, v: Dictionary) -> void:

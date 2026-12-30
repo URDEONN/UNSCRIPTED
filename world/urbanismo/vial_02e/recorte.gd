@@ -11,12 +11,12 @@ var _celdas: Dictionary = {}
 var _piezas: Array[Dictionary] = []
 
 
-func calzadas(vias: Dictionary, altura: Callable) -> void:
+func calzadas(vias: Dictionary) -> void:
 	for via: Dictionary in vias.values():
 		var curva: Curve2D = via.curva
 		var mitad := float(via.calzada) * 0.5 - BORDE
 		var anterior := PackedVector2Array()
-		var estaciones := Trazado.estaciones(curva, [], altura)
+		var estaciones := Trazado.estaciones(curva)
 		for estacion: float in estaciones:
 			var marco := Trazado.marco(curva, estacion)
 			var izquierda := marco[0] - marco[2] * mitad

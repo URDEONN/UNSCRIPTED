@@ -31,6 +31,7 @@ var _por_via := {}
 var _por_cruce := {}
 var _firmas_via := {}
 var _firmas_cruce := {}
+var _ocultas_preview: Array[MeshInstance3D] = []
 var _revision_cache := -1
 var _ciudad_id_cache := -1
 
@@ -41,6 +42,7 @@ func sincronizar_revision(rev: int) -> void:
 	_revision_cache = rev
 
 func limpiar() -> void:
+	restaurar_preview()
 	_revision_cache = -1
 	_ciudad_id_cache = -1
 	for child in get_children():
@@ -89,17 +91,60 @@ func _agregar_rebaje(salida: Array, curva: Curve2D, acceso: Vector2, radio: floa
 
 
 func crear_preview_via(ciudad: Ciudad, v: Dictionary, cfg: Dictionary, previa := {}) -> ArrayMesh:
+	return _malla_preview(ciudad, v, cfg, previa, false, Callable())
+
+
+func presentar_preview(ciudad: Ciudad, v: Dictionary, cfg: Dictionary, previa := {}, altura := Callable()) -> ArrayMesh:
+	restaurar_preview()
+	return _malla_preview(ciudad, v, cfg, previa, true, altura)
+
+
+func restaurar_preview() -> void:
+	for nodo: MeshInstance3D in _ocultas_preview:
+		if is_instance_valid(nodo):
+			nodo.show()
+	_ocultas_preview.clear()
+
+
+func _malla_preview(ciudad: Ciudad, v: Dictionary, cfg: Dictionary, previa: Dictionary, sustituir: bool, altura: Callable) -> ArrayMesh:
 	var red := previa if not previa.is_empty() else {vias = ciudad.vias, nodos = ciudad.nodos}
 	var vias: Dictionary = red.vias.duplicate()
-	vias[int(v.id)] = v.duplicate()
-	vias[int(v.id)].acera_cfg = Trazado.acera(v, cfg)
+	var vid := int(v.id)
+	vias[vid] = v.duplicate()
+	vias[vid].acera_cfg = Trazado.acera(v, cfg)
 	var superficies := _superficies(ciudad, vias, red.nodos)
+	var afectadas := {vid: true}
+	if sustituir:
+		var caja: Rect2 = v.caja
+		for id: int in superficies.vias:
+			if caja.intersects(vias[id].caja, true):
+				afectadas[id] = true
 	var g := Geo.new()
-	_anexar(g, superficies.vias.get(int(v.id)))
-	for datos: Dictionary in superficies.cruces.values():
-		if datos.vias.has(int(v.id)):
-			_anexar(g, datos.malla)
+	for id: int in afectadas:
+		_anexar(g, superficies.vias.get(id))
+		if sustituir:
+			_ocultar_preview(_por_via.get(id))
+	for n: Vector2i in superficies.cruces:
+		var datos: Dictionary = superficies.cruces[n]
+		for id: int in datos.vias:
+			if afectadas.has(id):
+				_anexar(g, datos.malla)
+				if sustituir:
+					_ocultar_preview(_por_cruce.get(n))
+				break
+	if altura.is_valid():
+		for i in g.puntos.size():
+			var p := g.puntos[i]
+			var horizontal := Vector2(p.x, p.z)
+			p.y += float(altura.call(horizontal)) - ciudad.altura(horizontal)
+			g.puntos[i] = p
 	return null if g.indices.is_empty() else g.malla()
+
+
+func _ocultar_preview(nodo: MeshInstance3D) -> void:
+	if is_instance_valid(nodo) and nodo.visible:
+		nodo.hide()
+		_ocultas_preview.append(nodo)
 
 
 func invalidar_area(_ciudad: Ciudad, _area: Rect2) -> void:
@@ -128,7 +173,7 @@ func reconstruir(ciudad: Ciudad) -> void:
 func _superficies(ciudad: Ciudad, vias: Dictionary, nodos: Dictionary) -> Dictionary:
 	var plan := _planificar(vias, nodos)
 	var recorte := Recorte.new()
-	recorte.calzadas(vias, ciudad.altura)
+	recorte.calzadas(vias)
 	var salida := {vias = {}, cruces = {}}
 	var recintos := {}
 	for recinto: Dictionary in Cruces.recintos_residuales(vias, nodos):
@@ -142,7 +187,7 @@ func _superficies(ciudad: Ciudad, vias: Dictionary, nodos: Dictionary) -> Dictio
 	var cruces: Array = plan.cruces.keys()
 	cruces.sort()
 	# Primero se reserva el pavimento del encuentro. Es parte de la misma
-	# superficie de circulaci?n para todos los brazos, incluso los de otro cruce.
+	# superficie de circulación para todos los brazos, incluso los de otro cruce.
 	for n: Vector2i in cruces:
 		var asfalto := Geo.new()
 		var relacionadas := {}

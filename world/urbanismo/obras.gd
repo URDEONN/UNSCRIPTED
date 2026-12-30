@@ -38,18 +38,9 @@ func aplicar(o: Dictionary,alta: bool) -> void:
 			if alta:
 				var capa := Vector4.ZERO # altura, peso, distancia al eje, estación o clase de obra
 				if via:
-					var c: Curve2D = o.curva
-					var s := c.get_closest_offset(p)
-					var d := p.distance_to(c.sample_baked(s))
-					var limite := maxf(7.,o.calzada*.5+4.1)
-					if d>limite:
+					capa = _capa_via(o, p, k)
+					if capa == Vector4.ZERO:
 						continue
-					for i in [-4,-2,0,2,4]:
-						var q := c.sample_baked(s+i*float(ciudad.PERFILES[o.tipo][2])*.5)
-						capa.x += ciudad.mapa._muestra(original,q.x,q.y)*.2
-					capa.y = (1.-smoothstep(o.calzada*.5+.2,limite,d))*smoothstep(3.,8.,ciudad.mapa.distancias[k])
-					capa.z = d
-					capa.w = s
 				else:
 					var d := ciudad.distancia(o,p)
 					var var_o: int = int(o.get("variante", int(o.id) % 6))
@@ -142,6 +133,65 @@ func aplicar(o: Dictionary,alta: bool) -> void:
 			_marcar(x, z)
 
 	tiempos["via_us" if via else "nivelacion_us"] += Time.get_ticks_usec()-inicio
+
+func _capa_via(via: Dictionary, p: Vector2, k: int) -> Vector4:
+	var c: Curve2D = via.curva
+	var s := c.get_closest_offset(p)
+	var d := p.distance_to(c.sample_baked(s))
+	var limite := maxf(7.0, float(via.calzada) * 0.5 + 4.1)
+	if d > limite:
+		return Vector4.ZERO
+	var h := 0.0
+	for i: int in [-4, -2, 0, 2, 4]:
+		var q := c.sample_baked(s + i * float(Ciudad.PERFILES[via.tipo][2]) * 0.5)
+		h += ciudad.mapa._muestra(original, q.x, q.y) * 0.2
+	var peso := (1.0 - smoothstep(float(via.calzada) * 0.5 + 0.2, limite, d)) * smoothstep(3.0, 8.0, ciudad.mapa.distancias[k])
+	return Vector4(h, peso, d, s)
+
+
+func altura_previa(via: Dictionary) -> Callable:
+	var caja: Rect2 = via.caja
+	var inferior := caja.position.floor()
+	var superior := caja.end.ceil()
+	var memoria := {}
+	return func(p: Vector2) -> float:
+		if not Rect2(inferior - Vector2.ONE, superior - inferior + Vector2.ONE * 2.0).has_point(p):
+			return ciudad.altura(p)
+		var q := p.clamp(Vector2(-256, -256), Vector2(255.999, 255.999))
+		var celda := Vector2i(q.floor())
+		var f := q - Vector2(celda)
+		var a := _altura_vertice_previa(celda, via, memoria)
+		var b := _altura_vertice_previa(celda + Vector2i.RIGHT, via, memoria)
+		var c := _altura_vertice_previa(celda + Vector2i.DOWN, via, memoria)
+		if f.x + f.y <= 1.0:
+			return a + (b - a) * f.x + (c - a) * f.y
+		var d := _altura_vertice_previa(celda + Vector2i.ONE, via, memoria)
+		return d + (c - d) * (1.0 - f.x) + (b - d) * (1.0 - f.y)
+
+
+func _altura_vertice_previa(p: Vector2i, via: Dictionary, memoria: Dictionary) -> float:
+	var k := (p.y + 256) * 513 + p.x + 256
+	if memoria.has(k):
+		return memoria[k]
+	var peso := 0.0
+	var suma := 0.0
+	var aportes: Dictionary = capas.get(k, {})
+	for id: int in aportes:
+		if id == int(via.id):
+			continue
+		var parte: Vector4 = aportes[id]
+		if parte.w == -1.0 and parte.y > 0.999:
+			memoria[k] = parte.x
+			return parte.x
+		peso += parte.y
+		suma += parte.x * parte.y
+	var candidato := _capa_via(via, Vector2(p), k)
+	peso += candidato.y
+	suma += candidato.x * candidato.y
+	var h := lerpf(original[k], suma / peso, minf(peso, 1.0)) if peso > 0.0 else original[k]
+	memoria[k] = h
+	return h
+
 
 func actualizar_acera(via: Dictionary) -> void:
 	var caja: Rect2 = via.caja
