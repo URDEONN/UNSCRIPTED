@@ -49,6 +49,13 @@ func _ejecutar() -> void:
 	sinuosa.add_point(Vector2(100, 110), Vector2.ZERO, Vector2(20, 20))
 	sinuosa.add_point(Vector2(165, 110), Vector2(-20, -20))
 	_forma(ciudad, sinuosa, cfg, "S con inflexion")
+	var simple := Curve2D.new()
+	simple.add_point(Vector2.ZERO)
+	simple.add_point(Vector2(sinuosa.get_baked_length(), 0))
+	_exigir(Trazado.estaciones(sinuosa).size() > Trazado.estaciones(simple).size(),
+		"la inflexi?n recibe m?s resoluci?n que la recta equivalente")
+	_exigir(Trazado.marco(sinuosa, 0.0)[1].dot(sinuosa.get_point_out(0).normalized()) > 0.999,
+		"el marco conserva la tangente de entrada")
 	for largo: float in [9.5, 92.0]:
 		var recta := Curve2D.new()
 		recta.add_point(Vector2(105.0, 156.0))

@@ -29,13 +29,18 @@ static func tiene_lado(cfg: Dictionary, lado: float) -> bool:
 
 static func marco(curva: Curve2D, s: float) -> Array[Vector2]:
 	var largo := curva.get_baked_length()
-	var centro := curva.sample_baked(s)
-	var previa := clampf(s - 0.24, 0.0, largo)
-	var siguiente := clampf(s + 0.24, 0.0, largo)
+	var centro := curva.sample_baked(s, true)
+	var delta := minf(0.18, largo * 0.25)
+	var previa := clampf(s - delta, 0.0, largo)
+	var siguiente := clampf(s + delta, 0.0, largo)
 	if cerrada(curva):
-		previa = fposmod(s - 0.24, largo)
-		siguiente = fposmod(s + 0.24, largo)
-	var tangente := curva.sample_baked(previa).direction_to(curva.sample_baked(siguiente))
+		previa = fposmod(s - delta, largo)
+		siguiente = fposmod(s + delta, largo)
+	var tangente := curva.sample_baked(previa, true).direction_to(curva.sample_baked(siguiente, true))
+	if s <= 0.0001 and not cerrada(curva) and not curva.get_point_out(0).is_zero_approx():
+		tangente = curva.get_point_out(0).normalized()
+	elif s >= largo - 0.0001 and not cerrada(curva) and not curva.get_point_in(curva.point_count - 1).is_zero_approx():
+		tangente = -curva.get_point_in(curva.point_count - 1).normalized()
 	return [centro, tangente, Vector2(-tangente.y, tangente.x)]
 
 
@@ -52,24 +57,33 @@ static func estaciones(curva: Curve2D, extras: Array[float] = [], altura := Call
 		limites.append(largo * float(i) / bloques)
 	limites.sort()
 	var salida: Array[float] = [0.0]
+	var es_curva := not recta(curva)
 	for s: float in limites:
 		var a := salida.back() as float
 		if s - a > 0.004:
-			_subdividir(curva, a, s, altura, salida)
+			_subdividir(curva, a, s, altura, es_curva, salida)
 	return salida
 
 
-static func _subdividir(curva: Curve2D, a: float, b: float, altura: Callable, salida: Array[float]) -> void:
-	if b - a > 0.26:
+static func _subdividir(curva: Curve2D, a: float, b: float, altura: Callable, es_curva: bool, salida: Array[float]) -> void:
+	if b - a > 0.24 and (es_curva or altura.is_valid()):
 		var medio := (a + b) * 0.5
-		var p := curva.sample_baked(a)
-		var q := curva.sample_baked(medio)
-		var r := curva.sample_baked(b)
-		var curva_visible := (q - p.lerp(r, 0.5)).length_squared() > 0.0025
-		var relieve := altura.is_valid() and absf(float(altura.call(q)) - lerpf(float(altura.call(p)), float(altura.call(r)), 0.5)) > 0.045
-		if curva_visible or relieve:
-			_subdividir(curva, a, medio, altura, salida)
-			_subdividir(curva, medio, b, altura, salida)
+		var p := curva.sample_baked(a, true)
+		var q := curva.sample_baked(medio, true)
+		var r := curva.sample_baked(b, true)
+		# Una inflexi?n puede tener error nulo en el punto medio. Los
+		# cuartos detectan la S y el giro restringe el error en el offset.
+		var giro := false
+		if es_curva:
+			var u := curva.sample_baked(lerpf(a, b, 0.25), true)
+			var v := curva.sample_baked(lerpf(a, b, 0.75), true)
+			giro = absf((u - p).angle_to(v - q)) > 0.075 or absf((q - u).angle_to(r - v)) > 0.075
+			giro = giro or u.distance_squared_to(p.lerp(r, 0.25)) > 0.000625
+			giro = giro or v.distance_squared_to(p.lerp(r, 0.75)) > 0.000625
+		var relieve := altura.is_valid() and absf(float(altura.call(q)) - lerpf(float(altura.call(p)), float(altura.call(r)), 0.5)) > 0.042
+		if giro or relieve:
+			_subdividir(curva, a, medio, altura, es_curva, salida)
+			_subdividir(curva, medio, b, altura, es_curva, salida)
 			return
 	salida.append(b)
 

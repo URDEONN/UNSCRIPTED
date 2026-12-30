@@ -55,7 +55,7 @@ static func _corte(brazo: Dictionary, lado: float, ancho: float, distancia: floa
 	var boca := clampf(s - float(brazo.signo_hacia) * minf(distancia, float(brazo.largo_brazo) * 0.48),
 		0.0, float(brazo.via.largo))
 	return {
-		id = int(brazo.via_id), s = boca, lado = lado, ancho = ancho,
+		id = int(brazo.via_id), s = boca, lado = lado, ancho = ancho, hacia = float(brazo.signo_hacia),
 		desde = minf(s, boca), hasta = maxf(s, boca),
 	}
 

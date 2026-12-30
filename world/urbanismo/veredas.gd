@@ -370,8 +370,14 @@ func _construir_via(g: Geo, ciudad: Ciudad, v: Dictionary, lista_rebajes: Array,
 			_cara_orientada(g, puntos_out[i], puntos_faldon[i], puntos_faldon[i + 1], puntos_out[i + 1], COLOR_SOLERA, n_avg)
 
 
-func _arco(a: Vector2, control: Vector2, b: Vector2, t: float) -> Vector2:
-	return a.lerp(control, t).lerp(control.lerp(b, t), t)
+func _arco(a: Vector2, b: Vector2, da: Vector2, db: Vector2, t: float) -> Vector2:
+	var cuerda := a.direction_to(b)
+	var asa := a.distance_to(b) * 0.36
+	# Las asas apuntan a la esquina y quedan acotadas por la longitud
+	# disponible entre bocas. El recorte com?n resuelve encuentros oblicuos.
+	var entrada := a + da * asa * smoothstep(-0.15, 0.2, da.dot(cuerda))
+	var salida := b - db * asa * smoothstep(-0.15, 0.2, db.dot(cuerda))
+	return a.bezier_interpolate(entrada, salida, b, t)
 
 
 func _control(a: Vector2, da: Vector2, b: Vector2, db: Vector2, angulo: float) -> Vector2:
@@ -418,18 +424,19 @@ func _construir_esquina(g: Geo, asfalto: Geo, ciudad: Ciudad, vias: Dictionary, 
 	var ao: Vector2 = sa.borde_vereda
 	var bo: Vector2 = sb.borde_vereda
 	var ci := _control(ai, sa.dir, bi, sb.dir, float(par.angulo))
-	var co := _control(ao, sa.dir, bo, sb.dir, float(par.angulo))
+	var da: Vector2 = sa.dir * float(a.hacia)
+	var db: Vector2 = -sb.dir * float(b.hacia)
 	var material_a := color_material(Trazado.acera(va).material)
 	var material_b := color_material(Trazado.acera(vb).material)
 	var angulo := float(par.angulo)
-	var segmentos := clampi(ceili(absf(PI - angulo) / 0.23), 2, 12)
+	var segmentos := clampi(ceili(maxf(absf(PI - angulo) / 0.11, ai.distance_to(bi) * 2.0)), 2, 28)
 	for i in segmentos:
 		var t := float(i) / segmentos
 		var u := float(i + 1) / segmentos
-		var p := _arco(ai, ci, bi, t)
-		var q := _arco(ai, ci, bi, u)
-		var r := _arco(ao, co, bo, t)
-		var s := _arco(ao, co, bo, u)
+		var p := _arco(ai, bi, da, db, t)
+		var q := _arco(ai, bi, da, db, u)
+		var r := _arco(ao, bo, da, db, t)
+		var s := _arco(ao, bo, da, db, u)
 		if g:
 			var pi := _vertice(ciudad, p, ALTO_REBAJE)
 			var qi := _vertice(ciudad, q, ALTO_REBAJE)
