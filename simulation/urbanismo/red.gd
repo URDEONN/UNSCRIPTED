@@ -3,7 +3,15 @@ extends RefCounted
 const Transito = preload("res://simulation/vehicles/transito.gd")
 const Perfiles = preload("res://simulation/vehicles/perfiles_vehiculos.gd")
 const ControlTrafico = preload("res://simulation/urbanismo/control_trafico.gd")
-var ciudad_ref: RefCounted = null
+# Ciudad es propietaria del grafo. Una referencia fuerte de vuelta retendría
+# toda la comarca, su terreno y las viviendas tras cada carga.
+var _ciudad: WeakRef
+var ciudad_ref: RefCounted:
+	get:
+		return _ciudad.get_ref() if _ciudad != null else null
+	set(valor):
+		_ciudad = weakref(valor) if valor != null else null
+
 var carriles := {}
 var carriles_por_via := {}
 var cruces := {}
