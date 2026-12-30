@@ -2234,9 +2234,13 @@ func _process(_dt: float) -> void:
 	if automatico:
 		return
 	var p := punto(get_viewport().get_mouse_position())
-	if not p.is_finite() or get_viewport().gui_get_hovered_control()!=null:
+	var bajo_cursor := get_viewport().gui_get_hovered_control()
+	if not p.is_finite() or (bajo_cursor and bajo_cursor.mouse_filter == Control.MOUSE_FILTER_STOP):
 		marcas.hide()
 		fantasma.hide()
+		if modo == 1:
+			_preview_calzada.hide()
+			_preview_vereda_mesh.hide()
 		cursor = Vector2.INF
 	elif modo!=0:
 		prever(p)

@@ -72,7 +72,7 @@ func _ejecutar() -> void:
 	_comprobar(editor.propuesta.get("error", "") == "" and editor.propuesta.has("curva"),
 		"El mouse genera una previsualización válida: " + str(editor.propuesta.get("error", "")))
 	if "captura" in OS.get_cmdline_user_args():
-		await _capturar()
+		await _capturar("gestor")
 	await _clic(pantalla_b)
 	await _clic(pantalla_b, true)
 	_comprobar(ciudad.vias.size() == originales + 1 and _confirmaciones.count(Gestor.VIAL) == 1,
@@ -82,6 +82,9 @@ func _ejecutar() -> void:
 		var construida: Dictionary = ciudad.vias[via_id]
 		_comprobar(construida.acera_cfg.ancho == 2.0 and construida.acera_cfg.lado == "izquierda",
 			"La vía utiliza la configuración de la barra")
+		if "captura" in OS.get_cmdline_user_args():
+			_juego.menu.aviso.hide()
+			await _capturar("gestor_construccion")
 	await _tecla(KEY_Z, true)
 	_comprobar(ciudad.vias.size() == originales, "Ctrl+Z deshace la vía")
 	await _tecla(KEY_Y, true)
@@ -275,7 +278,7 @@ func _cuadros() -> void:
 		await process_frame
 
 
-func _capturar() -> void:
+func _capturar(nombre: String) -> void:
 	if DisplayServer.get_name() == "headless":
 		_comprobar(false, "Las capturas requieren render gráfico")
 		return
@@ -283,7 +286,7 @@ func _capturar() -> void:
 	var destino := "res://captures/02e_1_vial/despues"
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(destino))
 	var imagen := root.get_texture().get_image()
-	_comprobar(imagen != null and imagen.save_png(destino.path_join("gestor.png")) == OK, "Captura gráfica de la interacción")
+	_comprobar(imagen != null and imagen.save_png(destino.path_join(nombre + ".png")) == OK, "Captura gráfica de la interacción")
 
 
 func _comprobar(condicion: bool, mensaje: String) -> bool:
