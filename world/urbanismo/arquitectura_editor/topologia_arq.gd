@@ -191,6 +191,25 @@ static func punto_en_parcela(doc: Dictionary, p: Vector2, tolerancia := 0.05) ->
 	return false
 
 
+## También detecta cruces de entrantes en parcelas cóncavas con ambos extremos dentro.
+static func segmento_en_parcela(doc: Dictionary, a: Vector2, b: Vector2) -> bool:
+	if not punto_en_parcela(doc, a) or not punto_en_parcela(doc, b):
+		return false
+	var poli: PackedVector2Array = doc.parcela.poligono
+	for trozo: PackedVector2Array in Geometry2D.clip_polyline_with_polygon(PackedVector2Array([a, b]), poli):
+		for i in range(1, trozo.size()):
+			if not punto_en_parcela(doc, trozo[i - 1].lerp(trozo[i], 0.5)):
+				return false
+	return true
+
+
+static func contorno_en_parcela(doc: Dictionary, puntos: PackedVector2Array, cerrado := true) -> bool:
+	for i in range(puntos.size() if cerrado else puntos.size() - 1):
+		if not segmento_en_parcela(doc, puntos[i], puntos[(i + 1) % puntos.size()]):
+			return false
+	return true
+
+
 # --- Cuadrícula y ajuste (snap) ---
 
 static func aplicar_ajuste(p: Vector2, paso_grid: float, activar_grid: bool, planta: Dictionary, radio_snap := 0.32, ancla := Vector2.INF, restringir_angulo := false, paso_angular_deg := 45.0, planta_inferior: Dictionary = {}) -> Dictionary:
@@ -994,7 +1013,7 @@ static func descomponer_en_alas(planta: Dictionary) -> Array[PackedVector2Array]
 		if box.size.x >= 0.5 and box.size.y >= 0.5:
 			# Si la habitación en sí es muy cóncava (ej. en L), usar su polígono real directo.
 			var ratio := area_poligono(p) / maxf(0.01, box.size.x * box.size.y)
-			if ratio < 0.85:
+			if ratio < 0.99999:
 				var res_directo: Array[PackedVector2Array] = []
 				for h2: Dictionary in habs:
 					if es_habitacion_interior(h2):
@@ -1003,6 +1022,8 @@ static func descomponer_en_alas(planta: Dictionary) -> Array[PackedVector2Array]
 			rects.append(box)
 
 	if rects.is_empty():
+		if not habs.is_empty():
+			return []
 		var env := envolvente_planta(planta)
 		return [env] if env.size() >= 3 else []
 

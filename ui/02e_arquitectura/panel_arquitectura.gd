@@ -11,12 +11,13 @@ const Materiales = preload("res://world/urbanismo/arquitectura_editor/materiales
 const Topo = preload("res://world/urbanismo/arquitectura_editor/topologia_arq.gd")
 const CatalogoMini = preload("res://ui/02e_arquitectura/catalogo_miniaturas_arq.gd")
 
+const Cercos = preload("res://world/urbanismo/cierres/cierres_modulares.gd")
 const GRUPOS_CAT := [
-	["CONSTRUIR", [["PAREDES", "Paredes"], ["HABITACIONES", "Habitaciones"], ["CIMIENTOS", "Terreno/Cim."]]],
+	["CONSTRUIR", [["PARCELA", "Parcela"], ["PAREDES", "Paredes"], ["HABITACIONES", "Habitaciones"], ["CIMIENTOS", "Terreno/Cim."]]],
 	["ABERTURAS", [["PUERTAS", "Puertas"], ["VENTANAS", "Ventanas"]]],
 	["ACABADOS", [["SUELOS", "Suelos"], ["PINTURA", "Pintura"]]],
-	["ESTRUCTURA", [["ESCALERAS", "Escaleras"], ["TECHOS", "Techos"]]],
-	["EXTERIOR", [["EXTERIOR", "Patio y ext."]]],
+	["ESTRUCTURA", [["PISOS", "Pisos"], ["ESCALERAS", "Escaleras"], ["TECHOS", "Techos"]]],
+	["EXTERIOR", [["EXTERIOR", "Patio y jardín"], ["CERCOS", "Cercos"]]],
 	["PLANOS", [["PLANOS", "Planos"]]],
 	["EDICIÓN", [["SELECCIONAR", "Seleccionar"], ["DEMOLICION", "Demoler"]]],
 ]
@@ -61,6 +62,7 @@ var _lista_planos: Array[Dictionary] = []
 var _tema: Theme
 var _ultima_sel_clave := ""
 var _ultima_cat := ""
+var _ultimo_contexto := ""
 var _tarjetas_ref: Array[Dictionary] = []
 var _poblar_token := 0
 
@@ -79,6 +81,10 @@ func montar(ctrl: Node) -> void:
 	_construir_panel_categorias()
 	_construir_panel_opciones()
 	_construir_barra_inferior()
+	_panel_sup.resized.connect(_ajustar_margenes)
+	_ajustar_margenes.call_deferred()
+	controlador.medida_cambiada.connect(_mostrar_medida)
+	controlador.mensaje_estado.connect(func(msg: String, nivel: String) -> void: _mostrar_medida(msg, nivel != "error"))
 	if controlador.has_signal("estado_cambiado"):
 		controlador.connect("estado_cambiado", _refrescar)
 	if controlador.has_signal("seleccion_cambiada"):
@@ -104,6 +110,17 @@ func punto_sobre_ui(screen_pos: Vector2) -> bool:
 	return false
 
 
+func _mostrar_medida(texto: String, valida: bool) -> void:
+	_lbl_medida.text = texto
+	_lbl_medida.add_theme_color_override("font_color", Estilo.SOL if valida else Estilo.PELIGRO)
+
+
+func _ajustar_margenes() -> void:
+	var top := _panel_sup.get_rect().end.y + 8.0
+	_panel_izq.offset_top = top
+	_panel_der.offset_top = top
+
+
 func _construir_barra_superior() -> void:
 	_panel_sup.theme = _tema
 	_panel_sup.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -116,11 +133,12 @@ func _construir_barra_superior() -> void:
 	_panel_sup.offset_bottom = 50.0
 	add_child(_panel_sup)
 
-	var h := HBoxContainer.new()
-	h.add_theme_constant_override("separation", 4)
+	var h := HFlowContainer.new()
+	h.add_theme_constant_override("h_separation", 4)
+	h.add_theme_constant_override("v_separation", 3)
 	_panel_sup.add_child(h)
 
-	var titulo := Estilo.rotulo("BUILDER V3", 15)
+	var titulo := Estilo.rotulo("CASA", 14)
 	titulo.add_theme_color_override("font_color", Estilo.SOL)
 	h.add_child(titulo)
 	h.add_child(VSeparator.new())
@@ -182,10 +200,15 @@ func _construir_barra_superior() -> void:
 	var btn_confirmar := _boton_chico("Confirmar", func() -> void: solicitud_confirmar.emit())
 	Estilo.principal(btn_confirmar)
 	var btn_salir := _boton_chico("Salir", func() -> void: solicitud_cerrar.emit())
-	h.add_child(_btn_undo)
-	h.add_child(_btn_redo)
-	h.add_child(btn_confirmar)
-	h.add_child(btn_salir)
+	var acciones := HBoxContainer.new()
+	h.add_child(acciones)
+	acciones.add_child(_btn_undo)
+	acciones.add_child(_btn_redo)
+	acciones.add_child(btn_confirmar)
+	acciones.add_child(btn_salir)
+	for nodo: Node in h.get_children():
+		if nodo is Button:
+			nodo.add_theme_font_size_override("font_size", 12)
 
 
 func _construir_panel_categorias() -> void:
@@ -220,13 +243,17 @@ func _construir_panel_categorias() -> void:
 			var nombre: String = par[1]
 			var b := Button.new()
 			b.text = nombre
+			b.add_theme_font_size_override("font_size", 12)
 			b.toggle_mode = true
 			b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 			b.custom_minimum_size = Vector2(0, 28)
 			b.pressed.connect(func() -> void:
 				controlador.cancelar_operacion()
 				controlador.categoria = clave
+				if clave in ["EXTERIOR", "CERCOS", "PARCELA"] and controlador.nivel_activo != 0:
+					controlador.fijar_nivel_activo(0)
 				match clave:
+					"PARCELA": controlador.subherramienta = "vertices"
 					"HABITACIONES": controlador.subherramienta = "crear_rect"
 					"SUELOS": controlador.subherramienta = "habitacion"
 					"PAREDES": controlador.subherramienta = "recta"
@@ -234,6 +261,7 @@ func _construir_panel_categorias() -> void:
 					"EXTERIOR": controlador.subherramienta = "elemento"
 					"PINTURA": controlador.subherramienta = "exterior"
 					_: controlador.subherramienta = ""
+				controlador._actualizar_handles()
 				_filtro_texto = ""
 				_buscador.text = ""
 				_poblar_opciones()
@@ -350,7 +378,7 @@ func _add_tarjeta_mini(grid: GridContainer, clave: String, cat_mini: String, sub
 	pc.add_child(vb)
 
 	var tr := TextureRect.new()
-	tr.custom_minimum_size = Vector2(114, 72)
+	tr.custom_minimum_size = Vector2(96, 72)
 	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -362,7 +390,8 @@ func _add_tarjeta_mini(grid: GridContainer, clave: String, cat_mini: String, sub
 	var lbl := Label.new()
 	lbl.text = nombre
 	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	lbl.max_lines_visible = 2
 	lbl.add_theme_font_size_override("font_size", 11)
 	lbl.add_theme_color_override("font_color", Estilo.SOL if activa else Estilo.PAPEL)
 	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -401,6 +430,7 @@ func _poblar_opciones() -> void:
 	if controlador == null:
 		return
 
+	_ultimo_contexto = _contexto()
 	if bool(controlador.modo_vista_realista):
 		_cont_opciones.add_child(Estilo.rotulo("VISTA REALISTA", 15))
 		_add_etiqueta("Compara tu vivienda bajo distintas horas del día:")
@@ -428,6 +458,28 @@ func _poblar_opciones() -> void:
 	var cols_grid := 2
 
 	match cat:
+		"PISOS":
+			_add_accion("Nuevo piso vacío", func() -> void: controlador.agregar_planta(false))
+			_add_accion("Calcar perímetro", func() -> void: controlador.agregar_planta_perimetro())
+			_add_accion("Copiar planta completa", func() -> void: controlador.agregar_planta(true))
+			if int(controlador.nivel_activo) > 0:
+				_add_accion("Eliminar piso activo", func() -> void: controlador.eliminar_planta(controlador.nivel_activo))
+			_add_etiqueta("Coloca la escalera desde el piso inferior. La losa superior se recorta al instante.")
+		"CERCOS":
+			_add_etiqueta("Traza tramos consecutivos. Para dejar un paso libre, termina el trazado y vuelve a empezar al otro lado.")
+			var grid := _crear_grilla_miniaturas(2)
+			for k: String in Cercos.ESTILOS:
+				var estilo := int(Cercos.ESTILOS[k])
+				_add_tarjeta_mini(grid, "cerco_" + k, "CERCOS", k, k.capitalize(), controlador.estilo_cerco == estilo and controlador.puerta_cerco == "", func() -> void:
+					controlador.estilo_cerco = estilo
+					controlador.puerta_cerco = ""
+				)
+			for acceso: String in ["peatonal", "vehicular"]:
+				_add_tarjeta_mini(grid, "cerco_" + acceso, "CERCOS", acceso, "Puerta peatonal" if acceso == "peatonal" else "Portón vehicular", controlador.puerta_cerco == acceso, func() -> void:
+					controlador.estilo_cerco = Cercos.REJA
+					controlador.puerta_cerco = acceso
+				)
+			_add_etiqueta("Los portones se instalan cerrados. El ancho mínimo es 2,6 m para vehículos y 0,8 m para peatones.")
 		"SELECCIONAR":
 			_add_etiqueta("Haz clic en cualquier pared, puerta, ventana, habitación o techo para editarlo o arrastrar sus manejadores.")
 		"CIMIENTOS":
@@ -444,8 +496,8 @@ func _poblar_opciones() -> void:
 			if mostrar_area_trabajo_virtual:
 				_cont_opciones.add_child(HSeparator.new())
 				_add_etiqueta("Área de trabajo virtual:")
-				_add_accion("16 × 20 m", func() -> void: controlador.nueva_parcela_rect(controlador.doc["parcela"]["origen_mundo"], 16.0, 20.0))
-				_add_accion("22 × 26 m", func() -> void: controlador.nueva_parcela_rect(controlador.doc["parcela"]["origen_mundo"], 22.0, 26.0))
+				_add_accion("16 × 20 m", func() -> void: controlador.establecer_poligono_parcela(Topo.rect_poligono(Vector2.ZERO, 16, 20)))
+				_add_accion("22 × 26 m", func() -> void: controlador.establecer_poligono_parcela(Topo.rect_poligono(Vector2.ZERO, 22, 26)))
 				_add_accion("Editar vértices del área", func() -> void:
 					controlador.categoria = "PARCELA"
 					controlador.subherramienta = "vertices"
@@ -568,7 +620,7 @@ func _poblar_opciones() -> void:
 				var dv: Dictionary = Datos.TIPOS_VENTANA[vk]
 				_add_tarjeta_mini(gv, "vent_" + vk, "VENTANAS", vk, str(dv["nombre"]), str(controlador.tipo_ventana_act) == vk, func() -> void: controlador.tipo_ventana_act = vk)
 		"ESCALERAS":
-			_add_etiqueta("Pulsa R para rotar 45°:")
+			_add_etiqueta("Q / R para girar 45° en ambos sentidos")
 			var ge := _crear_grilla_miniaturas(cols_grid)
 			for ek: String in Datos.TIPOS_ESCALERA:
 				var de: Dictionary = Datos.TIPOS_ESCALERA[ek]
@@ -577,7 +629,10 @@ func _poblar_opciones() -> void:
 			_add_sub("Automático por alas", "auto")
 			_add_sub("Manual poligonal (sobre muros)", "manual")
 			_add_accion("Vista superior ortográfica", func() -> void: solicitud_vista_superior.emit())
-			var btn_gen := _boton_chico("Generar cubierta ahora", func() -> void: controlador.generar_techo_automatico())
+			_ajuste_techo("Pendiente (°)", "pendiente_techo_act", 2.0, 52.0, 1.0)
+			_ajuste_techo("Alero (m)", "alero_techo_act", 0.0, 1.4, 0.05)
+			_add_etiqueta("Q / R para cambiar la orientación")
+			var btn_gen := _boton_chico("Generar cubierta ahora", func() -> void: controlador.generar_techo_automatico("", "", Color(-1, -1, -1, -1), -1.0, -1.0, controlador.rotacion_actual))
 			Estilo.principal(btn_gen)
 			_cont_opciones.add_child(btn_gen)
 			if controlador.doc.get("plantas", []).size() >= 2:
@@ -665,11 +720,31 @@ func _poblar_opciones() -> void:
 		_cargar_miniaturas_pendientes.call_deferred(my_token)
 
 
+func _ajuste_techo(nombre: String, propiedad: String, minimo: float, maximo: float, paso: float) -> void:
+	var fila := HBoxContainer.new()
+	var rotulo := Estilo.rotulo(nombre, 12)
+	rotulo.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	fila.add_child(rotulo)
+	var valor := SpinBox.new()
+	valor.min_value = minimo
+	valor.max_value = maximo
+	valor.step = paso
+	valor.value = float(controlador.get(propiedad))
+	valor.value_changed.connect(func(v: float) -> void:
+		controlador.set(propiedad, v)
+		controlador._actualizar_preview()
+	)
+	fila.add_child(valor)
+	_cont_opciones.add_child(fila)
+
+
 func _poblar_inspector_seleccion(sel: Dictionary) -> void:
 	var tipo := str(sel.get("tipo", ""))
 	var sid := str(sel.get("id", ""))
 	_cont_opciones.add_child(Estilo.rotulo("SELECCIÓN · " + tipo.to_upper(), 14))
 	match tipo:
+		"cerco", "escalera":
+			_add_accion("Eliminar tramo" if tipo == "cerco" else "Eliminar escalera", func() -> void: controlador.eliminar_elemento(tipo, sid))
 		"pared":
 			var pi := Datos.buscar_pared(controlador.doc, sid)
 			if not pi.is_empty():
@@ -722,6 +797,8 @@ func _poblar_inspector_seleccion(sel: Dictionary) -> void:
 			for el_i: Dictionary in controlador.doc.get("exterior", {}).get("elementos", []):
 				if str(el_i.get("id", "")) == sid:
 					_add_etiqueta("%s · %.1f × %.1f m" % [str(el_i.get("nombre", el_i.get("tipo", "Elemento"))), float(el_i.get("ancho", 1.0)), float(el_i.get("largo", 1.0))])
+					_add_etiqueta("Arrastra para mover la decoración")
+					_add_accion("Rotar −45° (Q)", func() -> void: controlador.rotar_elemento_exterior(sid, -PI * 0.25))
 					_add_accion("Rotar 45° (R)", func() -> void: controlador.rotar_elemento_exterior(sid, PI * 0.25))
 					_add_accion("Rotar 90°", func() -> void: controlador.rotar_elemento_exterior(sid, PI * 0.5))
 					_add_accion("Duplicar decoración", func() -> void: controlador.duplicar_elemento_exterior(sid))
@@ -733,6 +810,10 @@ func actualizar_lista_planos(lista: Array[Dictionary]) -> void:
 	_lista_planos = lista
 	if controlador != null and str(controlador.categoria) == "PLANOS":
 		_poblar_opciones()
+
+
+func _contexto() -> String:
+	return "%d/%d/%s" % [controlador.nivel_activo, controlador.doc.get("plantas", []).size(), controlador.modo_vista_realista]
 
 
 func _refrescar() -> void:
@@ -760,27 +841,28 @@ func _refrescar() -> void:
 		var mm := str(controlador.modo_paredes)
 		_btn_muros.text = "Muros: Comp" if mm == "completas" else ("Muros: Rec" if mm == "recortadas" else "Muros: Tr")
 	if _btn_sup != null:
-		_btn_sup.button_pressed = bool(controlador.camara_superior_activa)
+		_btn_sup.set_pressed_no_signal(bool(controlador.camara_superior_activa))
 	if _btn_solo_piso != null:
-		_btn_solo_piso.button_pressed = bool(controlador.solo_planta_activa)
+		_btn_solo_piso.set_pressed_no_signal(bool(controlador.solo_planta_activa))
 	if _btn_grid != null:
-		_btn_grid.button_pressed = bool(controlador.mostrar_grid)
+		_btn_grid.set_pressed_no_signal(bool(controlador.mostrar_grid))
 	if _btn_snap != null:
-		_btn_snap.button_pressed = bool(controlador.activar_grid)
+		_btn_snap.set_pressed_no_signal(bool(controlador.activar_grid))
 	if _btn_realista != null:
-		_btn_realista.button_pressed = bool(controlador.modo_vista_realista)
+		_btn_realista.set_pressed_no_signal(bool(controlador.modo_vista_realista))
 	if _btn_debug != null:
-		_btn_debug.button_pressed = bool(controlador.mostrar_debug_geometria)
+		_btn_debug.set_pressed_no_signal(bool(controlador.mostrar_debug_geometria))
 	for ck: String in _botones_cat:
 		(_botones_cat[ck] as Button).button_pressed = (ck == str(controlador.categoria))
 	var sel_k := "%s:%s" % [str(controlador.seleccion.get("tipo", "")), str(controlador.seleccion.get("id", ""))]
-	if sel_k != _ultima_sel_clave or str(controlador.categoria) != _ultima_cat:
+	if sel_k != _ultima_sel_clave or str(controlador.categoria) != _ultima_cat or _contexto() != _ultimo_contexto:
 		_poblar_opciones()
 
 
 func _boton_chico(texto: String, cb: Callable, min_w := 0) -> Button:
 	var b := Button.new()
 	b.text = texto
+	b.add_theme_font_size_override("font_size", 12)
 	b.custom_minimum_size = Vector2(min_w, 26)
 	b.pressed.connect(cb)
 	return b
@@ -797,9 +879,14 @@ func _boton_toggle(texto: String, cb: Callable) -> Button:
 
 func _add_sub(texto: String, clave: String) -> void:
 	var b := _boton_chico(texto, func() -> void:
+		controlador.cancelar_operacion()
 		controlador.subherramienta = clave
+		controlador._actualizar_handles()
+		_poblar_opciones()
 		_refrescar()
 	)
+	b.toggle_mode = true
+	b.set_pressed_no_signal(controlador.subherramienta == clave)
 	_cont_opciones.add_child(b)
 
 

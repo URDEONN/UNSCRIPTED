@@ -7,7 +7,7 @@ const Geo = preload("res://rendering/geometria.gd")
 
 static func _punto(p: Vector2, doc: Dictionary, altura_fn: Callable) -> Vector3:
 	var mundo := Datos.local_a_mundo_2d(doc, p)
-	var y := float(altura_fn.call(mundo.x, mundo.y)) - float(doc.parcela.cota_base) if altura_fn.is_valid() else 0.0
+	var y := float(altura_fn.call(mundo.x, mundo.y)) - float(doc.parcela.cota_base) if altura_fn.is_valid() else -0.32
 	return Vector3(p.x, y, p.y)
 
 

@@ -246,8 +246,8 @@ static func _base_vec(g: Geo, a: Vector3, b: Vector3, ancho: float, alto: float,
 		var j := (i + 1) % 4
 		g.cara(c[i][0], c[j][0], c[j][1], c[i][1], color, normales[i])
 	if cerrar:
-		g.cara(c[0][0], c[1][0], c[1][1], c[0][1], color, -eje)
-		g.cara(c[2][0], c[3][0], c[3][1], c[2][1], color, eje)
+		g.cara(c[0][0], c[3][0], c[2][0], c[1][0], color, -eje)
+		g.cara(c[0][1], c[1][1], c[2][1], c[3][1], color, eje)
 
 static func _poste(g: Geo, p: Vector3, estilo: int, opciones: Dictionary, rng: RandomNumberGenerator, grande := false, rango: Array = []) -> void:
 	var h := altura_estilo(estilo, opciones)
@@ -275,7 +275,7 @@ static func _poste(g: Geo, p: Vector3, estilo: int, opciones: Dictionary, rng: R
 	var primero := g.puntos.size()
 	_base_vec(g, p, p + Vector3.UP * hp, grosor, grosor, color)
 	# Capitel.
-	_base_vec(g, p + Vector3.UP * (hp - 0.02), p + Vector3.UP * (hp + 0.05), grosor + 0.05, grosor + 0.05, color.lightened(.08))
+	_base_vec(g, p + Vector3.UP * (hp - 0.02), p + Vector3.UP * (hp + 0.05), grosor + 0.05, grosor + 0.05, color.lightened(.08), true)
 	if not rango.is_empty():
 		rango.append({"i0": primero, "x": p.x, "z": p.z})
 
@@ -352,16 +352,20 @@ static func _infill(g: Geo, estilo: int, a: Vector3, b: Vector3, opciones: Dicti
 			var mid := (a + b) * .5
 			_base_vec(g, mid + Vector3.UP * .66, mid + Vector3.UP * .95, .03, .03, ACERO)
 		PANDERETA:
-			var mat_p := LADRILLO_CLARO if rng.randf() < .5 else HORMIGON
-			_base_vec(g, a + Vector3.UP * .48, b + Vector3.UP * .48, .20, .96, mat_p, true)
-			_riel(g, a, b, .99, 1.06, .26, .07, BASE)
-			_riel(g, a, b, .02, .08, .24, .10, BASE)
-			var n7 := maxi(1, int(round(largo / 1.7)))
-			for i in n7 + 1:
-				var t7 := float(i) / float(n7)
-				_barrote(g, a, b, t7, .10, .92, .05, mat_p.darkened(.22))
+			# Placas prefabricadas entre postes. En pendiente el panel queda
+			# horizontal y su pie alcanza el extremo más bajo del módulo.
+			var panel := HORMIGON.darkened(rng.randf_range(0.0, 0.045))
+			var pie := minf(a.y, b.y) - 0.055
+			var corona := pie + h - 0.025
+			var cant := maxi(2, roundi(h / 0.45))
+			var paso := (corona - pie) / cant
+			for fila in cant:
+				var cy := pie + (fila + 0.5) * paso
+				var grosor := 0.109 if fila % 2 == 0 else 0.10
+				_base_vec(g, Vector3(a.x, cy, a.z), Vector3(b.x, cy, b.z), grosor, paso, panel.darkened(0.035 * (fila % 2)), true)
+			_base_vec(g, Vector3(a.x, corona, a.z), Vector3(b.x, corona, b.z), 0.135, 0.066, BASE, true)
 		MURO_LADRILLO:
-			var mat_m := LADRILLO if rng.randf() < .6 else PIEDRA
+			var mat_m := LADRILLO.darkened(rng.randf_range(0.0, 0.06))
 			_base_vec(g, a + Vector3.UP * .75, b + Vector3.UP * .75, .24, 1.50, mat_m, true)
 			_riel(g, a, b, 1.52, 1.60, .30, .08, BASE)
 		MURO_BAJO_REJA:

@@ -48,6 +48,9 @@ func _ejecutar() -> void:
 	for j in els_ext.size():
 		var tipo_e := str(els_ext[j])
 		var pos := Vector2(-6.5 + float(j % 4) * 4.2, 8.5 if j < 4 else -7.5)
+		if tipo_e in ["entrada_vehicular", "estacionamiento", "piscina"]:
+			_assert_ok(not bool(ctrl.agregar_elemento_exterior(tipo_e, pos, 0.0)["ok"]), "Rechaza " + tipo_e + " fuera de los límites")
+			pos = pos.clamp(Vector2(-6.0, -8.0), Vector2(6.0, 8.0))
 		var re := ctrl.agregar_elemento_exterior(tipo_e, pos, 0.0)
 		_assert_ok(bool(re["ok"]), "Elemento exterior '%s' agregado" % tipo_e)
 

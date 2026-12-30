@@ -26,6 +26,7 @@ const ID_MODULO := "arquitectura_editor_02e"
 const Datos = preload("res://world/urbanismo/arquitectura_editor/datos_arq.gd")
 const Materiales = preload("res://world/urbanismo/arquitectura_editor/materiales_arq.gd")
 const Topo = preload("res://world/urbanismo/arquitectura_editor/topologia_arq.gd")
+const Cercos = preload("res://world/urbanismo/arquitectura_editor/cercos_arq.gd")
 const Geo = preload("res://world/urbanismo/arquitectura_editor/geometria_arq.gd")
 const Historial = preload("res://world/urbanismo/arquitectura_editor/historial_arq.gd")
 const Persistencia = preload("res://world/urbanismo/arquitectura_editor/persistencia_arq.gd")
@@ -34,6 +35,7 @@ const TerrenoMod = preload("res://world/urbanismo/arquitectura_editor/terreno_mo
 const RegUrbano = preload("res://world/urbanismo/arquitectura_editor/registro_urbano_arq.gd")
 
 signal estado_cambiado()
+signal medida_cambiada(texto: String, valida: bool)
 signal construccion_confirmada(datos: Dictionary)
 signal seleccion_cambiada(datos: Dictionary)
 signal cancelacion_solicitada()
@@ -42,6 +44,8 @@ signal solicitud_camara_superior(activa: bool)
 
 const UMBRAL_ARRASTRE_PX := 6.0
 
+var estilo_cerco := Cercos.Cierres.PANDERETA
+var puerta_cerco := ""
 var adaptador := Adaptador.new()
 var historial := Historial.new()
 var terreno_mod: RefCounted = null
@@ -124,6 +128,7 @@ var _handle_indice := -1
 var _drag_id := ""
 var _drag_origen := Vector2.INF
 var _drag_hist_guardado := false
+var _antes_arrastre: Dictionary = {}
 
 # Nodos 3D agrupados por planta
 var _raiz_vivienda := Node3D.new()
@@ -258,6 +263,7 @@ func activar(contexto: Dictionary) -> void:
 		doc = Datos.crear_documento("Mi vivienda", origen, 0.0, 16.0, 20.0, origen.y)
 		Topo.recalcular_todo(doc)
 	activo = true
+	_nodo_preview.visible = true
 	visible = true
 	_raiz_vivienda.visible = true
 	set_process(true)
@@ -270,6 +276,7 @@ func activar(contexto: Dictionary) -> void:
 
 func desactivar() -> void:
 	activo = false
+	_raiz_vivienda.visible = false
 	cancelar_operacion()
 	_nodo_grid.visible = false
 	_nodo_borde.visible = false
@@ -289,6 +296,10 @@ func esta_activo() -> bool:
 
 
 func cancelar_operacion() -> void:
+	if _drag_hist_guardado and not _antes_arrastre.is_empty():
+		doc = _antes_arrastre
+		_antes_arrastre = {}
+		reconstruir_todo()
 	_cancelar_trazo()
 	_arrastrando_izq = false
 	_drag_supero_umbral = false
@@ -378,6 +389,8 @@ func rehacer() -> void:
 func cargar_documento(nuevo_doc: Dictionary, registrar_undo := false) -> void:
 	if registrar_undo and not doc.is_empty():
 		historial.registrar(doc, "cargar_documento")
+	else:
+		historial.limpiar()
 	doc = Datos.clonar_doc(nuevo_doc)
 	Topo.recalcular_todo(doc)
 	nivel_activo = clampi(0, 0, maxi(0, doc.get("plantas", []).size() - 1))
@@ -485,13 +498,28 @@ func nueva_parcela_rect(origen_mundo: Vector3, ancho: float, fondo: float, giro 
 	var ori := Vector3(origen_mundo.x, cota, origen_mundo.z)
 	var nuevo := Datos.crear_documento(nombre, ori, giro, ancho, fondo, cota)
 	aplicar_paleta_a_doc(nuevo, paleta_act)
-	cargar_documento(nuevo, not doc.is_empty())
+	cargar_documento(nuevo, false)
 	return doc
 
 
-func establecer_poligono_parcela(poli_local: PackedVector2Array) -> Dictionary:
+func _validar_parcela_actual(poli_local: PackedVector2Array) -> Dictionary:
 	var otros := adaptador.obtener_poligonos_ocupados(int(doc.get("parcela", {}).get("parcela_mundo_id", -1)))
 	var val := Topo.validar_parcela(poli_local, otros, doc)
+	if not val.ok:
+		return val
+	var candidato := {"parcela": {"poligono": poli_local}}
+	for pl: Dictionary in doc.plantas:
+		for muro: Dictionary in pl.paredes:
+			if not Topo.segmento_en_parcela(candidato, muro.a, muro.b):
+				return {"ok": false, "errores": ["La parcela debe contener los muros existentes"]}
+	for cerco: Dictionary in doc.exterior.get("cercos", []):
+		if not Topo.segmento_en_parcela(candidato, cerco.a, cerco.b):
+			return {"ok": false, "errores": ["La parcela debe contener los cercos existentes"]}
+	return val
+
+
+func establecer_poligono_parcela(poli_local: PackedVector2Array) -> Dictionary:
+	var val := _validar_parcela_actual(poli_local)
 	if not bool(val["ok"]):
 		_emitir_mensaje("; ".join(val["errores"]), "error")
 		return val
@@ -640,11 +668,19 @@ func vincular_parcela_mundo(solar_info: Dictionary) -> void:
 
 # --- APIs de paredes y habitaciones ---
 
+func _error_limites() -> Dictionary:
+	var msg := "El trazado sale de la parcela"
+	_emitir_mensaje(msg, "error")
+	return {"ok": false, "error": msg, "ids": []}
+
+
 func agregar_pared(a: Vector2, b: Vector2, nivel := -1, altura := -1.0, grosor := -1.0, mat_ext := "", color_ext := Color(-1, -1, -1, -1), mat_int := "", color_int := Color(-1, -1, -1, -1)) -> Dictionary:
 	var n := nivel_activo if nivel < 0 else nivel
 	var pl := Datos.obtener_planta(doc, n)
 	if pl.is_empty():
 		return {"ok": false, "error": "Planta inexistente"}
+	if not Topo.segmento_en_parcela(doc, a, b):
+		return _error_limites()
 	historial.registrar(doc, "agregar_pared")
 	var alt := altura_muro_act if altura <= 0.0 else altura
 	var gr := grosor_muro_act if grosor <= 0.0 else grosor
@@ -677,6 +713,8 @@ func agregar_rectangulo_paredes(a: Vector2, b: Vector2, nivel := -1, altura := -
 	var pl := Datos.obtener_planta(doc, n)
 	if pl.is_empty():
 		return {"ok": false, "error": "Planta inexistente"}
+	if not Topo.contorno_en_parcela(doc, Topo.rect_poligono((a + b) * 0.5, x1 - x0, z1 - z0)):
+		return _error_limites()
 	historial.registrar(doc, "agregar_habitacion_rect")
 	var alt := altura_muro_act if altura <= 0.0 else altura
 	var gr := grosor_muro_act if grosor <= 0.0 else grosor
@@ -721,6 +759,8 @@ func agregar_poligono_paredes(pts: PackedVector2Array, nivel := -1, cerrar := tr
 	var pl := Datos.obtener_planta(doc, n)
 	if pl.is_empty():
 		return {"ok": false, "error": "Planta inexistente"}
+	if not Topo.contorno_en_parcela(doc, pts, cerrar):
+		return _error_limites()
 	historial.registrar(doc, "agregar_poligono_paredes")
 	var total := pts.size() if cerrar and pts.size() >= 3 else pts.size() - 1
 	var ids: Array[String] = []
@@ -741,6 +781,11 @@ func mover_vertice_pared(origen: Vector2, destino: Vector2, nivel := -1, guardar
 	var pl := Datos.obtener_planta(doc, n)
 	if pl.is_empty():
 		return 0
+	for muro: Dictionary in pl.paredes:
+		if (muro.a as Vector2).distance_to(origen) < 0.05 or (muro.b as Vector2).distance_to(origen) < 0.05:
+			var otro: Vector2 = muro.b if (muro.a as Vector2).distance_to(origen) < 0.05 else muro.a
+			if not Topo.segmento_en_parcela(doc, otro, destino) or otro.distance_to(destino) < Topo.MIN_LONG_PARED:
+				return 0
 	if guardar_undo:
 		historial.registrar(doc, "mover_vertice")
 	var movidas := Topo.mover_vertice(pl, origen, destino)
@@ -762,6 +807,8 @@ func mover_pared(pared_id: String, delta_xy: Vector2, guardar_undo := true) -> b
 	var m: Dictionary = info["pared"]
 	var a_old: Vector2 = m["a"]
 	var b_old: Vector2 = m["b"]
+	if not Topo.segmento_en_parcela(doc, a_old + delta_xy, b_old + delta_xy):
+		return false
 	if guardar_undo:
 		historial.registrar(doc, "mover_pared")
 	var a_new := a_old + delta_xy
@@ -1146,6 +1193,8 @@ func agregar_planta(copiar_inferior := false) -> Dictionary:
 	var nuevo_nivel := plantas.size()
 	historial.registrar(doc, "agregar_planta")
 	var nueva := Datos.crear_planta(doc, nuevo_nivel, altura_muro_act, 0.22)
+	seleccion.clear()
+	_cancelar_trazo()
 	if copiar_inferior and nuevo_nivel > 0:
 		var inf := Datos.obtener_planta(doc, nuevo_nivel - 1)
 		if not inf.is_empty():
@@ -1165,9 +1214,7 @@ func agregar_planta(copiar_inferior := false) -> Dictionary:
 	plantas.append(nueva)
 	Topo.recalcular_habitaciones(doc, nueva)
 	nivel_activo = nuevo_nivel
-	for t: Dictionary in doc.get("techumbres", []):
-		if bool(t.get("automatico", true)):
-			t["nivel_base"] = nuevo_nivel
+	reconstruir_techos_si_auto()
 	reconstruir_todo()
 	estado_cambiado.emit()
 	return nueva
@@ -1179,11 +1226,23 @@ func eliminar_planta(nivel: int) -> bool:
 		return false
 	historial.registrar(doc, "eliminar_planta")
 	plantas.remove_at(nivel)
+	# Las escaleras que llegaban al nivel eliminado ya no conectan las mismas plantas.
+	plantas[nivel - 1].escaleras.clear()
 	for i in plantas.size():
 		plantas[i]["nivel"] = i
+		for esc: Dictionary in plantas[i].escaleras:
+			esc.nivel_origen = i
+			esc.nivel_destino = i + 1
 	nivel_activo = clampi(nivel_activo, 0, plantas.size() - 1)
-	for t: Dictionary in doc.get("techumbres", []):
-		t["nivel_base"] = mini(int(t.get("nivel_base", 0)), plantas.size() - 1)
+	seleccion.clear()
+	_cancelar_trazo()
+	for t: Dictionary in doc.techumbres.duplicate():
+		if int(t.nivel_base) == nivel and not t.automatico:
+			doc.techumbres.erase(t)
+		elif int(t.nivel_base) > nivel:
+			t.nivel_base -= 1
+	Topo.recalcular_todo(doc)
+	reconstruir_techos_si_auto()
 	reconstruir_todo()
 	estado_cambiado.emit()
 	return true
@@ -1209,6 +1268,7 @@ func ajustar_espesor_losa(nivel: int, nuevo_espesor: float) -> void:
 		return
 	historial.registrar(doc, "espesor_losa")
 	pl["espesor_losa"] = clampf(nuevo_espesor, 0.16, 0.42)
+	Topo.recalcular_todo(doc)
 	reconstruir_todo()
 	estado_cambiado.emit()
 
@@ -1252,6 +1312,7 @@ func calcar_perimetro_inferior(nivel_destino := -1) -> Dictionary:
 			if bool(r_m.get("ok", false)):
 				agregados += 1
 	Topo.recalcular_habitaciones(doc, pl_dst)
+	reconstruir_techos_si_auto()
 	reconstruir_todo()
 	_emitir_mensaje("Perímetro del piso inferior calcado (%d tramos)" % agregados, "ok")
 	estado_cambiado.emit()
@@ -1315,6 +1376,10 @@ func agregar_escalera(tipo: String, origen: Vector2, rotacion := 0.0, nivel_orig
 	var pl := Datos.obtener_planta(doc, n)
 	if pl.is_empty():
 		return {"ok": false, "error": "Planta origen inválida"}
+	var previo := Datos.crear_escalera({"seq": 0}, tipo, origen, rotacion, n, ancho, largo)
+	Topo.recalcular_escalera(doc, previo)
+	if not Topo.contorno_en_parcela(doc, previo.poligono_hueco):
+		return _error_limites()
 	historial.registrar(doc, "agregar_escalera")
 	var esc := Datos.crear_escalera(doc, tipo, origen, rotacion, n, ancho, largo)
 	Topo.recalcular_escalera(doc, esc)
@@ -1344,7 +1409,12 @@ func _orientacion_aleron_hacia_muro(ala_inf: PackedVector2Array, pl_sup: Diction
 
 
 func generar_techo_automatico(tipo := "", material := "", color := Color(-1, -1, -1, -1), pendiente_deg := -1.0, alero := -1.0, orientacion := 0.0, nivel_base := -1) -> Dictionary:
-	historial.registrar(doc, "techo_automatico")
+	return _generar_cubierta(tipo, material, color, pendiente_deg, alero, orientacion, nivel_base, true)
+
+
+func _generar_cubierta(tipo: String, material: String, color: Color, pendiente_deg: float, alero: float, orientacion: float, nivel_base: int, registrar: bool) -> Dictionary:
+	if registrar:
+		historial.registrar(doc, "techo_automatico")
 	var t_tipo := tipo_techo_act if tipo.is_empty() else tipo
 	var t_mat := mat_techo_act if material.is_empty() else material
 	var t_col := color_techo_act if color.r < 0.0 else Materiales.aplicar_alfa_techo(t_mat, color)
@@ -1353,8 +1423,10 @@ func generar_techo_automatico(tipo := "", material := "", color := Color(-1, -1,
 	var auto_multinivel := (nivel_base < 0)
 	var n_base: int = (doc["plantas"].size() - 1) if nivel_base < 0 else nivel_base
 	var pl := Datos.obtener_planta(doc, n_base)
-	var alas: Array[PackedVector2Array] = Topo.descomponer_en_alas(pl) if not pl.is_empty() else []
-	if alas.is_empty() and n_base > 0:
+	var alas: Array[PackedVector2Array] = []
+	if not pl.is_empty():
+		alas = Topo.descomponer_en_alas(pl)
+	while alas.is_empty() and n_base > 0:
 		n_base = n_base - 1
 		alas = Topo.descomponer_en_alas(Datos.obtener_planta(doc, n_base))
 	var manuales: Array = []
@@ -1364,12 +1436,14 @@ func generar_techo_automatico(tipo := "", material := "", color := Color(-1, -1,
 	var primer_id := ""
 	var primer_t: Dictionary = {}
 	var total_sec := 0
-	for ala: PackedVector2Array in alas:
+	for ala: PackedVector2Array in _descontar_manuales(alas, n_base):
 		var dim_ala := Topo.dimensiones_poligono(ala)
 		var ori_ala := orientacion
 		if absf(orientacion) < 0.01 and dim_ala.y > dim_ala.x * 1.15:
 			ori_ala = PI * 0.5
 		var nuevo_t := Datos.crear_techo(doc, n_base, t_tipo, ala, true, t_mat, t_col, t_pend, t_alero, ori_ala)
+		nuevo_t["multinivel"] = auto_multinivel
+		nuevo_t["orientacion_base"] = orientacion
 		manuales.append(nuevo_t)
 		total_sec += 1
 		if primer_id.is_empty():
@@ -1380,7 +1454,7 @@ func generar_techo_automatico(tipo := "", material := "", color := Color(-1, -1,
 		for n_inf in range(n_base):
 			var pl_i := Datos.obtener_planta(doc, n_inf)
 			var pl_s := Datos.obtener_planta(doc, n_inf + 1)
-			for ala_desc: PackedVector2Array in Topo.alas_descubiertas_planta_inferior(pl_i, pl_s):
+			for ala_desc: PackedVector2Array in _descontar_manuales(Topo.alas_descubiertas_planta_inferior(pl_i, pl_s), n_inf):
 				var tipo_inf := "plano" if t_tipo == "plano" else "aleron_independiente"
 				var ori_inf := _orientacion_aleron_hacia_muro(ala_desc, pl_s)
 				var t_inf := Datos.crear_techo(doc, n_inf, tipo_inf, ala_desc, true, t_mat, t_col, minf(t_pend, 18.0), maxf(0.28, t_alero * 0.75), ori_inf)
@@ -1390,6 +1464,9 @@ func generar_techo_automatico(tipo := "", material := "", color := Color(-1, -1,
 					primer_id = str(t_inf["id"])
 					primer_t = t_inf
 	doc["techumbres"] = manuales
+	if not registrar:
+		reconstruir_techos()
+		return {"ok": not primer_id.is_empty()}
 	mostrar_techo = true
 	reconstruir_techos()
 	construccion_confirmada.emit({"tipo": "techo", "id": primer_id, "secciones": total_sec})
@@ -1402,12 +1479,15 @@ func cubrir_alas_inferiores_descubiertas(tipo_cubierta := "aleron_independiente"
 	if doc.get("plantas", []).size() < 2:
 		return {"ok": false, "error": "Requiere al menos 2 pisos"}
 	historial.registrar(doc, "cubrir_alas_inferiores")
+	for techo: Dictionary in doc.techumbres.duplicate():
+		if techo.automatico and int(techo.nivel_base) < doc.plantas.size() - 1:
+			doc.techumbres.erase(techo)
 	var creados := 0
 	var ultimo_id := ""
 	for n_inf in range(doc["plantas"].size() - 1):
 		var pl_i := Datos.obtener_planta(doc, n_inf)
 		var pl_s := Datos.obtener_planta(doc, n_inf + 1)
-		for ala_desc: PackedVector2Array in Topo.alas_descubiertas_planta_inferior(pl_i, pl_s):
+		for ala_desc: PackedVector2Array in _descontar_manuales(Topo.alas_descubiertas_planta_inferior(pl_i, pl_s), n_inf):
 			var ori_inf := _orientacion_aleron_hacia_muro(ala_desc, pl_s)
 			var t_inf := Datos.crear_techo(doc, n_inf, tipo_cubierta, ala_desc, false, mat_techo_act, color_techo_act, 16.0, 0.34, ori_inf)
 			doc["techumbres"].append(t_inf)
@@ -1422,51 +1502,105 @@ func cubrir_alas_inferiores_descubiertas(tipo_cubierta := "aleron_independiente"
 
 
 func agregar_techo_manual(poli: PackedVector2Array, tipo := "", material := "", nivel_base := -1, pendiente_deg := 24.0, orientacion := 0.0) -> Dictionary:
-	if poli.size() < 3:
-		return {"ok": false, "error": "Polígono de techo inválido"}
-	historial.registrar(doc, "techo_manual")
 	var n_base := nivel_activo if nivel_base < 0 else nivel_base
+	if not _techo_manual_valido(poli, n_base):
+		_emitir_mensaje("Revisa la forma y los solapes con otras cubiertas manuales", "error")
+		return {"ok": false, "error": _mensaje_estado}
+	historial.registrar(doc, "techo_manual")
 	var t_tipo := tipo_techo_act if tipo.is_empty() else tipo
 	var t_mat := mat_techo_act if material.is_empty() else material
-	var t := Datos.crear_techo(doc, n_base, t_tipo, Topo.asegurar_ccw(poli), false, t_mat, color_techo_act, pendiente_deg, alero_techo_act, orientacion)
+	var t := Datos.crear_techo(doc, n_base, t_tipo, Topo.asegurar_ccw(poli), false, t_mat, color_techo_act if material.is_empty() else Materiales.color_techo(material), pendiente_deg, alero_techo_act, orientacion)
 	doc["techumbres"].append(t)
+	reconstruir_techos_si_auto()
 	mostrar_techo = true
 	reconstruir_techos()
 	estado_cambiado.emit()
 	return {"ok": true, "id": t["id"]}
 
 
+func _descontar_manuales(alas: Array[PackedVector2Array], nivel: int) -> Array[PackedVector2Array]:
+	var huecos: Array = []
+	for t: Dictionary in doc.techumbres:
+		if not t.automatico and int(t.nivel_base) == nivel:
+			huecos.append(t.poligono)
+	if huecos.is_empty():
+		return alas
+	var libres: Array[PackedVector2Array] = []
+	for ala: PackedVector2Array in alas:
+		libres.append_array(Geo._recortar_huecos(ala, huecos))
+	return libres
+
+
+func _techo_manual_valido(poli: PackedVector2Array, nivel: int, ignorar := "") -> bool:
+	if poli.size() < 3 or Topo.area_poligono(poli) < 0.1 or Topo.tiene_autointerseccion(poli):
+		return false
+	if Datos.obtener_planta(doc, nivel).is_empty() or not Topo.contorno_en_parcela(doc, poli):
+		return false
+	for t: Dictionary in doc.techumbres:
+		if t.automatico or int(t.nivel_base) != nivel or str(t.id) == ignorar:
+			continue
+		for inter: PackedVector2Array in Geometry2D.intersect_polygons(poli, t.poligono):
+			if Topo.area_poligono(inter) > 0.01:
+				return false
+	return true
+
+
 func reconstruir_techos_si_auto() -> void:
-	var tiene_auto := false
-	var auto_ref: Dictionary = {}
-	for t: Dictionary in doc.get("techumbres", []):
-		if bool(t.get("automatico", true)):
-			tiene_auto = true
-			if auto_ref.is_empty():
-				auto_ref = t
-	if tiene_auto and not auto_ref.is_empty():
-		var n_base := int(auto_ref.get("nivel_base", 0))
-		var pl := Datos.obtener_planta(doc, n_base)
-		var alas := Topo.descomponer_en_alas(pl) if not pl.is_empty() else []
-		var manuales: Array = []
-		for t2: Dictionary in doc.get("techumbres", []):
-			if not bool(t2.get("automatico", true)):
-				manuales.append(t2)
-		for ala: PackedVector2Array in alas:
-			var dim_ala := Topo.dimensiones_poligono(ala)
-			var ori_ala := float(auto_ref.get("orientacion", 0.0))
-			if absf(ori_ala) < 0.01 and dim_ala.y > dim_ala.x * 1.15:
-				ori_ala = PI * 0.5
-			manuales.append(Datos.crear_techo(doc, n_base, str(auto_ref["tipo"]), ala, true, str(auto_ref["material"]), auto_ref["color"], float(auto_ref["pendiente_deg"]), float(auto_ref["alero"]), ori_ala))
-		doc["techumbres"] = manuales
-		reconstruir_techos()
+	for t: Dictionary in doc.techumbres:
+		if t.automatico:
+			var nivel := -1 if bool(t.get("multinivel", true)) else mini(int(t.nivel_base), doc.plantas.size() - 1)
+			_generar_cubierta(t.tipo, t.material, t.color, t.pendiente_deg, t.alero, t.get("orientacion_base", t.orientacion), nivel, false)
+			return
 
 
 # --- Patios y exteriores ---
 
+func _tramo_cerco(a: Vector2, b: Vector2, estilo: int, puerta: String) -> Dictionary:
+	if not Cercos.Cierres.es_estilo(estilo) or not Topo.segmento_en_parcela(doc, a, b):
+		return {}
+	var largo := a.distance_to(b)
+	if largo < 0.25 or (puerta == "vehicular" and largo < 2.6) or (puerta == "peatonal" and largo < 0.8):
+		return {}
+	for tramo: Dictionary in doc.exterior.get("cercos", []):
+		var dir := a.direction_to(b)
+		var da: Vector2 = tramo.a - a
+		var db: Vector2 = tramo.b - a
+		if absf(da.cross(dir)) < 0.05 and absf(db.cross(dir)) < 0.05:
+			if minf(largo, maxf(da.dot(dir), db.dot(dir))) - maxf(0.0, minf(da.dot(dir), db.dot(dir))) > 0.05:
+				return {}
+	var altura := 1.65 if not puerta.is_empty() or estilo == Cercos.Cierres.PANDERETA else Cercos.Cierres.altura_estilo(estilo)
+	return {"id": "preview", "a": a, "b": b, "estilo": estilo, "altura": altura, "puerta": puerta}
+
+
+func agregar_cerco(a: Vector2, b: Vector2, estilo: int, puerta := "") -> Dictionary:
+	var tramo := _tramo_cerco(a, b, estilo, puerta)
+	if tramo.is_empty():
+		_emitir_mensaje("Revisa longitud, límites de parcela y tramos superpuestos", "error")
+		return {"ok": false, "error": _mensaje_estado}
+	historial.registrar(doc, "agregar_cerco")
+	tramo.id = Datos.nuevo_id(doc, "cerco")
+	doc.exterior.cercos.append(tramo)
+	reconstruir_planta(0)
+	estado_cambiado.emit()
+	return {"ok": true, "id": tramo.id}
+
+
+func _buscar_pieza(pt: Vector2, planta: Dictionary) -> Dictionary:
+	for esc: Dictionary in planta.get("escaleras", []):
+		if Geometry2D.is_point_in_polygon(pt, esc.poligono_hueco):
+			return {"tipo": "escalera", "id": esc.id}
+	if nivel_activo == 0:
+		for tramo: Dictionary in doc.exterior.get("cercos", []):
+			if pt.distance_to(Geometry2D.get_closest_point_to_segment(pt, tramo.a, tramo.b)) <= 0.3:
+				return {"tipo": "cerco", "id": tramo.id}
+	return {}
+
+
 func agregar_superficie_exterior(poli: PackedVector2Array, material := "", color := Color(-1, -1, -1, -1)) -> Dictionary:
 	if poli.size() < 3:
 		return {"ok": false, "error": "Superficie exterior requiere al menos 3 vértices"}
+	if not Topo.contorno_en_parcela(doc, poli):
+		return _error_limites()
 	historial.registrar(doc, "superficie_exterior")
 	var mat := mat_ext_act if material.is_empty() else material
 	var col := Materiales.color_exterior(mat) if color.r < 0.0 else color
@@ -1479,6 +1613,9 @@ func agregar_superficie_exterior(poli: PackedVector2Array, material := "", color
 
 
 func agregar_elemento_exterior(tipo: String, centro: Vector2, rotacion := 0.0, ancho := -1.0, largo := -1.0, alto := -1.0, material := "") -> Dictionary:
+	var def: Dictionary = Datos.TIPOS_ELEMENTO_EXT.get(tipo, {})
+	if def.is_empty() or not _cabe_elemento(centro, rotacion, ancho if ancho > 0 else def.ancho, largo if largo > 0 else def.largo):
+		return _error_limites()
 	historial.registrar(doc, "elemento_exterior")
 	var el := Datos.crear_elemento_ext(doc, tipo, centro, rotacion, ancho, largo, alto, material)
 	doc["exterior"]["elementos"].append(el)
@@ -1488,7 +1625,13 @@ func agregar_elemento_exterior(tipo: String, centro: Vector2, rotacion := 0.0, a
 	return {"ok": true, "id": el["id"]}
 
 
+func _cabe_elemento(centro: Vector2, rotacion: float, ancho: float, largo: float) -> bool:
+	return Topo.contorno_en_parcela(doc, Topo.rect_poligono(centro, ancho, largo, rotacion))
+
+
 func _buscar_elemento_ext_en(pt: Vector2) -> Dictionary:
+	if nivel_activo != 0:
+		return {}
 	var arr: Array = doc.get("exterior", {}).get("elementos", [])
 	for i in range(arr.size() - 1, -1, -1):
 		var el: Dictionary = arr[i]
@@ -1505,6 +1648,9 @@ func _buscar_elemento_ext_en(pt: Vector2) -> Dictionary:
 func rotar_elemento_exterior(el_id: String, delta_rad := PI * 0.25) -> bool:
 	for el: Dictionary in doc.get("exterior", {}).get("elementos", []):
 		if str(el.get("id", "")) == el_id:
+			if not _cabe_elemento(el.centro, el.rotacion + delta_rad, el.ancho, el.largo):
+				_error_limites()
+				return false
 			historial.registrar(doc, "rotar_elemento_exterior")
 			el["rotacion"] = fposmod(float(el.get("rotacion", 0.0)) + delta_rad, TAU)
 			reconstruir_planta(0)
@@ -1517,6 +1663,8 @@ func rotar_elemento_exterior(el_id: String, delta_rad := PI * 0.25) -> bool:
 func duplicar_elemento_exterior(el_id: String, offset := Vector2(1.5, 1.5)) -> Dictionary:
 	for el: Dictionary in doc.get("exterior", {}).get("elementos", []):
 		if str(el.get("id", "")) == el_id:
+			if not _cabe_elemento(el.centro + offset, el.rotacion, el.ancho, el.largo):
+				return _error_limites()
 			historial.registrar(doc, "duplicar_elemento_exterior")
 			var copia := el.duplicate(true)
 			copia["id"] = Datos.nuevo_id(doc, "ex")
@@ -1602,6 +1750,14 @@ func eliminar_seleccion() -> bool:
 func eliminar_elemento(tipo: String, id_el: String) -> bool:
 	var borrado := false
 	match tipo:
+		"cerco":
+			for tramo: Dictionary in doc.exterior.get("cercos", []):
+				if tramo.id == id_el:
+					historial.registrar(doc, "eliminar_cerco")
+					doc.exterior.cercos.erase(tramo)
+					reconstruir_planta(0)
+					borrado = true
+					break
 		"pared":
 			for pl: Dictionary in doc.get("plantas", []):
 				var arr: Array = pl.get("paredes", [])
@@ -1680,6 +1836,8 @@ func eliminar_elemento(tipo: String, id_el: String) -> bool:
 					break
 	if borrado:
 		seleccion.clear()
+		_actualizar_resaltado_seleccion()
+		_actualizar_handles()
 		seleccion_cambiada.emit({})
 		estado_cambiado.emit()
 	return borrado
@@ -1736,6 +1894,9 @@ func reconstruir_planta(nivel: int) -> void:
 	if cuerpo == null:
 		cuerpo = StaticBody3D.new()
 		cuerpo.name = "Colision_Planta_%d" % nivel
+		# El borrador solo sirve para editar. La instancia final posee el cuerpo físico.
+		cuerpo.collision_layer = 0
+		cuerpo.collision_mask = 0
 		_raiz_vivienda.add_child(cuerpo)
 		_nodos_colision[nivel] = cuerpo
 	Geo.sincronizar_colisiones(cuerpo, res["colisiones"])
@@ -1798,8 +1959,9 @@ func _actualizar_debug_geometria() -> void:
 
 func fijar_nivel_activo(nivel: int) -> void:
 	var max_n := maxi(0, doc.get("plantas", []).size() - 1)
-	nivel_activo = clampi(nivel, 0, max_n)
 	cancelar_operacion()
+	seleccion.clear()
+	nivel_activo = clampi(nivel, 0, max_n)
 	reconstruir_todo()
 	estado_cambiado.emit()
 
@@ -1868,6 +2030,8 @@ func mover_vertice_techo(techo_id: String, idx: int, nuevo_pt: Vector2) -> bool:
 			if idx < 0 or idx >= poli.size():
 				return false
 			poli[idx] = nuevo_pt
+			if not _techo_manual_valido(poli, int(t.nivel_base), techo_id):
+				return false
 			t["poligono"] = poli
 			t["automatico"] = false
 			reconstruir_techos()
@@ -1880,10 +2044,13 @@ func mover_vertice_techo(techo_id: String, idx: int, nuevo_pt: Vector2) -> bool:
 func duplicar_techo(techo_id: String, offset := Vector2(2.0, 2.0)) -> Dictionary:
 	for t: Dictionary in doc.get("techumbres", []):
 		if str(t.get("id", "")) == techo_id:
-			historial.registrar(doc, "duplicar_techo")
 			var poli_n := PackedVector2Array()
 			for v: Vector2 in t.get("poligono", PackedVector2Array()):
 				poli_n.append(v + offset)
+			if not _techo_manual_valido(poli_n, int(t.nivel_base)) or not Geometry2D.intersect_polygons(poli_n, t.poligono).is_empty():
+				_emitir_mensaje("La copia se superpone o sale de la parcela", "error")
+				return {"ok": false, "error": _mensaje_estado}
+			historial.registrar(doc, "duplicar_techo")
 			var nuevo := Datos.crear_techo(
 				doc, int(t.get("nivel_base", nivel_activo)), str(t.get("tipo", "dos_aguas")),
 				poli_n, false, str(t.get("material", "teja")), t.get("color", Materiales.color_techo("teja")),
@@ -2178,11 +2345,14 @@ func procesar_evento(event: InputEvent) -> bool:
 				return true
 			KEY_DELETE:
 				return eliminar_seleccion()
-			KEY_R:
-				if str(seleccion.get("tipo", "")) == "abertura":
+			KEY_R, KEY_Q:
+				var giro := PI * 0.25 if ke.keycode == KEY_R else -PI * 0.25
+				if str(seleccion.get("tipo", "")) == "elemento_ext" and categoria == "SELECCIONAR":
+					rotar_elemento_exterior(str(seleccion.id), giro)
+				elif str(seleccion.get("tipo", "")) == "abertura":
 					invertir_abertura(str(seleccion["id"]))
 				else:
-					rotacion_actual = fposmod(rotacion_actual + PI * 0.25, TAU)
+					rotacion_actual = fposmod(rotacion_actual + giro, TAU)
 					invertir_puerta_act = not invertir_puerta_act
 				_actualizar_preview()
 				return true
@@ -2264,7 +2434,11 @@ func _buscar_handle_en(raw: Vector2, radio := 0.45) -> Dictionary:
 		return {}
 	var tipo := str(seleccion.get("tipo", ""))
 	var sid := str(seleccion.get("id", ""))
-	if tipo == "pared":
+	if tipo == "elemento_ext":
+		var ext := _buscar_elemento_ext_en(raw)
+		if str(ext.get("id", "")) == sid:
+			return {"handle": "elemento_ext", "id": sid, "pos": ext.centro}
+	elif tipo == "pared":
 		var pi := Datos.buscar_pared(doc, sid)
 		if not pi.is_empty():
 			var m: Dictionary = pi["pared"]
@@ -2364,13 +2538,20 @@ func _on_mouse_move(screen_pos: Vector2) -> void:
 		if destino == Vector2.INF:
 			return
 		if not _drag_hist_guardado:
-			historial.registrar(doc, "arrastrar_" + _handle_activo)
+			_antes_arrastre = Datos.clonar_doc(doc)
 			_drag_hist_guardado = true
 		match _handle_activo:
+			"elemento_ext":
+				for el: Dictionary in doc.exterior.elementos:
+					if el.id == _drag_id and el.centro != destino and _cabe_elemento(destino, el.rotacion, el.ancho, el.largo):
+						el.centro = destino
+						reconstruir_planta(0)
+						_actualizar_resaltado_seleccion()
+						break
 			"pared_a", "pared_b":
 				if destino.distance_to(_drag_origen) > 0.02:
-					mover_vertice_pared(_drag_origen, destino, nivel_activo, false)
-					_drag_origen = destino
+					if mover_vertice_pared(_drag_origen, destino, nivel_activo, false) > 0:
+						_drag_origen = destino
 			"pared_m":
 				var pi := Datos.buscar_pared(doc, _drag_id)
 				if not pi.is_empty():
@@ -2379,8 +2560,8 @@ func _on_mouse_move(screen_pos: Vector2) -> void:
 					var perp := Vector2(-dir.y, dir.x)
 					var delta_proj := perp * (destino - _drag_origen).dot(perp)
 					if delta_proj.length() > 0.04:
-						mover_pared(_drag_id, delta_proj, false)
-						_drag_origen += delta_proj
+						if mover_pared(_drag_id, delta_proj, false):
+							_drag_origen += delta_proj
 			"abertura":
 				var ai := Datos.buscar_abertura(doc, _drag_id)
 				if not ai.is_empty():
@@ -2401,7 +2582,7 @@ func _on_mouse_move(screen_pos: Vector2) -> void:
 				if _handle_indice >= 0:
 					var poli_c: PackedVector2Array = doc["parcela"]["poligono"].duplicate()
 					poli_c[_handle_indice] = destino
-					var val := Topo.validar_parcela(poli_c)
+					var val := _validar_parcela_actual(poli_c)
 					if bool(val["ok"]):
 						doc["parcela"]["poligono"] = Topo.asegurar_ccw(poli_c)
 						Topo._actualizar_puntos_cierre(doc)
@@ -2450,6 +2631,10 @@ func _arrastrar_borde_habitacion(hab_id: String, borde: String, destino: Vector2
 func _on_release_izq(screen_pos: Vector2) -> void:
 	var fue_arrastre := _drag_supero_umbral
 	var handle_usado := _handle_activo
+	if _drag_hist_guardado and not _antes_arrastre.is_empty():
+		historial.registrar(_antes_arrastre, "arrastrar_" + handle_usado)
+		_antes_arrastre = {}
+		estado_cambiado.emit()
 	_arrastrando_izq = false
 	_drag_supero_umbral = false
 	_handle_activo = ""
@@ -2503,8 +2688,23 @@ func _on_release_izq(screen_pos: Vector2) -> void:
 
 func _on_click_corto(pt: Vector2, raw: Vector2) -> void:
 	var pl := Datos.obtener_planta(doc, nivel_activo)
+	if categoria in ["SELECCIONAR", "DEMOLICION"]:
+		var pieza := _buscar_pieza(raw, pl)
+		if not pieza.is_empty():
+			if categoria == "DEMOLICION":
+				eliminar_elemento(pieza.tipo, pieza.id)
+			else:
+				seleccion = pieza
+				_actualizar_resaltado_seleccion()
+				_actualizar_handles()
+				seleccion_cambiada.emit(pieza)
+				estado_cambiado.emit()
+			return
 
 	match categoria:
+		"CERCOS":
+			if _punto_ancla == Vector2.INF or agregar_cerco(_punto_ancla, pt, estilo_cerco, puerta_cerco).ok:
+				_punto_ancla = pt
 		"SELECCIONAR":
 			var hit_ab_s := _buscar_abertura_cercana(raw, pl, 0.70)
 			if not hit_ab_s.is_empty():
@@ -2685,10 +2885,12 @@ func _finalizar_poligono_temp() -> void:
 		"EXTERIOR":
 			agregar_superficie_exterior(poly)
 		"TECHOS":
-			agregar_techo_manual(poly)
+			agregar_techo_manual(poly, "", "", nivel_activo, pendiente_techo_act, rotacion_actual)
 
 
 func _cancelar_trazo() -> void:
+	_ultima_medida = ""
+	_hover_valido = true
 	_punto_ancla = Vector2.INF
 	_poligono_temp.clear()
 	_nodo_preview.mesh = ArrayMesh.new()
@@ -2736,6 +2938,14 @@ func _buscar_habitacion_en(pt: Vector2, pl: Dictionary) -> Dictionary:
 
 
 func _actualizar_preview() -> void:
+	var anterior := _ultima_medida
+	var valido := _hover_valido
+	_generar_preview()
+	if anterior != _ultima_medida or valido != _hover_valido:
+		medida_cambiada.emit(_ultima_medida, _hover_valido)
+
+
+func _generar_preview() -> void:
 	if not activo or modo_vista_realista or _hover_local == Vector2.INF:
 		_nodo_preview.mesh = ArrayMesh.new()
 		_nodo_guias_overlay.visible = false
@@ -2793,14 +3003,14 @@ func _actualizar_preview() -> void:
 			add_ln.call(Vector3(esq[i].x, y_top, esq[i].y), Vector3(esq[(i + 1) % 4].x, y_top, esq[(i + 1) % 4].y), Color(1.0, 0.85, 0.22, 1.0))
 		Geo.agregar_losa_poligonal(buf, PackedVector2Array(esq), y_b + 0.05, 0.0, Color.WHITE, [], false)
 		_ultima_medida = "%.2f × %.2f m (%.1f m²)" % [x1 - x0, z1 - z0, (x1 - x0) * (z1 - z0)]
-		_hover_valido = (x1 - x0 >= 0.5 and z1 - z0 >= 0.5)
+		_hover_valido = (x1 - x0 >= 0.5 and z1 - z0 >= 0.5) and Topo.contorno_en_parcela(doc, PackedVector2Array(esq))
 	elif categoria == "PAREDES" and _punto_ancla != Vector2.INF:
 		var fin_m := _hover_local
 		if longitud_objetivo > 0.25 and _punto_ancla.distance_to(_hover_local) > 0.05:
 			fin_m = _punto_ancla + (_hover_local - _punto_ancla).normalized() * longitud_objetivo
 		var l := _punto_ancla.distance_to(fin_m)
 		buf.prisma_orientado(_punto_ancla, fin_m, y_b, y_b + altura_muro_act, grosor_muro_act, Color.WHITE, Color.WHITE, Color.WHITE)
-		_hover_valido = l >= Topo.MIN_LONG_PARED
+		_hover_valido = l >= Topo.MIN_LONG_PARED and Topo.segmento_en_parcela(doc, _punto_ancla, fin_m)
 		var c_guia := Color(1.0, 0.85, 0.22, 1.0) if _hover_valido else Color(1.0, 0.28, 0.24, 1.0)
 		add_ln.call(Vector3(_punto_ancla.x, y_top, _punto_ancla.y), Vector3(fin_m.x, y_top, fin_m.y), c_guia)
 		# Líneas de alineación H/V blancas de precisión
@@ -2856,14 +3066,26 @@ func _actualizar_preview() -> void:
 			_ultima_medida = "%s (%.2f×%.2f m)" % [def["nombre"], def["ancho"], def["alto"]]
 			if not _hover_valido:
 				_ultima_medida += " · " + str(val["error"])
+	elif categoria == "CERCOS" and _punto_ancla != Vector2.INF:
+		var tramo := _tramo_cerco(_punto_ancla, _hover_local, estilo_cerco, puerta_cerco)
+		_hover_valido = not tramo.is_empty()
+		_ultima_medida = "Tramo %.2f m" % _punto_ancla.distance_to(_hover_local)
+		if _hover_valido:
+			Cercos.agregar(buf, [], {"parcela": doc.parcela, "exterior": {"cercos": [tramo]}}, adaptador.callable_altura())
+		else:
+			buf.prisma_orientado(_punto_ancla, _hover_local, 0, 1, 0.14, Color.WHITE, Color.WHITE, Color.WHITE)
 	elif categoria == "ESCALERAS":
-		buf.caja(Vector3(_hover_local.x, y_b + 0.6, _hover_local.y), Vector3(1.1, 1.2, 3.0), Color.WHITE, -rotacion_actual)
+		var esc := Datos.crear_escalera({"seq": 0}, tipo_escalera_act, _hover_local, rotacion_actual, nivel_activo)
+		Topo.recalcular_escalera(doc, esc)
+		_hover_valido = Topo.contorno_en_parcela(doc, esc.poligono_hueco)
+		Geo._construir_escalera(buf, doc, esc, y_b)
 		_ultima_medida = "Escalera " + tipo_escalera_act + " · R para rotar"
 	elif categoria == "EXTERIOR" and subherramienta != "superficie":
 		var def_e: Dictionary = Datos.TIPOS_ELEMENTO_EXT.get(tipo_ext_act, Datos.TIPOS_ELEMENTO_EXT["terraza"])
 		var wm_e := Datos.local_a_mundo_2d(doc, _hover_local)
 		var y_e := adaptador.altura_en(wm_e.x, wm_e.y) - float(doc.get("parcela", {}).get("cota_base", 0.0))
-		buf.caja(Vector3(_hover_local.x, y_e + maxf(0.18, float(def_e["alto"])) * 0.5, _hover_local.y), Vector3(float(def_e["ancho"]), maxf(0.18, float(def_e["alto"])), float(def_e["largo"])), Color.WHITE, -rotacion_actual)
+		_hover_valido = _cabe_elemento(_hover_local, rotacion_actual, def_e.ancho, def_e.largo)
+		Geo._construir_elemento_exterior_malla(buf, tipo_ext_act, _hover_local, y_e, rotacion_actual, def_e.ancho, def_e.largo, def_e.alto, Color.WHITE)
 		_ultima_medida = "%s (%.1f×%.1f m) · R rotar" % [def_e["nombre"], def_e["ancho"], def_e["largo"]]
 	elif not _poligono_temp.is_empty():
 		for i in _poligono_temp.size():
@@ -2899,7 +3121,15 @@ func _actualizar_resaltado_seleccion() -> void:
 	var buf := Geo.BufferMalla.new()
 	var tipo := str(seleccion.get("tipo", ""))
 	var sid := str(seleccion.get("id", ""))
-	if tipo == "habitacion":
+	if tipo == "cerco":
+		for tramo: Dictionary in doc.exterior.cercos:
+			if tramo.id == sid:
+				Cercos.agregar(buf, [], {"parcela": doc.parcela, "exterior": {"cercos": [tramo]}}, adaptador.callable_altura())
+	elif tipo == "escalera":
+		for esc: Dictionary in Datos.obtener_planta(doc, nivel_activo).escaleras:
+			if esc.id == sid:
+				Geo.agregar_losa_poligonal(buf, esc.poligono_hueco, Datos.y_piso(doc, nivel_activo) + 0.06, 0.03, Color.WHITE)
+	elif tipo == "habitacion":
 		var info := Datos.buscar_habitacion(doc, sid)
 		if not info.is_empty():
 			var y_b := Datos.y_piso(doc, int(info["planta"]["nivel"])) + 0.04
@@ -3007,7 +3237,8 @@ func obtener_instruccion_contextual() -> String:
 			if subherramienta == "restaurar": return "Haz clic en una habitación para restaurar el suelo predeterminado"
 			if subherramienta == "poligono": return "Dibuja una región interior · Clic derecho para aplicar el acabado"
 			return "Haz clic en una habitación para cambiar su suelo sin superponer capas"
-		"ESCALERAS": return "Haz clic para colocar la escalera · R para rotar 45°"
+		"CERCOS": return "Marca puntos consecutivos · Clic derecho termina · Demoler elimina un tramo"
+		"ESCALERAS": return "Haz clic para colocar la escalera · Q / R para rotar 45°"
 		"TECHOS": return "Haz clic para generar la cubierta por alas sobre las habitaciones"
 		"EXTERIOR": return "Coloca elementos de patio o dibuja superficies exteriores (clic derecho cierra)"
 		"PINTURA": return "Haz clic en una pared para pintar su acabado o elige una paleta chilena"

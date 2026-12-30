@@ -8,6 +8,8 @@ class_name CatalogoMiniaturasArq
 
 const Datos = preload("res://world/urbanismo/arquitectura_editor/datos_arq.gd")
 const Materiales = preload("res://world/urbanismo/arquitectura_editor/materiales_arq.gd")
+const Topo = preload("res://world/urbanismo/arquitectura_editor/topologia_arq.gd")
+const Cercos = preload("res://world/urbanismo/arquitectura_editor/cercos_arq.gd")
 const Geo = preload("res://world/urbanismo/arquitectura_editor/geometria_arq.gd")
 
 const TAM_MINI := Vector2i(192, 136)
@@ -44,6 +46,7 @@ func _asegurar_rig(host: Node) -> void:
 	var sol := DirectionalLight3D.new()
 	sol.rotation_degrees = Vector3(-42.0, 38.0, 0.0)
 	sol.light_energy = 1.35
+	sol.shadow_enabled = true
 	sol.light_color = Color(1.0, 0.96, 0.90)
 	_vp.add_child(sol)
 
@@ -95,10 +98,10 @@ func obtener_miniatura(host: Node, clave: String, categoria: String, subtipo: St
 	_modelo.mesh = mesh
 	var box := mesh.get_aabb()
 	var centro := box.get_center()
-	var radio := maxf(0.45, box.size.length() * 0.52)
-	_cam.size = radio * 2.05
-	var dir := Vector3(0.72, 0.58, 0.80).normalized()
+	var dir := Vector3(0.60, 0.56, 1.0).normalized()
 	_cam.look_at_from_position(centro + dir * 10.0, centro, Vector3.UP)
+	var proyeccion := _cam.transform.affine_inverse() * box
+	_cam.size = 1.12 * maxf(proyeccion.size.y, proyeccion.size.x * float(TAM_MINI.y) / TAM_MINI.x)
 	_vp.render_target_update_mode = SubViewport.UPDATE_ONCE
 	await RenderingServer.frame_post_draw
 	await RenderingServer.frame_post_draw
@@ -122,40 +125,25 @@ func _construir_malla_muestra(categoria: String, subtipo: String, color_hint: Co
 			var c_s: Color = d_s["color"] if color_hint.r < 0.0 else color_hint
 			buf.caja(Vector3(0.0, 0.0, 0.0), Vector3(2.2, 0.18, 2.2), c_s)
 			buf.caja(Vector3(0.0, -0.14, 0.0), Vector3(2.26, 0.12, 2.26), Materiales.COLOR_CIMIENTO)
-		"PUERTAS":
-			var d_p: Dictionary = Datos.TIPOS_PUERTA.get(subtipo, Datos.TIPOS_PUERTA["principal"])
-			var w := float(d_p["ancho"])
-			var h := float(d_p["alto"])
-			var c_h := Color(0.36, 0.22, 0.13, Materiales.TIPO_MADERA)
-			if bool(d_p.get("garaje", false)):
-				c_h = Color(0.76, 0.77, 0.79, Materiales.TIPO_METAL)
-			elif bool(d_p.get("vidrio", false)):
-				c_h = Color(0.32, 0.44, 0.56, Materiales.TIPO_VIDRIO)
-			buf.caja(Vector3(-w * 0.5 - 0.14, h * 0.5, 0.0), Vector3(0.28, h + 0.18, 0.22), Color(0.78, 0.74, 0.66, Materiales.TIPO_ESTUCO))
-			buf.caja(Vector3(w * 0.5 + 0.14, h * 0.5, 0.0), Vector3(0.28, h + 0.18, 0.22), Color(0.78, 0.74, 0.66, Materiales.TIPO_ESTUCO))
-			buf.caja(Vector3(0.0, h * 0.5, 0.0), Vector3(w, h, 0.10), c_h)
-			buf.caja(Vector3(0.0, h + 0.09, 0.0), Vector3(w + 0.56, 0.18, 0.24), Color(0.78, 0.74, 0.66, Materiales.TIPO_ESTUCO))
-			buf.caja(Vector3(w * 0.30, 1.0, 0.08), Vector3(0.14, 0.05, 0.08), Color(0.92, 0.78, 0.32, Materiales.TIPO_ZINC))
-		"VENTANAS":
-			var d_v: Dictionary = Datos.TIPOS_VENTANA.get(subtipo, Datos.TIPOS_VENTANA["mediana"])
-			var wv := float(d_v["ancho"])
-			var hv := float(d_v["alto"])
-			buf.caja(Vector3(0.0, hv * 0.5, -0.06), Vector3(wv + 0.55, hv + 0.55, 0.16), Color(0.78, 0.74, 0.66, Materiales.TIPO_ESTUCO))
-			buf.caja(Vector3(0.0, hv * 0.5, 0.04), Vector3(wv + 0.14, hv + 0.14, 0.10), Color(0.20, 0.22, 0.26, Materiales.TIPO_ZINC))
-			buf.caja(Vector3(0.0, hv * 0.5, 0.07), Vector3(wv - 0.06, hv - 0.06, 0.04), Color(0.32, 0.52, 0.72, Materiales.TIPO_VIDRIO))
-			buf.caja(Vector3(0.0, -0.04, 0.10), Vector3(wv + 0.26, 0.08, 0.20), Materiales.COLOR_CIMIENTO)
+		"PUERTAS", "VENTANAS":
+			var doc := Datos.crear_documento("Vano", Vector3.ZERO, 0, 8, 8, 0, "mini")
+			var clase := "puerta" if categoria == "PUERTAS" else "ventana"
+			var ab := Datos.crear_abertura(doc, "m", clase, subtipo, 0.5)
+			var lado := Vector2(float(ab.ancho) * 0.5 + 0.28, 0)
+			var muro := Datos.crear_pared(doc, -lado, lado, float(ab.alto) + float(ab.antepecho) + 0.22)
+			Geo._construir_pared(buf, [], muro, [ab], 0.0, "completas", [0])
 		"ESCALERAS":
-			var col_es := Color(0.58, 0.40, 0.24, Materiales.TIPO_MADERA)
-			var n_p := 7
-			for i in n_p:
-				var y := float(i) * 0.28 + 0.14
-				var z := (float(i) - float(n_p) * 0.5) * 0.34
-				if subtipo == "en_l" and i >= 4:
-					buf.caja(Vector3(float(i - 3) * 0.34, y, z - 0.3), Vector3(0.36, 0.10, 0.95), col_es)
-				elif subtipo == "en_u" and i >= 4:
-					buf.caja(Vector3(0.95, y, -z * 0.6), Vector3(0.95, 0.10, 0.36), col_es)
-				else:
-					buf.caja(Vector3(0.0, y, z), Vector3(1.0, 0.10, 0.36), col_es)
+			var doc := Datos.crear_documento("Escalera", Vector3.ZERO, 0, 8, 8, 0, "mini")
+			var esc := Datos.crear_escalera(doc, subtipo, Vector2.ZERO, 0.0, 0)
+			Topo.recalcular_escalera(doc, esc)
+			Geo._construir_escalera(buf, doc, esc, 0.0)
+		"CERCOS":
+			var estilo := int(Cercos.Cierres.ESTILOS.get(subtipo, 0))
+			var puerta := subtipo if subtipo in ["peatonal", "vehicular"] else ""
+			var ancho := 1.1 if puerta == "peatonal" else 3.5
+			var altura := 1.65 if not puerta.is_empty() or estilo == 7 else Cercos.Cierres.altura_estilo(estilo)
+			var tramo := {"id": "mini", "estilo": estilo, "puerta": puerta, "altura": altura, "a": Vector2.ZERO, "b": Vector2(ancho, 0)}
+			Cercos.agregar(buf, [], {"exterior": {"cercos": [tramo]}}, Callable())
 		"TECHOS":
 			var d_t := Datos.crear_documento("ThumbTecho", Vector3.ZERO, 0.0, 8.0, 8.0, 0.0, "thumb_t")
 			var pl0 := Datos.obtener_planta(d_t, 0)
