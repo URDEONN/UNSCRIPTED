@@ -23,6 +23,7 @@ func _initialize() -> void:
 
 
 func _ejecutar() -> void:
+	Persistencia.dir_base_override = "user://02e_arquitectura_tests"
 	var ctrl := Controlador.new()
 	root.add_child(ctrl)
 	ctrl.activar({"mundo": root, "pendiente_sintetica": 0.12})

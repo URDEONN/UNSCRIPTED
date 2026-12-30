@@ -26,6 +26,7 @@ func _initialize() -> void:
 
 
 func _ejecutar() -> void:
+	Persistencia.dir_base_override = "user://02e_arquitectura_tests"
 	var args := OS.get_cmdline_user_args()
 	if "verificar-proceso-2" in args:
 		var carg := Persistencia.cargar_estado_completo("test_c5_cross_proc.json")
