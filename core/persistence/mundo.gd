@@ -38,7 +38,9 @@ func capturar(j: Node,id: String,nombre: String,creado: int) -> Dictionary:
 		senales=_guardar_senales(c),
 		mobiliario=_guardar_mobiliario(c),
 		pavimentos=_guardar_pavimentos(c),
-		pavimentos_paso=Ciudad.PASO_PAVIMENTO}
+		pavimentos_paso=Ciudad.PASO_PAVIMENTO,
+		viviendas_personalizadas=c.viviendas_personalizadas.duplicate(true),
+		terreno_mods=c.terreno_mods.duplicate(true)}
 	s.mundo.hora = j.hora_guardada
 	# En la travesía la flota por sentido la fija la densidad, no el ajuste
 	# "por carril" del laboratorio; se guarda el valor real de la flota.
@@ -476,3 +478,11 @@ func _cargar_extras(s: Dictionary, c: Ciudad) -> void:
 				else:
 					c.pavimentos[Vector2i(px, pz)] = tipo_pv
 	c.siguiente_extra = maxi(c.siguiente_extra, max_id + 1)
+	if s.get("viviendas_personalizadas") is Dictionary:
+		c.viviendas_personalizadas = (s["viviendas_personalizadas"] as Dictionary).duplicate(true)
+	else:
+		c.viviendas_personalizadas = {}
+	if s.get("terreno_mods") is Array:
+		c.terreno_mods = (s["terreno_mods"] as Array).duplicate(true)
+	else:
+		c.terreno_mods = []
