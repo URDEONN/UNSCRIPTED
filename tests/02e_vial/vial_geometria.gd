@@ -70,6 +70,7 @@ func _ejecutar() -> void:
 	_cruce(Vector2(165, 117), Vector2(165, 207), "X")
 	_cruce(Vector2(123, 143), Vector2(202, 205), "oblicuo")
 	_cruces_cercanos()
+	_recinto_entre_dos_curvas()
 	_demarcaciones_cercanas()
 	_historial()
 	_miniaturas()
@@ -187,6 +188,29 @@ func _cruces_cercanos() -> void:
 						break
 	_exigir(ocupaciones == 0, "veredas dentro de la calzada: %d de %d muestras" % [ocupaciones, muestras])
 	print("02E_1_CORREDOR ocupaciones=", ocupaciones, " muestras=", muestras)
+
+
+func _recinto_entre_dos_curvas() -> void:
+	casos += 1
+	var ciudad := Ciudad.new(mapa)
+	var a := Vector2i(116, 176)
+	var b := Vector2i(141, 176)
+	var recta := Curve2D.new()
+	recta.add_point(a)
+	recta.add_point(b)
+	var curva := Curve2D.new()
+	curva.add_point(a, Vector2.ZERO, Vector2(8.33, 10.0))
+	curva.add_point(b, Vector2(-8.33, 10.0))
+	var directa := ciudad.dict_via(recta, "Calle", 1)
+	var arqueada := ciudad.dict_via(curva, "Calle", 2)
+	directa.cortes = {a: 0.0, b: directa.largo}
+	arqueada.cortes = {a: 0.0, b: arqueada.largo}
+	var vias := {1: directa, 2: arqueada}
+	var nodos := {a: {1: 0.0, 2: 0.0}, b: {1: directa.largo, 2: arqueada.largo}}
+	var recintos := Cruces.recintos_residuales(vias, nodos)
+	_exigir(recintos.size() == 1, "dos calzadas entre dos cruces cierran únicamente el retazo estrecho")
+	if recintos.size() == 1:
+		_exigir(recintos[0].tramos.size() == 2, "los dos tramos internos comparten la exclusión de pintura")
 
 
 func _demarcaciones_cercanas() -> void:

@@ -7,6 +7,7 @@ extends Node3D
 ## Nunca se pinta sobre caminos de tierra.
 
 const Geo = preload("res://rendering/geometria.gd")
+const Cruces = preload("res://world/urbanismo/vial_02e/cruces.gd")
 const Trazado = preload("res://world/urbanismo/vial_02e/trazado.gd")
 const Ciudad = preload("res://simulation/urbanismo/ciudad.gd")
 
@@ -184,6 +185,12 @@ func reconstruir(ciudad: Ciudad) -> void:
 		c.queue_free()
 	_cebras_info.clear()
 	var g := Geo.new()
+	var interiores := {}
+	for recinto: Dictionary in Cruces.recintos_residuales(ciudad.vias, ciudad.nodos):
+		for id: int in recinto.tramos:
+			if not interiores.has(id):
+				interiores[id] = []
+			interiores[id].append(recinto.tramos[id])
 	for vid_v: Variant in ciudad.vias:
 		var vid := int(vid_v)
 		if vid <= 0:
@@ -191,7 +198,7 @@ func reconstruir(ciudad: Ciudad) -> void:
 		var v: Dictionary = ciudad.vias[vid]
 		if str(v.tipo) == "Tierra":
 			continue
-		_pintar_via(g, ciudad, v)
+		_pintar_via(g, ciudad, v, interiores.get(vid, []))
 
 	# Pasos de cebra contextuales (CONASET) y líneas de detención preservadas en todos los brazos entrantes.
 	var pos_cebras: Array[Dictionary] = []
@@ -214,7 +221,7 @@ func reconstruir(ciudad: Ciudad) -> void:
 			var signo_h: float = float(brazo.signo_hacia)
 			var half_w: float = float(v.calzada) * 0.5 - 0.28
 			var pintar_cebra := false
-			if largo_brazo >= d_cebra * 2.0 + 4.5:
+			if largo_brazo >= d_cebra * 2.0 + 4.5 and not _pintura_interna(interiores.get(int(v.id), []), s_corte - signo_h * d_cebra):
 				pintar_cebra = _evaluar_cebra(ciudad, n, brazo, brazos, tiene_ctrl, cebras_en_cruce, pos_cebras)
 
 			if pintar_cebra:
@@ -243,6 +250,8 @@ func reconstruir(ciudad: Ciudad) -> void:
 			var d_det_eff: float = d_det if pintar_cebra else (float(brazo.r_borde_cruce) + 1.35)
 			if bool(brazo.entra) and largo_brazo >= d_det_eff + 0.8:
 				var s_d := clampf(s_corte - signo_h * d_det_eff, 0.8, largo - 0.8)
+				if _pintura_interna(interiores.get(int(v.id), []), s_d):
+					continue
 				var p_d := curva.sample_baked(s_d)
 				var t_d := (curva.sample_baked(clampf(s_d + signo_h * 0.6, 0.0, largo)) - curva.sample_baked(clampf(s_d - signo_h * 0.6, 0.0, largo))).normalized()
 				if t_d.length_squared() < 0.01:
@@ -286,11 +295,12 @@ func _radio_corte(ciudad: Ciudad, v: Dictionary, k: Vector2i) -> float:
 		max_calz = maxf(max_calz, float(ciudad.vias[vid].calzada))
 	return maxf(6.5, max_calz * 0.5 + 4.6)
 
-func _pintar_via(g: Geo, ciudad: Ciudad, v: Dictionary) -> void:
+func _pintar_via(g: Geo, ciudad: Ciudad, v: Dictionary, interiores: Array) -> void:
 	if str(v.tipo) != "Calle":
 		return
 	var largo: float = float(v.largo)
 	var exclusiones: Array[Vector2] = []
+	exclusiones.assign(interiores)
 	for k: Vector2i in v.cortes:
 		var sc := float(v.cortes[k])
 		var radio := _radio_corte(ciudad, v, k)
@@ -307,6 +317,13 @@ func _pintar_via(g: Geo, ciudad: Ciudad, v: Dictionary) -> void:
 			if s > 4.0 and _intervalo_libre(ciudad, v, s - 1.5, s + 1.5, exclusiones):
 				_flecha(g, ciudad, v, s)
 			s += 32.0
+
+
+func _pintura_interna(intervalos: Array, estacion: float) -> bool:
+	for intervalo: Vector2 in intervalos:
+		if estacion > intervalo.x and estacion < intervalo.y:
+			return true
+	return false
 
 
 func _intervalo_libre(ciudad: Ciudad, via: Dictionary, a: float, b: float, exclusiones: Array[Vector2]) -> bool:
