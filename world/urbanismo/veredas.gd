@@ -244,6 +244,7 @@ func _planificar(vias: Dictionary, nodos: Dictionary) -> Dictionary:
 		plan.cruces[n] = pares
 		for par: Dictionary in pares:
 			for c: Dictionary in [par.a, par.b]:
+				c.unida = minf(float(par.a.ancho), float(par.b.ancho)) > 0.0 and par.a.id > 0 and par.b.id > 0
 				if c.id > 0 and c.ancho > 0.0:
 					if not plan.vias.has(c.id):
 						plan.vias[c.id] = []
@@ -370,6 +371,32 @@ func _construir_via(g: Geo, ciudad: Ciudad, v: Dictionary, lista_rebajes: Array,
 			_cara_orientada(g, puntos_out[i], puntos_faldon[i], puntos_faldon[i + 1], puntos_out[i + 1], COLOR_SOLERA, n_avg)
 
 
+		if not Trazado.cerrada(curva):
+			for corte: Dictionary in cortes:
+				if lado != float(corte.lado) or bool(corte.unida):
+					continue
+				for i in estaciones.size():
+					if absf(estaciones[i] - float(corte.s)) < 0.005:
+						_tapa(g, ciudad, curva, estaciones[i], puntos_in[i], puntos_out[i], float(corte.hacia))
+						break
+			for indice: int in [0, estaciones.size() - 1]:
+				var s := estaciones[indice]
+				var libre := true
+				for corte: Dictionary in cortes:
+					if lado == float(corte.lado) and s >= float(corte.desde) - 0.005 and s <= float(corte.hasta) + 0.005:
+						libre = false
+						break
+				if libre:
+					_tapa(g, ciudad, curva, s, puntos_in[indice], puntos_out[indice], -1.0 if indice == 0 else 1.0)
+
+
+func _tapa(g: Geo, ciudad: Ciudad, curva: Curve2D, s: float, interior: Vector3, exterior: Vector3, signo: float) -> void:
+	var tangente := Trazado.marco(curva, s)[1] * signo
+	var pi := _vertice(ciudad, Vector2(interior.x, interior.z), -0.055)
+	var pe := _vertice(ciudad, Vector2(exterior.x, exterior.z), -0.055)
+	_cara_orientada(g, interior, exterior, pe, pi, COLOR_SOLERA, Vector3(tangente.x, 0.0, tangente.y))
+
+
 func _arco(a: Vector2, b: Vector2, da: Vector2, db: Vector2, t: float) -> Vector2:
 	var cuerda := a.direction_to(b)
 	var asa := a.distance_to(b) * 0.36
@@ -429,6 +456,7 @@ func _construir_esquina(g: Geo, asfalto: Geo, ciudad: Ciudad, vias: Dictionary, 
 	var material_a := color_material(Trazado.acera(va).material)
 	var material_b := color_material(Trazado.acera(vb).material)
 	var angulo := float(par.angulo)
+	var uv_s := float(a.s)
 	var segmentos := clampi(ceili(maxf(absf(PI - angulo) / 0.11, ai.distance_to(bi) * 2.0)), 2, 28)
 	for i in segmentos:
 		var t := float(i) / segmentos
@@ -443,8 +471,15 @@ func _construir_esquina(g: Geo, asfalto: Geo, ciudad: Ciudad, vias: Dictionary, 
 			var ri := _vertice(ciudad, r, ALTO_REBAJE)
 			var si := _vertice(ciudad, s, ALTO_REBAJE)
 			var col := material_a if t < 0.5 else material_b
-			_tri(g, pi, ri, qi, col, Vector3.UP)
-			_tri(g, ri, si, qi, col, Vector3.UP)
+			var metros := p.distance_to(q)
+			var uv_fin := uv_s + metros * float(a.hacia)
+			var ci_a := p.lerp(r, minf(0.45, (ANCHO_SOLERA + Recorte.BORDE) / maxf(0.001, p.distance_to(r))))
+			var ci_b := q.lerp(s, minf(0.45, (ANCHO_SOLERA + Recorte.BORDE) / maxf(0.001, q.distance_to(s))))
+			var solera_a := _vertice(ciudad, ci_a, ALTO_REBAJE)
+			var solera_b := _vertice(ciudad, ci_b, ALTO_REBAJE)
+			_piso(g, [pi, qi], [solera_a, solera_b], 0, COLOR_SOLERA, pi.distance_to(solera_a), uv_s, uv_fin)
+			_piso(g, [solera_a, solera_b], [ri, si], 0, col, solera_a.distance_to(ri), uv_s, uv_fin)
+			uv_s = uv_fin
 			var normal := Vector3(p.x - r.x, 0.0, p.y - r.y)
 			var suelo_p := _vertice(ciudad, p, -0.03)
 			var suelo_q := _vertice(ciudad, q, -0.03)

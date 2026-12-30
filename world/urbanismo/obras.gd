@@ -192,10 +192,15 @@ func _combinar(k: int) -> void:
 		var d: float = capa.z+RADIO_BASE-v.calzada*.5
 		if capa.z<v.ancho*.5+.8:
 			calzadas += 1
-		var margen := maxf(v.ancho * 0.5 + 0.8, v.calzada * 0.5 + 2.3)
-		var acera: Dictionary = v.get("acera_cfg", {})
-		if str(acera.get("lado", "ninguno")) != "ninguno":
-			margen = maxf(margen, v.calzada * 0.5 + float(acera.ancho) + (Trazado.FRANJA if acera.franja_verde else 0.0) + 0.72)
+		var acera: Dictionary = v.acera_cfg
+		var margen := float(v.calzada) * 0.5 + float(v.berma) + 0.55
+		if acera.lado != "ninguno" and capa.z <= margen + float(acera.ancho) + Trazado.FRANJA:
+			var eje: Curve2D = v.curva
+			var estacion := capa.w
+			var centro := eje.sample_baked(estacion)
+			var tangente := eje.sample_baked(estacion - 0.35).direction_to(eje.sample_baked(estacion + 0.35))
+			var lado := 1.0 if tangente.cross(p - centro) >= 0.0 else -1.0
+			margen = maxf(margen, float(v.calzada) * 0.5 + Trazado.ancho_efectivo(v, acera, lado) + 0.40)
 		if capa.z < margen:
 			bosque.exclusion[k] = true
 		if v.tipo=="Calle":
@@ -222,7 +227,7 @@ func _combinar(k: int) -> void:
 			elif v.tipo=="Ruta" and d<ruta:
 				ruta = d
 				berma = v.berma
-		if calzadas==1 and capa.z<v.ancho*.5+.8 and (v.tipo=="Ruta" or (v.tipo=="Calle" and v.perfil in ["par","unica"])):
+		if calzadas==1 and capa.z<v.ancho*.5+.8 and v.tipo=="Ruta":
 			marca = _pintura(v,p,capa.w)
 	if peso>0:
 		h = lerpf(h,suma/peso,minf(1,peso))

@@ -4,6 +4,7 @@ const Comarca = preload("res://world/generation/comarca.gd")
 const Ciudad = preload("res://simulation/urbanismo/ciudad.gd")
 const Veredas = preload("res://world/urbanismo/veredas.gd")
 const Trazado = preload("res://world/urbanismo/vial_02e/trazado.gd")
+const Demarcaciones = preload("res://world/urbanismo/demarcaciones.gd")
 const Cruces = preload("res://world/urbanismo/vial_02e/cruces.gd")
 const Casos = preload("res://scenes/02e_vial/casos.gd")
 const Miniaturas = preload("res://ui/02e_vial/miniaturas.gd")
@@ -69,6 +70,7 @@ func _ejecutar() -> void:
 	_cruce(Vector2(165, 117), Vector2(165, 207), "X")
 	_cruce(Vector2(123, 143), Vector2(202, 205), "oblicuo")
 	_cruces_cercanos()
+	_demarcaciones_cercanas()
 	_historial()
 	_miniaturas()
 	veredas.free()
@@ -185,6 +187,36 @@ func _cruces_cercanos() -> void:
 						break
 	_exigir(ocupaciones == 0, "veredas dentro de la calzada: %d de %d muestras" % [ocupaciones, muestras])
 	print("02E_1_CORREDOR ocupaciones=", ocupaciones, " muestras=", muestras)
+
+
+func _demarcaciones_cercanas() -> void:
+	casos += 1
+	var ciudad := Ciudad.new(mapa)
+	_exigir(Casos.encuentro(ciudad), "montar cruces para demarcaciones")
+	var marcas := Demarcaciones.new()
+	marcas.reconstruir(ciudad)
+	var antes := _cantidad_marcas(marcas)
+	_exigir(antes > 0, "los brazos libres conservan marcas")
+	for n: Vector2i in ciudad.nodos:
+		for nodo: Node in marcas.get_children():
+			if nodo is MeshInstance3D:
+				_exigir(not _hay_piso(nodo.mesh, Vector2(n)), "el centro del cruce queda libre de pintura")
+	var v: Dictionary = ciudad.vias[1]
+	ciudad.demoler(v.id)
+	marcas.reconstruir(ciudad)
+	var despues := _cantidad_marcas(marcas)
+	ciudad.revertir()
+	marcas.reconstruir(ciudad)
+	_exigir(antes != despues and _cantidad_marcas(marcas) == antes, "demoler y rehacer recompone las marcas")
+	marcas.free()
+
+
+func _cantidad_marcas(marcas: Node) -> int:
+	var cantidad := 0
+	for nodo: Node in marcas.get_children():
+		if nodo is MeshInstance3D and not nodo.is_queued_for_deletion():
+			cantidad += nodo.mesh.surface_get_array_index_len(0)
+	return cantidad
 
 
 func _historial() -> void:
