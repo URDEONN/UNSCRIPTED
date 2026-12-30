@@ -1,16 +1,18 @@
 extends CanvasLayer
-## Interfaz contextual Builder V2 del constructor arquitectónico (Sprint 02E.1-C).
+## Interfaz contextual Builder V3 del constructor arquitectónico (Sprint 02E.2-C).
 ##
 ## Estética original de UNSCRIPTED: glassmorphism oscuro, gris sobrio, acento amarillo SOL,
-## sin verde, dimensiones responsivas en 1280×720, 1600×900 y 1920×1080.
+## sin verde predominante, grilla de 2/3 columnas de miniaturas 3D reales con borde amarillo
+## en la selección, búsqueda en tiempo real y controles de visibilidad (techo/muros/sup.).
 
 const Estilo = preload("res://ui/estilo_comarca.gd")
 const Datos = preload("res://world/urbanismo/arquitectura_editor/datos_arq.gd")
 const Materiales = preload("res://world/urbanismo/arquitectura_editor/materiales_arq.gd")
 const Topo = preload("res://world/urbanismo/arquitectura_editor/topologia_arq.gd")
+const CatalogoMini = preload("res://ui/02e_arquitectura/catalogo_miniaturas_arq.gd")
 
 const GRUPOS_CAT := [
-	["CONSTRUIR", [["PAREDES", "Paredes"], ["HABITACIONES", "Habitaciones"], ["CIMIENTOS", "Cimientos"]]],
+	["CONSTRUIR", [["PAREDES", "Paredes"], ["HABITACIONES", "Habitaciones"], ["CIMIENTOS", "Terreno/Cim."]]],
 	["ABERTURAS", [["PUERTAS", "Puertas"], ["VENTANAS", "Ventanas"]]],
 	["ACABADOS", [["SUELOS", "Suelos"], ["PINTURA", "Pintura"]]],
 	["ESTRUCTURA", [["ESCALERAS", "Escaleras"], ["TECHOS", "Techos"]]],
@@ -31,6 +33,7 @@ signal solicitud_hora_preset(preset: String)
 
 var controlador: Node = null
 var mostrar_area_trabajo_virtual := true
+var catalogo_mini := CatalogoMini.new()
 
 var _panel_sup := PanelContainer.new()
 var _panel_izq := PanelContainer.new()
@@ -40,20 +43,26 @@ var _lbl_info := Label.new()
 var _lbl_medida := Label.new()
 var _lbl_piso := Label.new()
 var _lbl_instruccion := Label.new()
+var _buscador := LineEdit.new()
+var _filtro_texto := ""
 var _cont_opciones := VBoxContainer.new()
 var _botones_cat: Dictionary = {}
 var _btn_undo: Button = null
 var _btn_redo: Button = null
 var _btn_techo: Button = null
+var _btn_muros: Button = null
+var _btn_sup: Button = null
+var _btn_solo_piso: Button = null
 var _btn_grid: Button = null
 var _btn_snap: Button = null
-var _btn_recorte: Button = null
 var _btn_realista: Button = null
 var _btn_debug: Button = null
 var _lista_planos: Array[Dictionary] = []
 var _tema: Theme
 var _ultima_sel_clave := ""
 var _ultima_cat := ""
+var _tarjetas_ref: Array[Dictionary] = []
+var _poblar_token := 0
 
 
 func _init() -> void:
@@ -64,6 +73,8 @@ func _init() -> void:
 func montar(ctrl: Node) -> void:
 	controlador = ctrl
 	_tema = Estilo.tema(true)
+	if catalogo_mini.get_parent() == null:
+		add_child(catalogo_mini)
 	_construir_barra_superior()
 	_construir_panel_categorias()
 	_construir_panel_opciones()
@@ -96,44 +107,61 @@ func punto_sobre_ui(screen_pos: Vector2) -> bool:
 func _construir_barra_superior() -> void:
 	_panel_sup.theme = _tema
 	_panel_sup.mouse_filter = Control.MOUSE_FILTER_STOP
-	_panel_sup.add_theme_stylebox_override("panel", Estilo.panel(10, 6, 10))
+	_panel_sup.add_theme_stylebox_override("panel", Estilo.panel(8, 5, 10))
 	_panel_sup.anchor_left = 0.0
 	_panel_sup.anchor_right = 1.0
 	_panel_sup.offset_left = 10.0
 	_panel_sup.offset_right = -10.0
 	_panel_sup.offset_top = 8.0
-	_panel_sup.offset_bottom = 52.0
+	_panel_sup.offset_bottom = 50.0
 	add_child(_panel_sup)
 
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 4)
 	_panel_sup.add_child(h)
 
-	var titulo := Estilo.rotulo("BUILDER V2", 17)
+	var titulo := Estilo.rotulo("BUILDER V3", 15)
 	titulo.add_theme_color_override("font_color", Estilo.SOL)
 	h.add_child(titulo)
 	h.add_child(VSeparator.new())
 
-	h.add_child(_boton_chico("−", func() -> void: controlador.fijar_nivel_activo(controlador.nivel_activo - 1), 26))
-	_lbl_piso.custom_minimum_size = Vector2(56, 0)
+	h.add_child(_boton_chico("−", func() -> void: controlador.fijar_nivel_activo(controlador.nivel_activo - 1), 24))
+	_lbl_piso.custom_minimum_size = Vector2(52, 0)
 	_lbl_piso.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	h.add_child(_lbl_piso)
-	h.add_child(_boton_chico("+", func() -> void: controlador.fijar_nivel_activo(controlador.nivel_activo + 1), 26))
+	h.add_child(_boton_chico("+", func() -> void: controlador.fijar_nivel_activo(controlador.nivel_activo + 1), 24))
 	h.add_child(_boton_chico("+Piso", func() -> void: controlador.agregar_planta(false)))
 	h.add_child(_boton_chico("Copiar", func() -> void: controlador.agregar_planta(true)))
 	h.add_child(VSeparator.new())
 
-	_btn_techo = _boton_toggle("Techo", func(on: bool) -> void: controlador.fijar_mostrar_techo(on))
-	_btn_recorte = _boton_toggle("Recorte", func(on: bool) -> void: controlador.fijar_modo_paredes("recortadas" if on else "completas"))
+	_btn_techo = _boton_chico("Techo: Vis", func() -> void:
+		var m := str(controlador.modo_techo)
+		var sig := "semitransparente" if m == "visible" else ("oculto" if m == "semitransparente" else "visible")
+		controlador.fijar_modo_techo(sig)
+	)
+	_btn_techo.tooltip_text = "Alternar techo: Visible / Semitransparente / Oculto"
+	_btn_muros = _boton_chico("Muros: Comp", func() -> void:
+		var m := str(controlador.modo_paredes)
+		var sig := "recortadas" if m == "completas" else ("semitransparentes" if m == "recortadas" else "completas")
+		controlador.fijar_modo_paredes(sig)
+	)
+	_btn_muros.tooltip_text = "Alternar paredes: Completas / Recortadas / Semitransparentes"
+	_btn_sup = _boton_toggle("Sup.", func(_on: bool) -> void: solicitud_vista_superior.emit())
+	_btn_sup.tooltip_text = "Vista superior ortográfica"
+	_btn_solo_piso = _boton_toggle("1 Piso", func(on: bool) -> void: controlador.fijar_solo_planta_activa(on))
+	_btn_solo_piso.tooltip_text = "Mostrar únicamente la planta activa"
 	_btn_grid = _boton_toggle("Grid", func(on: bool) -> void: controlador.fijar_grid(on, -1.0, controlador.activar_grid))
 	_btn_snap = _boton_toggle("Snap", func(on: bool) -> void: controlador.fijar_grid(controlador.mostrar_grid, -1.0, on))
 	_btn_realista = _boton_toggle("Realista", func(on: bool) -> void:
 		controlador.fijar_vista_realista(on)
 		solicitud_vista_realista.emit(on)
 	)
-	_btn_debug = _boton_toggle("Debug", func(on: bool) -> void: controlador.fijar_debug_geometria(on))
+	_btn_debug = _boton_toggle("Dbg", func(on: bool) -> void: controlador.fijar_debug_geometria(on))
+
 	h.add_child(_btn_techo)
-	h.add_child(_btn_recorte)
+	h.add_child(_btn_muros)
+	h.add_child(_btn_sup)
+	h.add_child(_btn_solo_piso)
 	h.add_child(_btn_grid)
 	h.add_child(_btn_snap)
 	h.add_child(_btn_realista)
@@ -144,9 +172,9 @@ func _construir_barra_superior() -> void:
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	h.add_child(spacer)
 
-	_btn_undo = _boton_chico("↶", func() -> void: controlador.deshacer(), 30)
+	_btn_undo = _boton_chico("↶", func() -> void: controlador.deshacer(), 26)
 	_btn_undo.tooltip_text = "Deshacer (Ctrl+Z)"
-	_btn_redo = _boton_chico("↷", func() -> void: controlador.rehacer(), 30)
+	_btn_redo = _boton_chico("↷", func() -> void: controlador.rehacer(), 26)
 	_btn_redo.tooltip_text = "Rehacer (Ctrl+Y)"
 	var btn_confirmar := _boton_chico("Confirmar", func() -> void: solicitud_confirmar.emit())
 	Estilo.principal(btn_confirmar)
@@ -164,9 +192,9 @@ func _construir_panel_categorias() -> void:
 	_panel_izq.anchor_top = 0.0
 	_panel_izq.anchor_bottom = 1.0
 	_panel_izq.offset_left = 10.0
-	_panel_izq.offset_right = 158.0
-	_panel_izq.offset_top = 60.0
-	_panel_izq.offset_bottom = -54.0
+	_panel_izq.offset_right = 154.0
+	_panel_izq.offset_top = 58.0
+	_panel_izq.offset_bottom = -52.0
 	add_child(_panel_izq)
 
 	var scroll := ScrollContainer.new()
@@ -191,7 +219,7 @@ func _construir_panel_categorias() -> void:
 			b.text = nombre
 			b.toggle_mode = true
 			b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-			b.custom_minimum_size = Vector2(0, 29)
+			b.custom_minimum_size = Vector2(0, 28)
 			b.pressed.connect(func() -> void:
 				controlador.categoria = clave
 				match clave:
@@ -202,6 +230,8 @@ func _construir_panel_categorias() -> void:
 					"EXTERIOR": controlador.subherramienta = "elemento"
 					"PINTURA": controlador.subherramienta = "exterior"
 					_: controlador.subherramienta = ""
+				_filtro_texto = ""
+				_buscador.text = ""
 				_poblar_opciones()
 				_refrescar()
 			)
@@ -217,27 +247,34 @@ func _construir_panel_opciones() -> void:
 	_panel_der.anchor_right = 1.0
 	_panel_der.anchor_top = 0.0
 	_panel_der.anchor_bottom = 1.0
-	_panel_der.offset_left = -272.0
+	_panel_der.offset_left = -296.0
 	_panel_der.offset_right = -10.0
-	_panel_der.offset_top = 60.0
-	_panel_der.offset_bottom = -54.0
+	_panel_der.offset_top = 58.0
+	_panel_der.offset_bottom = -52.0
 	add_child(_panel_der)
 
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 6)
+	v.add_theme_constant_override("separation", 5)
 	_panel_der.add_child(v)
 
 	_lbl_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_lbl_info.add_theme_font_size_override("font_size", 12)
+	_lbl_info.add_theme_font_size_override("font_size", 11)
 	_lbl_info.add_theme_color_override("font_color", Estilo.NIEBLA)
 	v.add_child(_lbl_info)
 
 	_lbl_medida.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_lbl_medida.add_theme_color_override("font_color", Estilo.SOL)
-	_lbl_medida.add_theme_font_size_override("font_size", 12)
+	_lbl_medida.add_theme_font_size_override("font_size", 11)
 	v.add_child(_lbl_medida)
 
-	v.add_child(HSeparator.new())
+	_buscador.placeholder_text = "Buscar elemento o material..."
+	_buscador.clear_button_enabled = true
+	_buscador.custom_minimum_size = Vector2(0, 26)
+	_buscador.text_changed.connect(func(txt: String) -> void:
+		_filtro_texto = txt.strip_edges().to_lower()
+		_poblar_opciones()
+	)
+	v.add_child(_buscador)
 
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -257,9 +294,9 @@ func _construir_barra_inferior() -> void:
 	_panel_inf.anchor_right = 0.5
 	_panel_inf.anchor_top = 1.0
 	_panel_inf.anchor_bottom = 1.0
-	_panel_inf.offset_left = -330.0
-	_panel_inf.offset_right = 330.0
-	_panel_inf.offset_top = -44.0
+	_panel_inf.offset_left = -360.0
+	_panel_inf.offset_right = 360.0
+	_panel_inf.offset_top = -42.0
 	_panel_inf.offset_bottom = -8.0
 	add_child(_panel_inf)
 
@@ -270,15 +307,98 @@ func _construir_barra_inferior() -> void:
 	_panel_inf.add_child(_lbl_instruccion)
 
 
+func _crear_estilo_tarjeta(activa: bool) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.14, 0.15, 0.17, 0.96)
+	sb.border_color = Estilo.SOL if activa else Color(0.32, 0.34, 0.38, 0.85)
+	sb.set_border_width_all(2 if activa else 1)
+	sb.set_corner_radius_all(6)
+	sb.content_margin_left = 4
+	sb.content_margin_right = 4
+	sb.content_margin_top = 4
+	sb.content_margin_bottom = 4
+	return sb
+
+
+func _crear_grilla_miniaturas(cols := 2) -> GridContainer:
+	var g := GridContainer.new()
+	g.columns = cols
+	g.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	g.add_theme_constant_override("h_separation", 6)
+	g.add_theme_constant_override("v_separation", 6)
+	_cont_opciones.add_child(g)
+	return g
+
+
+func _coincide_filtro(nombre: String) -> bool:
+	return _filtro_texto.is_empty() or _filtro_texto in nombre.to_lower()
+
+
+func _add_tarjeta_mini(grid: GridContainer, clave: String, cat_mini: String, subtipo: String, nombre: String, activa: bool, on_click: Callable, color_hint := Color(-1, -1, -1, -1)) -> void:
+	if not _coincide_filtro(nombre):
+		return
+	var pc := PanelContainer.new()
+	pc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pc.add_theme_stylebox_override("panel", _crear_estilo_tarjeta(activa))
+	pc.tooltip_text = nombre
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 3)
+	pc.add_child(vb)
+
+	var tr := TextureRect.new()
+	tr.custom_minimum_size = Vector2(114, 72)
+	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var tex_cached := catalogo_mini.obtener_cached(clave)
+	if tex_cached != null:
+		tr.texture = tex_cached
+	vb.add_child(tr)
+
+	var lbl := Label.new()
+	lbl.text = nombre
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	lbl.add_theme_font_size_override("font_size", 11)
+	lbl.add_theme_color_override("font_color", Estilo.SOL if activa else Estilo.PAPEL)
+	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vb.add_child(lbl)
+
+	pc.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	pc.gui_input.connect(func(ev: InputEvent) -> void:
+		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+			on_click.call()
+			_poblar_opciones()
+	)
+	grid.add_child(pc)
+	_tarjetas_ref.append({"panel": pc, "tr": tr, "clave": clave, "cat": cat_mini, "sub": subtipo, "col": color_hint})
+
+
+func _cargar_miniaturas_pendientes(token: int) -> void:
+	for item: Dictionary in _tarjetas_ref.duplicate():
+		if token != _poblar_token:
+			return
+		var tr: TextureRect = item["tr"]
+		if not is_instance_valid(tr) or tr.texture != null:
+			continue
+		var tex: Texture2D = await catalogo_mini.obtener_miniatura(self, str(item["clave"]), str(item["cat"]), str(item["sub"]), item["col"])
+		if token != _poblar_token:
+			return
+		if is_instance_valid(tr):
+			tr.texture = tex
+
+
 func _poblar_opciones() -> void:
+	_poblar_token += 1
+	var my_token := _poblar_token
+	_tarjetas_ref.clear()
 	for ch: Node in _cont_opciones.get_children():
 		ch.queue_free()
 	if controlador == null:
 		return
 
-	# Si está en Vista Realista, mostrar selector de ambiente (Día / Atardecer / Noche)
 	if bool(controlador.modo_vista_realista):
-		_cont_opciones.add_child(Estilo.rotulo("VISTA REALISTA", 16))
+		_cont_opciones.add_child(Estilo.rotulo("VISTA REALISTA", 15))
 		_add_etiqueta("Compara tu vivienda bajo distintas horas del día:")
 		_add_accion("Día soleado", func() -> void: solicitud_hora_preset.emit("dia"))
 		_add_accion("Atardecer", func() -> void: solicitud_hora_preset.emit("atardecer"))
@@ -296,25 +416,30 @@ func _poblar_opciones() -> void:
 	_ultima_cat = cat
 	_ultima_sel_clave = "%s:%s" % [str(sel.get("tipo", "")), str(sel.get("id", ""))]
 
-	# Inspector contextual cuando hay un elemento seleccionado
-	if not sel.is_empty() and cat in ["SELECCIONAR", "HABITACIONES", "PUERTAS", "VENTANAS", "PAREDES"]:
+	if not sel.is_empty() and cat in ["SELECCIONAR", "HABITACIONES", "PUERTAS", "VENTANAS", "PAREDES", "TECHOS"]:
 		_poblar_inspector_seleccion(sel)
 		_cont_opciones.add_child(HSeparator.new())
 
-	_cont_opciones.add_child(Estilo.rotulo(cat, 16))
+	_cont_opciones.add_child(Estilo.rotulo(cat, 15))
+	var cols_grid := 2
 
 	match cat:
 		"SELECCIONAR":
-			_add_etiqueta("Haz clic en cualquier pared, puerta, ventana o habitación para editar sus propiedades o arrastrar sus manejadores.")
+			_add_etiqueta("Haz clic en cualquier pared, puerta, ventana, habitación o techo para editarlo o arrastrar sus manejadores.")
 		"CIMIENTOS":
 			var c_base: float = float(controlador.doc.get("parcela", {}).get("cota_base", 0.0))
+			_add_etiqueta("Preparación del terreno (no afecta calles ni vecinos):")
+			var g_t := _crear_grilla_miniaturas(cols_grid)
+			_add_tarjeta_mini(g_t, "ter_cim", "CIMIENTOS", "cimiento", "Cimientos adapt.", str(controlador.doc.get("parcela", {}).get("modo_nivelacion", "cimientos")) == "cimientos", func() -> void: controlador.preparar_terreno_vivienda("cimientos"))
+			_add_tarjeta_mini(g_t, "ter_apl", "TERRENO", "aplanar", "Aplanar tierra", str(controlador.doc.get("parcela", {}).get("modo_nivelacion", "")) == "aplanar", func() -> void: controlador.preparar_terreno_vivienda("aplanar"))
+			_add_tarjeta_mini(g_t, "ter_rad", "TERRENO", "radier", "Radier hormigón", bool(controlador.doc.get("parcela", {}).get("radier_activo", false)), func() -> void: controlador.preparar_terreno_vivienda("radier"))
+			_add_tarjeta_mini(g_t, "ter_par", "TERRENO", "parcela", "Nivelar parcela", str(controlador.doc.get("parcela", {}).get("modo_nivelacion", "")) == "parcela", func() -> void: controlador.preparar_terreno_vivienda("parcela"))
+			_add_accion("Previsualizar corte/relleno", func() -> void: controlador.previsualizar_nivelacion("radier"))
 			_add_accion("Subir base +0.25 m", func() -> void: controlador.fijar_cota_base(c_base + 0.25))
 			_add_accion("Bajar base -0.25 m", func() -> void: controlador.fijar_cota_base(c_base - 0.25))
-			_add_accion("Cimiento alto (0.80 m)", func() -> void: controlador.fijar_cota_base(c_base, 0.80))
-			_add_accion("Cimiento estándar (0.35 m)", func() -> void: controlador.fijar_cota_base(c_base, 0.35))
 			if mostrar_area_trabajo_virtual:
 				_cont_opciones.add_child(HSeparator.new())
-				_add_etiqueta("Área de trabajo virtual (modo aislado):")
+				_add_etiqueta("Área de trabajo virtual:")
 				_add_accion("16 × 20 m", func() -> void: controlador.nueva_parcela_rect(controlador.doc["parcela"]["origen_mundo"], 16.0, 20.0))
 				_add_accion("22 × 26 m", func() -> void: controlador.nueva_parcela_rect(controlador.doc["parcela"]["origen_mundo"], 22.0, 26.0))
 				_add_accion("Editar vértices del área", func() -> void:
@@ -341,8 +466,19 @@ func _poblar_opciones() -> void:
 			_add_sub("Polilínea continua", "polilinea")
 			_add_sub("Rectángulo (4 muros)", "rectangulo")
 			_add_sub("Polígono cerrado", "poligono")
-			_cont_opciones.add_child(HSeparator.new())
-			_add_etiqueta("Cuadrícula:")
+			var l_row := HBoxContainer.new()
+			var lbl_l := Label.new()
+			lbl_l.text = "Largo fijo (m):"
+			lbl_l.add_theme_font_size_override("font_size", 11)
+			l_row.add_child(lbl_l)
+			var sp_l := SpinBox.new()
+			sp_l.min_value = 0.0
+			sp_l.max_value = 30.0
+			sp_l.step = 0.25
+			sp_l.value = float(controlador.longitud_objetivo)
+			sp_l.value_changed.connect(func(val: float) -> void: controlador.longitud_objetivo = val)
+			l_row.add_child(sp_l)
+			_cont_opciones.add_child(l_row)
 			var g_row := HBoxContainer.new()
 			for g: float in [0.25, 0.50, 1.0]:
 				var gb := _boton_chico("%.2f" % g, func() -> void: controlador.fijar_grid(controlador.mostrar_grid, g, true))
@@ -352,11 +488,11 @@ func _poblar_opciones() -> void:
 			bl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			g_row.add_child(bl)
 			_cont_opciones.add_child(g_row)
-			_cont_opciones.add_child(HSeparator.new())
 			_add_etiqueta("Material exterior:")
+			var gm := _crear_grilla_miniaturas(cols_grid)
 			for mk: String in Materiales.MATERIALES_MURO:
 				var def: Dictionary = Materiales.MATERIALES_MURO[mk]
-				_add_color_btn(str(def["nombre"]), def["color"], func() -> void:
+				_add_tarjeta_mini(gm, "muro_" + mk, "PAREDES", mk, str(def["nombre"]), str(controlador.mat_muro_ext) == mk, func() -> void:
 					controlador.mat_muro_ext = mk
 					controlador.color_muro_ext = def["color"]
 				)
@@ -369,6 +505,8 @@ func _poblar_opciones() -> void:
 			_add_etiqueta("Categoría funcional (NPC):")
 			for ck: String in Datos.CATEGORIAS_HABITACION:
 				var cn: String = str(Datos.NOMBRES_CATEGORIA[ck])
+				if not _coincide_filtro(cn):
+					continue
 				_add_accion(cn, func() -> void:
 					controlador.categoria_hab_act = ck
 					if str(controlador.seleccion.get("tipo", "")) == "habitacion":
@@ -380,57 +518,68 @@ func _poblar_opciones() -> void:
 			_add_sub("Rectángulo recortado", "rectangulo")
 			_add_sub("Polígono recortado", "poligono")
 			_add_sub("Restaurar defecto", "restaurar")
-			_cont_opciones.add_child(HSeparator.new())
 			_add_etiqueta("Acabado (sin superposición):")
+			var gs := _crear_grilla_miniaturas(cols_grid)
 			for sk: String in Materiales.MATERIALES_SUELO:
 				var ds: Dictionary = Materiales.MATERIALES_SUELO[sk]
-				_add_color_btn(str(ds["nombre"]), ds["color"], func() -> void: controlador.mat_suelo_act = sk)
+				_add_tarjeta_mini(gs, "suelo_" + sk, "SUELOS", sk, str(ds["nombre"]), str(controlador.mat_suelo_act) == sk, func() -> void: controlador.mat_suelo_act = sk)
 		"PUERTAS":
 			_add_accion("Invertir apertura (R)", func() -> void:
 				controlador.invertir_puerta_act = not bool(controlador.invertir_puerta_act)
 				if str(controlador.seleccion.get("tipo", "")) == "abertura":
 					controlador.invertir_abertura(str(controlador.seleccion["id"]))
 			)
+			var gp := _crear_grilla_miniaturas(cols_grid)
 			for pk: String in Datos.TIPOS_PUERTA:
 				var dp: Dictionary = Datos.TIPOS_PUERTA[pk]
-				_add_accion(str(dp["nombre"]), func() -> void: controlador.tipo_puerta_act = pk)
+				_add_tarjeta_mini(gp, "puerta_" + pk, "PUERTAS", pk, str(dp["nombre"]), str(controlador.tipo_puerta_act) == pk, func() -> void: controlador.tipo_puerta_act = pk)
 		"VENTANAS":
+			var gv := _crear_grilla_miniaturas(cols_grid)
 			for vk: String in Datos.TIPOS_VENTANA:
 				var dv: Dictionary = Datos.TIPOS_VENTANA[vk]
-				_add_accion(str(dv["nombre"]), func() -> void: controlador.tipo_ventana_act = vk)
+				_add_tarjeta_mini(gv, "vent_" + vk, "VENTANAS", vk, str(dv["nombre"]), str(controlador.tipo_ventana_act) == vk, func() -> void: controlador.tipo_ventana_act = vk)
 		"ESCALERAS":
 			_add_etiqueta("Pulsa R para rotar 45°:")
+			var ge := _crear_grilla_miniaturas(cols_grid)
 			for ek: String in Datos.TIPOS_ESCALERA:
 				var de: Dictionary = Datos.TIPOS_ESCALERA[ek]
-				_add_accion(str(de["nombre"]), func() -> void: controlador.tipo_escalera_act = ek)
+				_add_tarjeta_mini(ge, "esc_" + ek, "ESCALERAS", ek, str(de["nombre"]), str(controlador.tipo_escalera_act) == ek, func() -> void: controlador.tipo_escalera_act = ek)
 		"TECHOS":
 			_add_sub("Automático por alas", "auto")
-			_add_sub("Manual poligonal", "manual")
-			for tk: String in Datos.TIPOS_TECHO:
-				var dt: Dictionary = Datos.TIPOS_TECHO[tk]
-				_add_accion(str(dt["nombre"]), func() -> void: controlador.tipo_techo_act = tk)
-			for tmk: String in Materiales.MATERIALES_TECHO:
-				var dtm: Dictionary = Materiales.MATERIALES_TECHO[tmk]
-				_add_color_btn(str(dtm["nombre"]), dtm["color"], func() -> void:
-					controlador.mat_techo_act = tmk
-					controlador.color_techo_act = dtm["color"]
-				)
+			_add_sub("Manual poligonal (sobre muros)", "manual")
+			_add_accion("Vista superior ortográfica", func() -> void: solicitud_vista_superior.emit())
 			var btn_gen := _boton_chico("Generar cubierta ahora", func() -> void: controlador.generar_techo_automatico())
 			Estilo.principal(btn_gen)
 			_cont_opciones.add_child(btn_gen)
+			_add_etiqueta("Tipo de techo:")
+			var gt := _crear_grilla_miniaturas(cols_grid)
+			for tk: String in Datos.TIPOS_TECHO:
+				var dt: Dictionary = Datos.TIPOS_TECHO[tk]
+				_add_tarjeta_mini(gt, "techo_t_" + tk, "TECHOS", tk, str(dt["nombre"]), str(controlador.tipo_techo_act) == tk, func() -> void: controlador.tipo_techo_act = tk)
+			_add_etiqueta("Material de cubierta:")
+			var gtm := _crear_grilla_miniaturas(cols_grid)
+			for tmk: String in Materiales.MATERIALES_TECHO:
+				var dtm: Dictionary = Materiales.MATERIALES_TECHO[tmk]
+				_add_tarjeta_mini(gtm, "techo_m_" + tmk, "TECHOS", tmk, str(dtm["nombre"]), str(controlador.mat_techo_act) == tmk, func() -> void:
+					controlador.mat_techo_act = tmk
+					controlador.color_techo_act = dtm["color"]
+				)
 		"EXTERIOR":
 			_add_sub("Elemento de patio", "elemento")
 			_add_sub("Superficie exterior", "superficie")
+			_add_etiqueta("Elementos de patio:")
+			var gex := _crear_grilla_miniaturas(cols_grid)
 			for exk: String in Datos.TIPOS_ELEMENTO_EXT:
 				var dex: Dictionary = Datos.TIPOS_ELEMENTO_EXT[exk]
-				_add_accion(str(dex["nombre"]), func() -> void:
+				_add_tarjeta_mini(gex, "ext_e_" + exk, "EXTERIOR", exk, str(dex["nombre"]), str(controlador.tipo_ext_act) == exk and str(controlador.subherramienta) == "elemento", func() -> void:
 					controlador.subherramienta = "elemento"
 					controlador.tipo_ext_act = exk
 				)
 			_add_etiqueta("Superficies:")
+			var gexs := _crear_grilla_miniaturas(cols_grid)
 			for smk: String in Materiales.MATERIALES_EXTERIOR:
 				var dsm: Dictionary = Materiales.MATERIALES_EXTERIOR[smk]
-				_add_color_btn(str(dsm["nombre"]), dsm["color"], func() -> void:
+				_add_tarjeta_mini(gexs, "ext_s_" + smk, "EXTERIOR", smk, str(dsm["nombre"]), str(controlador.mat_ext_act) == smk and str(controlador.subherramienta) == "superficie", func() -> void:
 					controlador.subherramienta = "superficie"
 					controlador.mat_ext_act = smk
 				)
@@ -442,9 +591,10 @@ func _poblar_opciones() -> void:
 				var dpalk: Dictionary = Materiales.PALETAS_CHILENAS[palk]
 				_add_color_btn(str(dpalk["nombre"]), dpalk["color_ext"], func() -> void: controlador.aplicar_paleta(palk))
 			_add_etiqueta("Revestimiento individual:")
+			var gp2 := _crear_grilla_miniaturas(cols_grid)
 			for mk2: String in Materiales.MATERIALES_MURO:
 				var dm2: Dictionary = Materiales.MATERIALES_MURO[mk2]
-				_add_color_btn(str(dm2["nombre"]), dm2["color"], func() -> void:
+				_add_tarjeta_mini(gp2, "pint_" + mk2, "PINTURA", mk2, str(dm2["nombre"]), str(controlador.mat_pintura_act) == mk2, func() -> void:
 					controlador.mat_pintura_act = mk2
 					controlador.color_pintura_act = dm2["color"]
 				)
@@ -460,6 +610,9 @@ func _poblar_opciones() -> void:
 			_cont_opciones.add_child(HSeparator.new())
 			_add_etiqueta("Planos guardados (%d):" % _lista_planos.size())
 			for pl_info: Dictionary in _lista_planos:
+				var nom_p := str(pl_info.get("nombre", "Plano"))
+				if not _coincide_filtro(nom_p):
+					continue
 				var fila := VBoxContainer.new()
 				if pl_info.has("miniatura") and pl_info["miniatura"] is Texture2D:
 					var tr := TextureRect.new()
@@ -468,14 +621,17 @@ func _poblar_opciones() -> void:
 					tr.expand_mode = TextureRect.EXPAND_FIT_WIDTH_PROPORTIONAL
 					tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 					fila.add_child(tr)
-				var b_pl := _boton_chico("%s (%.0f m²)" % [pl_info.get("nombre", "Plano"), float(pl_info.get("superficie_m2", 0.0))], func() -> void:
+				var b_pl := _boton_chico("%s (%.0f m²)" % [nom_p, float(pl_info.get("superficie_m2", 0.0))], func() -> void:
 					solicitud_cargar_plano.emit(str(pl_info.get("ruta", "")))
 				)
 				fila.add_child(b_pl)
 				_cont_opciones.add_child(fila)
 		"DEMOLICION":
-			_add_etiqueta("Haz clic sobre paredes o aberturas para eliminarlas. Usa Ctrl+Z para deshacer.")
+			_add_etiqueta("Haz clic sobre paredes, aberturas o techos para eliminarlos. Usa Ctrl+Z para deshacer.")
 			_add_accion("Eliminar selección actual", func() -> void: controlador.eliminar_seleccion())
+
+	if not _tarjetas_ref.is_empty():
+		_cargar_miniaturas_pendientes.call_deferred(my_token)
 
 
 func _poblar_inspector_seleccion(sel: Dictionary) -> void:
@@ -515,6 +671,22 @@ func _poblar_inspector_seleccion(sel: Dictionary) -> void:
 				_add_accion("Rotar 90°", func() -> void: controlador.rotar_habitacion_90(sid))
 				_add_accion("Marcar patio interior", func() -> void: controlador.configurar_habitacion(sid, "patio_interior", "Patio interior"))
 				_add_accion("Eliminar habitación", func() -> void: controlador.eliminar_habitacion(sid))
+		"techo":
+			for t: Dictionary in controlador.doc.get("techumbres", []):
+				if str(t.get("id", "")) == sid:
+					_add_etiqueta("%s · %.0f° · Alero %.2f m · %s" % [str(t["tipo"]), float(t["pendiente_deg"]), float(t["alero"]), str(t["material"])])
+					var r1 := HBoxContainer.new()
+					r1.add_child(_boton_chico("Pend −5°", func() -> void: controlador.editar_techo(sid, {"pendiente_deg": maxf(4.0, float(t["pendiente_deg"]) - 5.0)})))
+					r1.add_child(_boton_chico("Pend +5°", func() -> void: controlador.editar_techo(sid, {"pendiente_deg": minf(50.0, float(t["pendiente_deg"]) + 5.0)})))
+					_cont_opciones.add_child(r1)
+					var r2 := HBoxContainer.new()
+					r2.add_child(_boton_chico("Alero −", func() -> void: controlador.editar_techo(sid, {"alero": maxf(0.0, float(t["alero"]) - 0.10)})))
+					r2.add_child(_boton_chico("Alero +", func() -> void: controlador.editar_techo(sid, {"alero": minf(1.2, float(t["alero"]) + 0.10)})))
+					r2.add_child(_boton_chico("Rotar 90°", func() -> void: controlador.editar_techo(sid, {"orientacion": fposmod(float(t["orientacion"]) + PI * 0.5, TAU)})))
+					_cont_opciones.add_child(r2)
+					_add_accion("Duplicar techo", func() -> void: controlador.duplicar_techo(sid))
+					_add_accion("Eliminar techo", func() -> void: controlador.eliminar_elemento("techo", sid))
+					break
 
 
 func actualizar_lista_planos(lista: Array[Dictionary]) -> void:
@@ -528,7 +700,7 @@ func _refrescar() -> void:
 		return
 	var r: Dictionary = controlador.obtener_resumen_ui()
 	_lbl_piso.text = "Piso %d/%d" % [int(r["nivel_activo"]) + 1, int(r["n_plantas"])]
-	_lbl_info.text = "Construido: %.1f m² · %d hab.\nÁrea trabajo: %.0f m² (%.1f×%.1f m)" % [
+	_lbl_info.text = "Construido: %.1f m² · %d hab.\nÁrea: %.0f m² (%.1f×%.1f m)" % [
 		float(r["area_construida"]), int(r["n_habitaciones"]),
 		float(r["area_parcela"]), (r["dims_parcela"] as Vector2).x, (r["dims_parcela"] as Vector2).y
 	]
@@ -542,13 +714,19 @@ func _refrescar() -> void:
 	if _btn_redo != null:
 		_btn_redo.disabled = not bool(r["puede_rehacer"])
 	if _btn_techo != null:
-		_btn_techo.button_pressed = bool(controlador.mostrar_techo)
+		var mt := str(controlador.modo_techo)
+		_btn_techo.text = "Techo: Vis" if mt == "visible" else ("Techo: Tr" if mt == "semitransparente" else "Techo: Ocu")
+	if _btn_muros != null:
+		var mm := str(controlador.modo_paredes)
+		_btn_muros.text = "Muros: Comp" if mm == "completas" else ("Muros: Rec" if mm == "recortadas" else "Muros: Tr")
+	if _btn_sup != null:
+		_btn_sup.button_pressed = bool(controlador.camara_superior_activa)
+	if _btn_solo_piso != null:
+		_btn_solo_piso.button_pressed = bool(controlador.solo_planta_activa)
 	if _btn_grid != null:
 		_btn_grid.button_pressed = bool(controlador.mostrar_grid)
 	if _btn_snap != null:
 		_btn_snap.button_pressed = bool(controlador.activar_grid)
-	if _btn_recorte != null:
-		_btn_recorte.button_pressed = str(controlador.modo_paredes) == "recortadas"
 	if _btn_realista != null:
 		_btn_realista.button_pressed = bool(controlador.modo_vista_realista)
 	if _btn_debug != null:
@@ -563,7 +741,7 @@ func _refrescar() -> void:
 func _boton_chico(texto: String, cb: Callable, min_w := 0) -> Button:
 	var b := Button.new()
 	b.text = texto
-	b.custom_minimum_size = Vector2(min_w, 28)
+	b.custom_minimum_size = Vector2(min_w, 26)
 	b.pressed.connect(cb)
 	return b
 
@@ -572,7 +750,7 @@ func _boton_toggle(texto: String, cb: Callable) -> Button:
 	var b := Button.new()
 	b.text = texto
 	b.toggle_mode = true
-	b.custom_minimum_size = Vector2(0, 28)
+	b.custom_minimum_size = Vector2(0, 26)
 	b.toggled.connect(cb)
 	return b
 
