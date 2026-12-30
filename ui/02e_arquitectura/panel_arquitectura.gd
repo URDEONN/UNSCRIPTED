@@ -221,6 +221,7 @@ func _construir_panel_categorias() -> void:
 			b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 			b.custom_minimum_size = Vector2(0, 28)
 			b.pressed.connect(func() -> void:
+				controlador.cancelar_operacion()
 				controlador.categoria = clave
 				match clave:
 					"HABITACIONES": controlador.subherramienta = "crear_rect"

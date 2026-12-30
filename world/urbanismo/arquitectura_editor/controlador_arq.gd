@@ -199,6 +199,10 @@ func _init() -> void:
 	_nodo_debug.visible = false
 	_raiz_vivienda.add_child(_nodo_debug)
 
+	_nodo_preview_terreno.name = "PreviewTerreno"
+	_nodo_preview_terreno.visible = false
+	_raiz_vivienda.add_child(_nodo_preview_terreno)
+
 	_mat_guias.vertex_color_use_as_albedo = true
 	_mat_guias.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_mat_guias.no_depth_test = true
@@ -233,7 +237,7 @@ func activar(contexto: Dictionary) -> void:
 		_obras_ref = contexto["obras"]
 	if contexto.has("ciudad") and contexto["ciudad"] != null:
 		_ciudad_ref = contexto["ciudad"]
-	if _nodo_preview_terreno.get_parent() == null:
+	if _nodo_preview_terreno.material_override == null:
 		var mat_pt := StandardMaterial3D.new()
 		mat_pt.vertex_color_use_as_albedo = true
 		mat_pt.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -243,7 +247,6 @@ func activar(contexto: Dictionary) -> void:
 		mat_pt.render_priority = 3
 		_nodo_preview_terreno.material_override = mat_pt
 		_nodo_preview_terreno.visible = false
-		add_child(_nodo_preview_terreno)
 	if adaptador.mundo != null and get_parent() != adaptador.mundo:
 		if get_parent() != null:
 			get_parent().remove_child(self)
@@ -2461,6 +2464,8 @@ func _cancelar_trazo() -> void:
 	_punto_ancla = Vector2.INF
 	_poligono_temp.clear()
 	_nodo_preview.mesh = ArrayMesh.new()
+	_nodo_guias_overlay.mesh = ArrayMesh.new()
+	_nodo_guias_overlay.visible = false
 
 
 func _buscar_pared_cercana(pt: Vector2, pl: Dictionary, max_dist := 0.85) -> Dictionary:
