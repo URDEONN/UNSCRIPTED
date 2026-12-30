@@ -3,12 +3,16 @@ extends "res://scenes/main/rural.gd"
 
 const CasosViales = preload("res://scenes/02e_vial/casos.gd")
 const TRASLADO_MANUAL := Vector2(-70, -164)
+const FOCO_ENCUENTRO := CasosViales.ENCUENTRO
+const TRASLADO_LAZO := Vector2(-45, 40)
+const TRASLADO_ESE := Vector2(75, 0)
 const VISTAS := [
+	["Cruces próximos", FOCO_ENCUENTRO, 76.0, 0.0, 79.0],
 	["Vista aérea", Vector2(1, 63), 117.0, -9.0, 61.0],
 	["Trazado manual", Vector2(-86, 84) + TRASLADO_MANUAL, 77.0, 0.0, 76.0],
 	["Vía prediseñada", Vector2(-86, 84), 100.0, 0.0, 76.0],
-	["Lazo cerrado", CasosViales.LAZO, 67.0, 0.0, 76.0],
-	["Curva en S", CasosViales.ESE + Vector2(0, 16), 104.0, 0.0, 76.0],
+	["Lazo cerrado", CasosViales.LAZO + TRASLADO_LAZO, 67.0, 0.0, 76.0],
+	["Curva en S", CasosViales.ESE + TRASLADO_ESE + Vector2(0, 16), 104.0, 0.0, 76.0],
 	["Cruce", Vector2(2, 55), 31.0, -12.0, 66.0],
 	["Pendiente", Vector2(122, 42), 37.0, -36.0, 36.0],
 ]
@@ -18,7 +22,9 @@ var _controles_viales := HBoxContainer.new()
 
 func _ready() -> void:
 	super._ready()
-	if not CasosViales.manual(editor.ciudad, TRASLADO_MANUAL) or not CasosViales.probetas(editor.ciudad):
+	if not CasosViales.manual(editor.ciudad, TRASLADO_MANUAL) or not CasosViales.probetas(editor.ciudad, TRASLADO_LAZO, TRASLADO_ESE):
+		return
+	if not CasosViales.encuentro(editor.ciudad, FOCO_ENCUENTRO):
 		return
 	_montar_controles_viales()
 	_enfocar(0)

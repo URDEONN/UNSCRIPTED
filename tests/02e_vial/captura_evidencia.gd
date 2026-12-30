@@ -13,6 +13,7 @@ var _revision: String
 var _pasada: String
 var _destino: String
 var _errores := 0
+var _delta_fijo := false
 var _resultados: Array[Dictionary] = []
 
 
@@ -30,6 +31,7 @@ func _ejecutar() -> void:
 		push_error("Se requiere Forward+ gráfico.")
 		quit(2)
 		return
+	_delta_fijo = "fijo" in args
 	_revision = args[1]
 	_pasada = args[2] if args.size() > 2 else "1"
 	if not _pasada.is_valid_int() or int(_pasada) < 1:
@@ -214,6 +216,7 @@ func _benchmark() -> void:
 		"semilla": j.semilla, "calidad": j.calidad, "sombras": j.sombras,
 		"limite_fps": Engine.max_fps, "vsync": DisplayServer.window_get_vsync_mode(),
 		"calentamiento": CALENTAMIENTO, "muestras_por_caso": MUESTRAS,
+		"delta_fijo_s": 1.0 / 60.0 if _delta_fijo else null,
 	}
 	print("EQUIPO_VIAL ", JSON.stringify(cabecera))
 	_aerea(Vector2(1, 63), 117, -9, 61)
@@ -228,7 +231,7 @@ func _benchmark() -> void:
 		await _medir("barrio_conduccion")
 		Input.action_release("norte")
 		j._abandonar()
-	var archivo := FileAccess.open(CARPETA.path_join("benchmark_%s_%s.json" % [_revision, _pasada]), FileAccess.WRITE)
+	var archivo := FileAccess.open(_carpeta_benchmark().path_join("benchmark_%s_%s.json" % [_revision, _pasada]), FileAccess.WRITE)
 	if not archivo:
 		push_error("No se pudo guardar el benchmark.")
 		_errores += 1
@@ -237,17 +240,25 @@ func _benchmark() -> void:
 	archivo.store_string(JSON.stringify(cabecera, "\t") + "\n")
 
 
+func _carpeta_benchmark() -> String:
+	return CARPETA
+
+
 func _medir(caso: String) -> void:
-	j.controlado = false
-	await _esperar(CALENTAMIENTO)
+	j.controlado = _delta_fijo
+	for _i in CALENTAMIENTO:
+		_paso_benchmark()
+		await RenderingServer.frame_post_draw
 	var ms := PackedFloat64Array()
 	ms.resize(MUESTRAS)
 	var total_ms := 0.0
 	var llamadas := 0.0
 	var primitivas := 0.0
 	var reloj_inicio := j.reloj.segundos
+	var volante: Vector3 = j.trafico.conductor.pose.origin if j.trafico.conductor else Vector3.ZERO
 	var antes := Time.get_ticks_usec()
 	for i in MUESTRAS:
+		_paso_benchmark()
 		await RenderingServer.frame_post_draw
 		var ahora := Time.get_ticks_usec()
 		ms[i] = (ahora - antes) * 0.001
@@ -272,6 +283,18 @@ func _medir(caso: String) -> void:
 		"vehiculos_activos": j.trafico.vehiculos_activos().size(),
 		"segundos_simulados": j.reloj.segundos - reloj_inicio, "factor": j.reloj.factor,
 	}
+	if j.trafico.conductor:
+		var fin: Vector3 = j.trafico.conductor.pose.origin
+		registro["vehiculo_id"] = j.seleccionado
+		registro["origen_conduccion"] = [volante.x, volante.y, volante.z]
+		registro["fin_conduccion"] = [fin.x, fin.y, fin.z]
 	print("METRICA_VIAL ", JSON.stringify(registro))
 	registro["frames_ms"] = ms
 	_resultados.append(registro)
+
+
+func _paso_benchmark() -> void:
+	if _delta_fijo:
+		j.controlado = false
+		j._process(1.0 / 60.0)
+		j.controlado = true

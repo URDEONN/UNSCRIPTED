@@ -1,5 +1,9 @@
 # Validación y regresión
 
+## Sprint 02E.1-A · Estabilización vial
+
+`tools/Probar-02E-Vial.ps1 -Modo Validar -Grafica` ejecuta la validación del proyecto, las probetas geométricas, la previsualización sobre terreno nivelado, las miniaturas, el laboratorio y la entrada con eventos de la escena jugable. Los modos `Capturas`, `Interaccion -Grafica` y `Benchmark` escriben la evidencia en `captures/02e_1_vial`. [Detalles y comandos](SPRINT_02E_1_A.md).
+
 ## Sprint 02E-A · Vialidad
 
 [Informe de implementación y pruebas](SPRINT_02E_A_VIAL.md).

@@ -1,5 +1,9 @@
 # Continuidad
 
+## Sprint 02E.1-A · Estabilización vial y construcción
+
+Cruces próximos con recorte conjunto, curvas y miniaturas revisadas, y gestor local de construcción. [Pruebas y mediciones](SPRINT_02E_1_A.md) y [contrato para otros módulos](CONTRATO_HERRAMIENTAS_02E_1.md).
+
 ## Sprint 02E-A · Vialidad
 
 [Informe de implementación y pruebas](SPRINT_02E_A_VIAL.md).

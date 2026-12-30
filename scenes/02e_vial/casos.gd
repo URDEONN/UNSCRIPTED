@@ -17,18 +17,18 @@ static func manual(ciudad: Ciudad, traslado := Vector2.ZERO) -> bool:
 	return true
 
 
-static func probetas(ciudad: Ciudad) -> bool:
+static func probetas(ciudad: Ciudad, traslado_lazo := Vector2.ZERO, traslado_ese := Vector2.ZERO) -> bool:
 	var lazo := Curve2D.new()
 	lazo.bake_interval = 0.5
 	var radio := 24.0
 	for i in 5:
 		var radial := Vector2.RIGHT.rotated(float(i % 4) * PI / 2.0)
 		var asa := radial.rotated(PI / 2.0) * radio * 0.55228475
-		lazo.add_point(LAZO + radial * radio, -asa, asa)
+		lazo.add_point(LAZO + traslado_lazo + radial * radio, -asa, asa)
 	var s := Curve2D.new()
 	s.bake_interval = 0.5
-	s.add_point(ESE + Vector2(-44, 12), Vector2.ZERO, Vector2(30, 36))
-	s.add_point(ESE + Vector2(44, -12), Vector2(-30, -36))
+	s.add_point(ESE + traslado_ese + Vector2(-44, 12), Vector2.ZERO, Vector2(30, 36))
+	s.add_point(ESE + traslado_ese + Vector2(44, -12), Vector2(-30, -36))
 	return _registrar(ciudad, lazo) and _registrar(ciudad, s)
 
 
@@ -40,7 +40,7 @@ static func _registrar(ciudad: Ciudad, curva: Curve2D) -> bool:
 	return true
 
 
-static func encuentro(ciudad: Ciudad) -> bool:
+static func encuentro(ciudad: Ciudad, centro := ENCUENTRO) -> bool:
 	var ejes := [
 		[Vector2(-43, 0), Vector2(47, 0), Vector2.INF, "doble"],
 		[Vector2(-21, -32), Vector2(3, 35), Vector2(-15, 9), "doble"],
@@ -48,11 +48,11 @@ static func encuentro(ciudad: Ciudad) -> bool:
 		[Vector2(-38, -26), Vector2(42, 20), Vector2.INF, "doble"],
 	]
 	for eje: Array in ejes:
-		var control: Vector2 = eje[2] + ENCUENTRO if (eje[2] as Vector2).is_finite() else Vector2.INF
+		var control: Vector2 = eje[2] + centro if (eje[2] as Vector2).is_finite() else Vector2.INF
 		var curva := Curve2D.new()
 		curva.bake_interval = 0.5
-		var a: Vector2 = eje[0] + ENCUENTRO
-		var b: Vector2 = eje[1] + ENCUENTRO
+		var a: Vector2 = eje[0] + centro
+		var b: Vector2 = eje[1] + centro
 		curva.add_point(a, Vector2.ZERO, (control - a) * (2.0 / 3.0) if control.is_finite() else Vector2.ZERO)
 		curva.add_point(b, (control - b) * (2.0 / 3.0) if control.is_finite() else Vector2.ZERO)
 		var via: Dictionary = ciudad.dict_via(curva, "Calle", ciudad.siguiente, eje[3])

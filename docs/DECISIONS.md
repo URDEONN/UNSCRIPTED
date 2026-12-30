@@ -1,5 +1,9 @@
 # Registro de decisiones
 
+## Sprint 02E.1-A · Estabilización vial
+
+La superficie de veredas se obtiene por diferencia contra las calzadas y los pavimentos de encuentro. El recorte queda en la geometría visual y conserva los identificadores, carriles y reglas de circulación de la red. La escena jugable mantiene el gestor de construcción como nodo local y le entrega los eventos libres de la GUI. [Contrato](CONTRATO_HERRAMIENTAS_02E_1.md).
+
 ## Sprint 02E-A · Vialidad
 
 [Informe de implementación y pruebas](SPRINT_02E_A_VIAL.md).

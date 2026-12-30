@@ -1,6 +1,7 @@
 extends "res://tests/02e_vial/captura_evidencia.gd"
 
 const Evidencia := "res://captures/02e_1_vial"
+const Laboratorio = preload("res://scenes/02e_vial/laboratorio_vial.gd")
 
 
 func _ejecutar() -> void:
@@ -11,6 +12,7 @@ func _ejecutar() -> void:
 	if DisplayServer.get_name() == "headless" or RenderingServer.get_current_rendering_method() != "forward_plus":
 		quit(2)
 		return
+	_delta_fijo = "fijo" in args
 	_revision = args[1]
 	_pasada = args[2] if args.size() > 2 else "1"
 	if not _pasada.is_valid_int() or int(_pasada) < 1:
@@ -22,10 +24,6 @@ func _ejecutar() -> void:
 		return
 	if args[0] == "benchmark":
 		await _benchmark()
-		var archivo := "benchmark_%s_%s.json" % [_revision, _pasada]
-		if DirAccess.rename_absolute(ProjectSettings.globalize_path(CARPETA.path_join(archivo)),
-			ProjectSettings.globalize_path(_destino.path_join(archivo))) != OK:
-			_errores += 1
 	else:
 		await _abrir("main/rural")
 		if not Casos.encuentro(c):
@@ -43,4 +41,21 @@ func _ejecutar() -> void:
 		e.elegir(1)
 		e._trazado()
 		await _png("04_miniaturas")
+		if _revision == "despues":
+			e.vereda_ancho_def = 2.5
+			e.vereda_lado_def = "ambos"
+			if not e.curva:
+				e._trazado()
+			else:
+				e._selector()
+			await _png("05_miniatura_curva")
+			await _abrir("main/rural")
+			await _png("06_mundo_normal")
+			await _abrir("02e_vial/LaboratorioVial")
+			_aerea(Laboratorio.FOCO_ENCUENTRO, 76, 0, 79)
+			await _png("07_laboratorio")
 	quit(int(_errores != 0))
+
+
+func _carpeta_benchmark() -> String:
+	return _destino
