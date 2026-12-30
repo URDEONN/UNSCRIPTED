@@ -1,6 +1,7 @@
 extends Node3D
-## Escena de laboratorio aislado para el constructor arquitectónico Builder V2 (02E.1-C).
-## Soporta parcela vacía virtual, 5 viviendas demo, planos y selector Edición / Vista Realista.
+## Escena de laboratorio aislado para Builder V3 (02E.2-C).
+## Incluye mapa de alturas editable (1 m) compatible con `TerrenoModArq`,
+## selector Edición / Vista Realista y cámara superior ortográfica.
 
 const Controlador = preload("res://world/urbanismo/arquitectura_editor/controlador_arq.gd")
 const PanelArq = preload("res://ui/02e_arquitectura/panel_arquitectura.gd")
@@ -8,6 +9,7 @@ const Materiales = preload("res://world/urbanismo/arquitectura_editor/materiales
 const Planos = preload("res://world/urbanismo/arquitectura_editor/planos_arq.gd")
 const Miniaturas = preload("res://ui/02e_arquitectura/miniaturas_arq.gd")
 const Demos = preload("res://world/urbanismo/arquitectura_editor/demos_arq.gd")
+const TerrenoMod = preload("res://world/urbanismo/arquitectura_editor/terreno_mod_arq.gd")
 
 var controlador := Controlador.new()
 var panel := PanelArq.new()
@@ -20,16 +22,57 @@ var distancia := 24.0
 var yaw := -0.62
 var pitch := -0.62
 var _arrastrando := false
+var _cam_superior := false
+var _cam_prev := {}
+var _ortho_size := 24.0
 var pendiente := 0.0
 var _hora_preset := "dia"
 
 
 class TerrenoLab:
+	const N := 513
+	const RADIO := 256
 	var pendiente_z := 0.0
-	func altura(_x: float, z: float) -> float:
-		return z * pendiente_z
+	var altitudes := PackedFloat32Array()
+	var _sucio := Rect2i()
+	var _hay_sucio := false
+
+	func _init() -> void:
+		regenerar(0.0)
+
+	func regenerar(nueva_pendiente: float) -> void:
+		pendiente_z = nueva_pendiente
+		altitudes.resize(N * N)
+		for iz in N:
+			var z := float(iz - RADIO)
+			var h := z * pendiente_z
+			for ix in N:
+				altitudes[iz * N + ix] = h
+
+	func altura(x: float, z: float) -> float:
+		var u := clampf(x + float(RADIO), 0.0, 511.999)
+		var v := clampf(z + float(RADIO), 0.0, 511.999)
+		var ix := int(u)
+		var iz := int(v)
+		var k := iz * N + ix
+		u -= float(ix)
+		v -= float(iz)
+		if u + v <= 1.0:
+			return altitudes[k] + (altitudes[k + 1] - altitudes[k]) * u + (altitudes[k + N] - altitudes[k]) * v
+		return altitudes[k + N + 1] + (altitudes[k + N] - altitudes[k + N + 1]) * (1.0 - u) + (altitudes[k + 1] - altitudes[k + N + 1]) * (1.0 - v)
+
+	func marcar(x: int, z: int) -> void:
+		var r := Rect2i(x - 1, z - 1, 3, 3)
+		_sucio = _sucio.merge(r) if _hay_sucio else r
+		_hay_sucio = true
+
+	func refrescar(_mapa: Object) -> void:
+		_hay_sucio = false
+		_sucio = Rect2i()
+
 
 var terreno_obj := TerrenoLab.new()
+var terreno_mod := TerrenoMod.new()
 var _suelo_mesh := MeshInstance3D.new()
 
 
@@ -42,9 +85,7 @@ func _ready() -> void:
 	add_child(panel)
 	panel.montar(controlador)
 	panel.solicitud_vista_superior.connect(func() -> void:
-		pitch = -1.48
-		yaw = 0.0
-		_actualizar_camara()
+		fijar_camara_superior(not _cam_superior)
 	)
 	panel.solicitud_centrar.connect(func() -> void:
 		var orig: Vector3 = controlador.doc.get("parcela", {}).get("origen_mundo", Vector3.ZERO)
@@ -125,14 +166,25 @@ func _contexto() -> Dictionary:
 		"mundo": self,
 		"camara": camara,
 		"terreno": terreno_obj,
+		"terreno_visual": self,
+		"terreno_mod": terreno_mod,
 		"interfaz": panel,
 		"pendiente_sintetica": pendiente,
 	}
 
 
+func marcar(_x: int, _z: int) -> void:
+	pass
+
+
+func refrescar(_mapa: Object) -> void:
+	_construir_suelo()
+
+
 func configurar_pendiente(nueva_pendiente: float) -> void:
 	pendiente = nueva_pendiente
-	terreno_obj.pendiente_z = nueva_pendiente
+	terreno_mod.limpiar()
+	terreno_obj.regenerar(nueva_pendiente)
 	_construir_suelo()
 	if controlador.esta_activo():
 		controlador.reconstruir_todo()
@@ -223,19 +275,20 @@ func fijar_noche(oscuro: bool) -> void:
 func _construir_suelo() -> void:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var half := 90.0
-	var pasos := 24
+	var half := 48.0
+	var pasos := 48
 	var step := (half * 2.0) / float(pasos)
+	var y_off := -0.02
 	for iz in pasos:
 		for ix in pasos:
 			var x0 := -half + float(ix) * step
 			var x1 := x0 + step
 			var z0 := -half + float(iz) * step
 			var z1 := z0 + step
-			var p0 := Vector3(x0, terreno_obj.altura(x0, z0) - 0.34, z0)
-			var p1 := Vector3(x1, terreno_obj.altura(x1, z0) - 0.34, z0)
-			var p2 := Vector3(x1, terreno_obj.altura(x1, z1) - 0.34, z1)
-			var p3 := Vector3(x0, terreno_obj.altura(x0, z1) - 0.34, z1)
+			var p0 := Vector3(x0, terreno_obj.altura(x0, z0) + y_off, z0)
+			var p1 := Vector3(x1, terreno_obj.altura(x1, z0) + y_off, z0)
+			var p2 := Vector3(x1, terreno_obj.altura(x1, z1) + y_off, z1)
+			var p3 := Vector3(x0, terreno_obj.altura(x0, z1) + y_off, z1)
 			var n := (p2 - p0).cross(p1 - p0).normalized()
 			var col := Color(0.26, 0.36, 0.20) if ((ix + iz) % 2 == 0) else Color(0.24, 0.33, 0.19)
 			st.set_color(col)
@@ -264,15 +317,48 @@ func _configurar_camara() -> void:
 	_actualizar_camara()
 
 
+func fijar_camara_superior(activa: bool) -> void:
+	if activa == _cam_superior:
+		return
+	if activa:
+		_cam_prev = {"foco": foco, "distancia": distancia, "yaw": yaw, "pitch": pitch}
+		_cam_superior = true
+		var orig: Vector3 = controlador.doc.get("parcela", {}).get("origen_mundo", Vector3.ZERO)
+		foco = orig + Vector3(0.0, 1.5, 0.0)
+		_ortho_size = clampf(distancia * 0.95, 10.0, 72.0)
+		camara.projection = Camera3D.PROJECTION_ORTHOGONAL
+		camara.size = _ortho_size
+		yaw = 0.0
+		pitch = -1.56
+	else:
+		_cam_superior = false
+		camara.projection = Camera3D.PROJECTION_PERSPECTIVE
+		if not _cam_prev.is_empty():
+			foco = _cam_prev["foco"]
+			distancia = float(_cam_prev["distancia"])
+			yaw = float(_cam_prev["yaw"])
+			pitch = float(_cam_prev["pitch"])
+	if "camara_superior_activa" in controlador:
+		controlador.camara_superior_activa = _cam_superior
+	_actualizar_camara()
+
+
 func enfocar(nuevo_foco: Vector3, nueva_dist: float, nuevo_yaw: float, nuevo_pitch: float) -> void:
+	if _cam_superior:
+		camara.projection = Camera3D.PROJECTION_PERSPECTIVE
+		_cam_superior = false
 	foco = nuevo_foco
 	distancia = clampf(nueva_dist, 4.0, 140.0)
 	yaw = nuevo_yaw
-	pitch = clampf(nuevo_pitch, -1.52, -0.10)
+	pitch = clampf(nuevo_pitch, -1.56, -0.10)
 	_actualizar_camara()
 
 
 func _actualizar_camara() -> void:
+	if _cam_superior:
+		camara.size = _ortho_size
+		camara.look_at_from_position(foco + Vector3(0.0, 80.0, 0.05), foco, Vector3.FORWARD)
+		return
 	var dir := Vector3(
 		cos(pitch) * sin(yaw),
 		-sin(pitch),
@@ -287,13 +373,24 @@ func _input(event: InputEvent) -> void:
 		if mb.button_index == MOUSE_BUTTON_MIDDLE:
 			_arrastrando = mb.pressed
 		elif mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed and not panel.punto_sobre_ui(mb.position):
-			distancia = maxf(5.0, distancia * 0.9)
+			if _cam_superior:
+				_ortho_size = maxf(6.0, _ortho_size * 0.9)
+			else:
+				distancia = maxf(5.0, distancia * 0.9)
 			_actualizar_camara()
 		elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed and not panel.punto_sobre_ui(mb.position):
-			distancia = minf(120.0, distancia * 1.11)
+			if _cam_superior:
+				_ortho_size = minf(120.0, _ortho_size * 1.11)
+			else:
+				distancia = minf(120.0, distancia * 1.11)
 			_actualizar_camara()
 	elif event is InputEventMouseMotion and _arrastrando:
 		var mm := event as InputEventMouseMotion
-		yaw -= mm.relative.x * 0.008
-		pitch = clampf(pitch - mm.relative.y * 0.008, -1.50, -0.12)
+		if _cam_superior:
+			var escala := _ortho_size / maxf(200.0, float(get_viewport().get_visible_rect().size.y))
+			foco.x -= mm.relative.x * escala
+			foco.z -= mm.relative.y * escala
+		else:
+			yaw -= mm.relative.x * 0.008
+			pitch = clampf(pitch - mm.relative.y * 0.008, -1.50, -0.12)
 		_actualizar_camara()
