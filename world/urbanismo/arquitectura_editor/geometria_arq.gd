@@ -4,11 +4,11 @@ extends RefCounted
 ## Construye:
 ## - Parcela, cimientos adaptados a pendientes y escalones de acceso.
 ## - Paredes con ingletes acotados, subdivisión real por aberturas y colisiones por tramos.
-## - Puertas (6 tipos con apertura/cierre) y ventanas (6 tipos con vidrio nocturno real).
+## - Puertas con apertura/cierre y ventanas con vidrio nocturno.
 ## - Suelos y losas con huecos de escalera / doble altura (división vertical + clip_polygons).
 ## - Escaleras (recta, en L, en U) con peldaños, descansos y barandas.
 ## - Techumbres (dos aguas, cuatro aguas, plano, una pendiente) con hastiales y aleros.
-## - Superficies y elementos de patio (sin cierres perimetrales).
+## - Superficies y elementos de patio con cierres perimetrales.
 ## - Modo edición (agrupado por planta) y modo finalizado (malla combinada + LOD exterior).
 
 const Materiales = preload("res://world/urbanismo/arquitectura_editor/materiales_arq.gd")
@@ -771,6 +771,9 @@ static func _faldon_con_relieve(buf: BufferMalla, alero_a: Vector3, alero_b: Vec
 		n_f = -n_f
 	if n_f.length_squared() < 1e-4:
 		n_f = Vector3.UP
+	if cumb_a.distance_squared_to(cumb_b) < 1e-6:
+		_faldon_tri_con_relieve(buf, alero_a, alero_b, cumb_a, col, mat_k)
+		return
 	buf.quad(alero_a, alero_b, cumb_b, cumb_a, col, n_f)
 
 	var es_tri := cumb_a.distance_squared_to(cumb_b) < 1e-4
@@ -799,7 +802,7 @@ static func _faldon_con_relieve(buf: BufferMalla, alero_a: Vector3, alero_b: Vec
 			buf.quad(p0a, p0b, p0b_up, p0a_up, col_sombra, dir_ab)
 			if p1a.distance_to(p1b) >= 0.08:
 				buf.quad(p0a_up, p0b_up, p1b, p1a, col_luz, n_f)
-	elif mat_k == "zinc" and ancho_alero > 0.65:
+	elif mat_k in ["zinc", "zinc_pintado"] and ancho_alero > 0.65:
 		var n_nerv := clampi(int(ancho_alero / 0.58), 2, 16)
 		var col_nerv := col.lightened(0.11)
 		for k in range(1, n_nerv):
@@ -831,7 +834,7 @@ static func _faldon_tri_con_relieve(buf: BufferMalla, alero_a: Vector3, alero_b:
 			if p0a.distance_to(p0b) < 0.16:
 				continue
 			buf.quad(p0a, p0b, p0b + n_f * h_labio, p0a + n_f * h_labio, col_sombra, dir_ab)
-	elif mat_k == "zinc" and ancho_alero > 0.70:
+	elif mat_k in ["zinc", "zinc_pintado"] and ancho_alero > 0.70:
 		var n_nerv := clampi(int(ancho_alero / 0.62), 2, 12)
 		var col_nerv := col.lightened(0.10)
 		for k in range(1, n_nerv):
@@ -899,6 +902,123 @@ static func _canes_bajo_alero(buf: BufferMalla, alero_a: Vector3, alero_b: Vecto
 		_barra_3d(buf, pm, pa, 0.065, col_can)
 
 
+static func _sobre_borde(punto: Vector2, contorno: PackedVector2Array) -> bool:
+	for i in contorno.size():
+		if Geometry2D.get_closest_point_to_segment(punto, contorno[i-1], contorno[i]).distance_to(punto) < 0.001:
+			return true
+	return false
+
+
+## V5. Para una planta cóncava, una cumbrera oblicua o un piso parcial
+## recortamos cada plano en XZ antes de levantarlo. La caja sólo define
+## la pendiente. La huella y las sustracciones determinan dónde hay cubierta.
+static func _cubierta_recortada(buf: BufferMalla, contorno: PackedVector2Array, exclusiones: Array, origen: Vector2, giro: float, y: float, alero: float, altura: float, tipo: String, color: Color, fachada: Color) -> void:
+	var bordes: Array[PackedVector2Array] = [contorno]
+	if alero > 0.005 and tipo != "plano":
+		bordes = Geometry2D.offset_polygon(contorno, alero, Geometry2D.JOIN_MITER)
+	for borde: PackedVector2Array in bordes:
+		var local := PackedVector2Array()
+		for v: Vector2 in borde:
+			local.append((v - origen).rotated(-giro))
+		var caja := Topo.aabb_poligono(local)
+		var medio := caja.get_center()
+		var r := caja.size * 0.5
+		if minf(r.x, r.y) < 0.02:
+			continue
+		# Cada zona es plana. Las aristas interiores se rematan una sola vez.
+		var zonas: Array[PackedVector2Array] = []
+		var a := caja.position
+		var b := Vector2(caja.end.x, a.y)
+		var c := caja.end
+		var d := Vector2(a.x, c.y)
+		if tipo in ["cuatro_aguas", "mansarda"]:
+			var eje := Vector2(maxf(0, r.x - r.y), maxf(0, r.y - r.x))
+			var u := medio - eje
+			var v := medio + eje
+			var der := v if r.x > r.y else u
+			var izq := u if r.x > r.y else v
+			zonas = [PackedVector2Array([a,b,der,u]), PackedVector2Array([b,c,v,der]), PackedVector2Array([c,d,izq,v]), PackedVector2Array([d,a,u,izq])]
+		elif tipo in ["plano", "una_pendiente", "aleron_independiente"]:
+			zonas = [PackedVector2Array([a,b,c,d])]
+		else:
+			var izq := a.lerp(d, 0.5)
+			var der := b.lerp(c, 0.5)
+			zonas = [PackedVector2Array([a,b,der,izq]), PackedVector2Array([izq,der,c,d])]
+		var elevar := func(p: Vector2) -> Vector3:
+			var q := (p - medio).abs()
+			var t := 1.0 - q.y / r.y
+			match tipo:
+				"cuatro_aguas", "mansarda":
+					t = minf(r.x - q.x, r.y - q.y) / minf(r.x, r.y)
+				"mariposa":
+					t = 1.0 - t
+				"una_pendiente", "aleron_independiente":
+					t = (p.y - a.y) / caja.size.y
+				"plano":
+					t = 0.0
+			var mundo := origen + p.rotated(giro)
+			return Vector3(mundo.x, y + 0.14 + altura * clampf(t, 0, 1), mundo.y)
+		# Los hastiales se apoyan en el muro de origen, no en el voladizo.
+		var apoyo := PackedVector2Array()
+		for v: Vector2 in contorno:
+			apoyo.append((v - origen).rotated(-giro))
+		for zona in zonas:
+			for pol: PackedVector2Array in Geometry2D.intersect_polygons(apoyo, zona):
+				for k in pol.size():
+					if not _sobre_borde(pol[k].lerp(pol[k-1], 0.5), apoyo):
+						continue
+					var va: Vector3 = elevar.call(pol[k-1])
+					var vb: Vector3 = elevar.call(pol[k])
+					var muestra := Vector2(va.x + vb.x, va.z + vb.z) * 0.5
+					var excluido := false
+					for hueco: PackedVector2Array in exclusiones:
+						if Geometry2D.is_point_in_polygon(muestra, hueco):
+							excluido = true
+							break
+					if not excluido:
+						buf.quad(Vector3(va.x, y, va.z), Vector3(vb.x, y, vb.z), vb - Vector3.UP * 0.12, va - Vector3.UP * 0.12, fachada)
+		var remates := {}
+		for pieza: PackedVector2Array in _recortar_huecos(borde, exclusiones):
+			var recorte := PackedVector2Array()
+			for v: Vector2 in pieza:
+				recorte.append((v - origen).rotated(-giro))
+			for zona in zonas:
+				for pol: PackedVector2Array in Geometry2D.intersect_polygons(recorte, zona):
+					var tris := Geometry2D.triangulate_polygon(pol)
+					var verts := PackedVector3Array()
+					for p: Vector2 in pol:
+						verts.append(elevar.call(p))
+					var esp := Vector3.UP * 0.12
+					for k in range(0, tris.size(), 3):
+						var va := verts[tris[k]]
+						var vb := verts[tris[k+1]]
+						var vc := verts[tris[k+2]]
+						var normal := (vc - va).cross(vb - va).normalized()
+						if normal.y < 0:
+							normal = -normal
+						buf.tri(va, vb, vc, color, normal)
+						buf.tri(va-esp, vb-esp, vc-esp, color.darkened(0.3), -normal)
+					for k in pol.size():
+						var j := (k + 1) % pol.size()
+						var va := verts[k]
+						var vb := verts[j]
+						var punto := pol[k].lerp(pol[j], 0.5)
+						var limite := _sobre_borde(punto, local)
+						for hueco: PackedVector2Array in exclusiones:
+							if _sobre_borde(origen + punto.rotated(giro), hueco):
+								limite = true
+								break
+						if limite:
+							_tapacan_borde(buf, va, vb, 0.12, color.darkened(0.28))
+							if tipo == "plano":
+								_barra_3d(buf, va, vb, 0.14, Materiales.COLOR_BARANDA)
+						elif _sobre_borde(punto, zona):
+							var llave := punto.snapped(Vector2.ONE * 0.001)
+							if not remates.has(llave):
+								_caballete_3d(buf, va, vb, 0.10, color.lightened(0.12))
+								remates[llave] = true
+
+
 static func _construir_techo(buf: BufferMalla, doc: Dictionary, techo: Dictionary) -> void:
 	var nivel_base := int(techo.get("nivel_base", 0))
 	var pl := Datos.obtener_planta(doc, nivel_base)
@@ -947,8 +1067,25 @@ static func _construir_techo(buf: BufferMalla, doc: Dictionary, techo: Dictionar
 
 	var h_cumbrera := float(techo.get("altura_manual", 0.0))
 	if h_cumbrera <= 0.05:
-		h_cumbrera = tan(deg_to_rad(pend)) * hd
+		var desarrollo := hd + alero
+		if tipo in ["una_pendiente", "aleron_independiente"]:
+			desarrollo *= 2.0
+		elif tipo == "cuatro_aguas":
+			desarrollo = minf(hw, hd) + alero
+		h_cumbrera = tan(deg_to_rad(pend)) * desarrollo
 	h_cumbrera = clampf(h_cumbrera, 0.25, 4.2)
+
+	var superior := Datos.obtener_planta(doc, nivel_base + 1)
+	var exclusiones := Topo.huella_exterior_con_grosor(superior)
+	var irregular := absf(tam.x * tam.y - Topo.area_poligono(poli)) > 0.005
+	if not exclusiones.is_empty() or (irregular and tipo != "plano"):
+		if not superior.is_empty():
+			y_alero = Datos.y_piso(doc, nivel_base + 1) - 0.01
+		# Se evita el voladizo en encuentros con el piso superior.
+		if tipo == "aleron_independiente":
+			h_cumbrera = minf(h_cumbrera, 0.68)
+		_cubierta_recortada(buf, poli, exclusiones, c, ori, y_alero, alero if exclusiones.is_empty() else 0.0, h_cumbrera, tipo, col, col_hastial)
+		return
 
 	if tipo == "plano":
 		# Losa plana + pretil perimetral con albardilla metálica y gárgola/bajada de agua.
