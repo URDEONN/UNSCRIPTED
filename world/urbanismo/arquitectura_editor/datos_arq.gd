@@ -5,7 +5,7 @@ extends RefCounted
 ## Coordenadas locales XZ relativas al centro de la parcela (frente +Z, derecha +X).
 ## Transformación compatible con `docs/CONTRATOS_URBANISMO_V2.md`.
 
-const VERSION := 1
+const VERSION := 2
 
 const CATEGORIAS_HABITACION := [
 	"dormitorio", "bano", "cocina", "living", "comedor",
@@ -34,6 +34,8 @@ const TIPOS_PUERTA := {
 	"corredera": {"nombre": "Corredera", "ancho": 1.80, "alto": 2.15, "doble": true, "corredera": true, "vidrio": true, "garaje": false},
 	"vidrio": {"nombre": "Puerta de vidrio", "ancho": 1.0, "alto": 2.15, "doble": false, "corredera": false, "vidrio": true, "garaje": false},
 	"garaje": {"nombre": "Portón de garaje", "ancho": 2.60, "alto": 2.25, "doble": false, "corredera": false, "vidrio": false, "garaje": true},
+	"metalica": {"nombre": "Acero pintado", "ancho": 0.95, "alto": 2.10, "doble": false, "corredera": false, "vidrio": false, "garaje": false},
+	"moderna": {"nombre": "Moderna", "ancho": 1.10, "alto": 2.20, "doble": false, "corredera": false, "vidrio": false, "garaje": false},
 }
 
 const TIPOS_VENTANA := {
@@ -43,6 +45,8 @@ const TIPOS_VENTANA := {
 	"ventanal": {"nombre": "Ventanal", "ancho": 2.40, "alto": 2.10, "antepecho": 0.12, "corredera": true},
 	"corredera": {"nombre": "Corredera", "ancho": 1.60, "alto": 1.20, "antepecho": 0.90, "corredera": true},
 	"bano": {"nombre": "Ventana de baño", "ancho": 0.65, "alto": 0.55, "antepecho": 1.50, "corredera": false},
+	"vertical": {"nombre": "Vertical", "ancho": 0.65, "alto": 1.85, "antepecho": 0.35, "corredera": false},
+	"protegida": {"nombre": "Con protección", "ancho": 1.40, "alto": 1.15, "antepecho": 0.90, "corredera": false},
 }
 
 const TIPOS_ESCALERA := {
@@ -98,6 +102,7 @@ static func crear_documento(nombre := "Vivienda personalizada", origen_mundo := 
 			"superficies": [],
 			"elementos": [],
 			"puntos_conexion_cierres": [],
+			"cercos": [],
 		},
 		"metadatos": {
 			"autor": "jugador",
@@ -494,6 +499,11 @@ static func desde_json_dict(datos: Dictionary) -> Dictionary:
 		doc["techumbres"] = []
 	if not doc.has("exterior"):
 		doc["exterior"] = {"superficies": [], "elementos": [], "puntos_conexion_cierres": []}
+	# Migración aditiva desde V1. No cambia las coordenadas ni los ID existentes.
+	if int(doc.version) == 1:
+		doc.version = VERSION
+	if not doc.exterior.has("cercos"):
+		doc.exterior["cercos"] = []
 	if not doc.has("metadatos"):
 		doc["metadatos"] = {"autor": "jugador", "finalizada": false}
 	# Garantizar compatibilidad con documentos 02E-C / 02E.1-C

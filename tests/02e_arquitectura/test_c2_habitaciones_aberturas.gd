@@ -137,7 +137,7 @@ func _ejecutar() -> void:
 	ctrl.eliminar_elemento("pared", str(r_div["ids"][0]))
 	_assert_ok(Datos.obtener_planta(ctrl.doc, 0)["habitaciones"].size() == 1, "Al borrar muro divisor: se fusionan en 1 habitación")
 
-	# 10. Verificar que todas las 6 puertas y 6 ventanas se construyen sin vértices inválidos
+	# 10. Verificar que todas las 8 puertas y 8 ventanas se construyen sin vértices inválidos
 	ctrl.nueva_parcela_rect(Vector3.ZERO, 30.0, 30.0)
 	ctrl.agregar_rectangulo_paredes(Vector2(-12, -5), Vector2(12, 5))
 	pl0 = Datos.obtener_planta(ctrl.doc, 0)
@@ -149,7 +149,7 @@ func _ejecutar() -> void:
 			p_s = str(m["id"])
 		elif mp.y < -4.9:
 			p_n = str(m["id"])
-	var t_pos := [0.12, 0.27, 0.42, 0.58, 0.73, 0.88]
+	var t_pos := [0.0625, 0.1875, 0.3125, 0.4375, 0.5625, 0.6875, 0.8125, 0.9375]
 	var pk := Datos.TIPOS_PUERTA.keys()
 	var vk := Datos.TIPOS_VENTANA.keys()
 	for i in pk.size():
@@ -157,13 +157,13 @@ func _ejecutar() -> void:
 	for j in vk.size():
 		_assert_ok(bool(ctrl.agregar_abertura(p_n, "ventana", str(vk[j]), t_pos[j])["ok"]), "Ventana tipo '%s' OK" % vk[j])
 	var chk_all := Geo.verificar_malla_valida(Geo.construir_planta_malla(ctrl.doc, 0, "completas")["mesh"])
-	_assert_ok(bool(chk_all["ok"]), "Malla con 6 puertas + 6 ventanas válida (tris=%d inv=%d deg=%d)" % [chk_all["triangulos"], chk_all["invalidos"], chk_all["degenerados"]])
+	_assert_ok(bool(chk_all["ok"]), "Malla con 8 puertas + 8 ventanas válida (tris=%d inv=%d deg=%d)" % [chk_all["triangulos"], chk_all["invalidos"], chk_all["degenerados"]])
 
 	# 11. División de pared remapea aberturas sin perderlas
 	var r_div_ab := ctrl.dividir_pared(p_n, 0.5)
 	_assert_ok(r_div_ab.size() == 2, "Pared con ventanas dividida en 2 sub-tramos")
 	var abs_restantes: int = Datos.obtener_planta(ctrl.doc, 0)["aberturas"].size()
-	_assert_ok(abs_restantes == 12, "Las 12 aberturas se preservan tras dividir pared (got %d)" % abs_restantes)
+	_assert_ok(abs_restantes == 16, "Las 16 aberturas se preservan tras dividir pared (got %d)" % abs_restantes)
 
 	# 12. División diagonal crea 2 habitaciones triangulares
 	ctrl.nueva_parcela_rect(Vector3.ZERO, 20.0, 20.0)
