@@ -31,12 +31,14 @@ const Historial = preload("res://world/urbanismo/arquitectura_editor/historial_a
 const Persistencia = preload("res://world/urbanismo/arquitectura_editor/persistencia_arq.gd")
 const Adaptador = preload("res://world/urbanismo/arquitectura_editor/adaptador_mundo.gd")
 const TerrenoMod = preload("res://world/urbanismo/arquitectura_editor/terreno_mod_arq.gd")
+const RegUrbano = preload("res://world/urbanismo/arquitectura_editor/registro_urbano_arq.gd")
 
 signal estado_cambiado()
 signal construccion_confirmada(datos: Dictionary)
 signal seleccion_cambiada(datos: Dictionary)
 signal cancelacion_solicitada()
 signal mensaje_estado(texto: String, nivel: String)
+signal solicitud_camara_superior(activa: bool)
 
 const UMBRAL_ARRASTRE_PX := 6.0
 
@@ -58,7 +60,11 @@ var categoria := "PAREDES" # SELECCIONAR|PAREDES|HABITACIONES|CIMIENTOS|PUERTAS|
 var subherramienta := "recta"
 var nivel_activo := 0
 var mostrar_techo := true
-var modo_paredes := "completas" # completas|recortadas|ocultas
+var modo_techo := "visible" # "visible"|"semitransparente"|"oculto"
+var modo_paredes := "completas" # completas|recortadas|semitransparentes|ocultas
+var solo_planta_activa := false
+var camara_superior_activa := false
+var longitud_objetivo := 0.0
 var mostrar_grid := true
 var activar_grid := true
 var paso_grid := 0.50
@@ -131,10 +137,13 @@ var _nodo_seleccion := MeshInstance3D.new()
 var _nodo_handles := MeshInstance3D.new()
 var _nodo_referencia := MeshInstance3D.new()
 var _nodo_debug := MeshInstance3D.new()
+var _nodo_guias_overlay := MeshInstance3D.new()
 var _nodos_finalizados: Dictionary = {} # doc_id -> Node3D
 var _tiempo_sync_entorno := 0.0
 var _mat_debug := StandardMaterial3D.new()
 var _mat_handles := StandardMaterial3D.new()
+var _mat_guias := StandardMaterial3D.new()
+var _mat_transp := StandardMaterial3D.new()
 
 
 func _init() -> void:
@@ -189,6 +198,22 @@ func _init() -> void:
 	_nodo_debug.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_nodo_debug.visible = false
 	_raiz_vivienda.add_child(_nodo_debug)
+
+	_mat_guias.vertex_color_use_as_albedo = true
+	_mat_guias.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_mat_guias.no_depth_test = true
+	_mat_guias.render_priority = 6
+	_mat_guias.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_nodo_guias_overlay.name = "GuiasOverlay"
+	_nodo_guias_overlay.material_override = _mat_guias
+	_nodo_guias_overlay.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_raiz_vivienda.add_child(_nodo_guias_overlay)
+
+	_mat_transp.albedo_color = Color(0.86, 0.88, 0.90, 0.30)
+	_mat_transp.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_mat_transp.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	_mat_transp.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_mat_transp.roughness = 0.72
 
 	set_process(false)
 	set_process_unhandled_input(false)
@@ -247,6 +272,7 @@ func desactivar() -> void:
 	_nodo_borde.visible = false
 	_nodo_preview.visible = false
 	_nodo_preview_terreno.visible = false
+	_nodo_guias_overlay.visible = false
 	_nodo_seleccion.visible = false
 	_nodo_handles.visible = false
 	_nodo_debug.visible = false
@@ -381,6 +407,8 @@ func confirmar_vivienda(persistir_en_mundo := true) -> Dictionary:
 		viviendas_guardadas.append(doc_fin)
 
 	instanciar_vivienda_finalizada(doc_fin, false)
+	if _ciudad_ref != null:
+		RegUrbano.sincronizar_en_ciudad(_ciudad_ref, doc_fin)
 	var despejadas := adaptador.despejar_vegetacion(doc_fin, 1.0)
 	if persistir_en_mundo:
 		Persistencia.guardar_viviendas_mundo(viviendas_guardadas)
@@ -1514,10 +1542,22 @@ func reconstruir_techos() -> void:
 func _actualizar_visibilidad_plantas() -> void:
 	var n_plantas: int = doc.get("plantas", []).size()
 	for nivel: int in _nodos_planta:
-		var vis: bool = (nivel <= nivel_activo) if (activo and not modo_vista_realista) else true
-		(_nodos_planta[nivel] as MeshInstance3D).visible = vis
-	var techo_vis: bool = mostrar_techo and (modo_vista_realista or nivel_activo >= n_plantas - 1 or not activo)
+		var mi: MeshInstance3D = _nodos_planta[nivel]
+		var vis := true
+		if activo and not modo_vista_realista:
+			vis = (nivel == nivel_activo) if solo_planta_activa else (nivel <= nivel_activo)
+		mi.visible = vis
+		if nivel == nivel_activo and modo_paredes == "semitransparentes" and activo and not modo_vista_realista:
+			mi.material_override = _mat_transp
+		else:
+			mi.material_override = Materiales.material_arquitectura()
+	var techo_on := mostrar_techo and modo_techo != "oculto"
+	var techo_vis: bool = techo_on and (modo_vista_realista or nivel_activo >= n_plantas - 1 or not activo)
 	_nodo_techos.visible = techo_vis
+	if modo_techo == "semitransparente" and activo and not modo_vista_realista:
+		_nodo_techos.material_override = _mat_transp
+	else:
+		_nodo_techos.material_override = Materiales.material_arquitectura()
 
 
 func _actualizar_referencia_inferior() -> void:
@@ -1553,13 +1593,93 @@ func fijar_nivel_activo(nivel: int) -> void:
 func fijar_modo_paredes(modo: String) -> void:
 	modo_paredes = modo
 	reconstruir_planta(nivel_activo)
+	_actualizar_visibilidad_plantas()
 	estado_cambiado.emit()
 
 
 func fijar_mostrar_techo(ver: bool) -> void:
 	mostrar_techo = ver
+	modo_techo = "visible" if ver else "oculto"
 	_actualizar_visibilidad_plantas()
 	estado_cambiado.emit()
+
+
+func fijar_modo_techo(modo: String) -> void:
+	modo_techo = modo if modo in ["visible", "semitransparente", "oculto"] else "visible"
+	mostrar_techo = (modo_techo != "oculto")
+	_actualizar_visibilidad_plantas()
+	estado_cambiado.emit()
+
+
+func fijar_solo_planta_activa(solo: bool) -> void:
+	solo_planta_activa = solo
+	_actualizar_visibilidad_plantas()
+	estado_cambiado.emit()
+
+
+func alternar_vista_superior() -> void:
+	camara_superior_activa = not camara_superior_activa
+	solicitud_camara_superior.emit(camara_superior_activa)
+	estado_cambiado.emit()
+
+
+func buscar_techo_en(pt: Vector2) -> Dictionary:
+	for t: Dictionary in doc.get("techumbres", []):
+		var poli: PackedVector2Array = t.get("poligono", PackedVector2Array())
+		if poli.size() >= 3 and Geometry2D.is_point_in_polygon(pt, poli):
+			return t
+	return {}
+
+
+func editar_techo(techo_id: String, props: Dictionary) -> bool:
+	for t: Dictionary in doc.get("techumbres", []):
+		if str(t.get("id", "")) == techo_id:
+			historial.registrar(doc, "editar_techo")
+			t["automatico"] = false
+			for k: String in ["tipo", "material", "color", "pendiente_deg", "alero", "orientacion", "altura_manual", "poligono"]:
+				if props.has(k):
+					t[k] = props[k]
+			if props.has("material") and not props.has("color"):
+				t["color"] = Materiales.color_techo(str(props["material"]))
+			reconstruir_techos()
+			estado_cambiado.emit()
+			return true
+	return false
+
+
+func mover_vertice_techo(techo_id: String, idx: int, nuevo_pt: Vector2) -> bool:
+	for t: Dictionary in doc.get("techumbres", []):
+		if str(t.get("id", "")) == techo_id:
+			var poli: PackedVector2Array = t.get("poligono", PackedVector2Array()).duplicate()
+			if idx < 0 or idx >= poli.size():
+				return false
+			poli[idx] = nuevo_pt
+			t["poligono"] = poli
+			t["automatico"] = false
+			reconstruir_techos()
+			_actualizar_handles()
+			estado_cambiado.emit()
+			return true
+	return false
+
+
+func duplicar_techo(techo_id: String, offset := Vector2(2.0, 2.0)) -> Dictionary:
+	for t: Dictionary in doc.get("techumbres", []):
+		if str(t.get("id", "")) == techo_id:
+			historial.registrar(doc, "duplicar_techo")
+			var poli_n := PackedVector2Array()
+			for v: Vector2 in t.get("poligono", PackedVector2Array()):
+				poli_n.append(v + offset)
+			var nuevo := Datos.crear_techo(
+				doc, int(t.get("nivel_base", nivel_activo)), str(t.get("tipo", "dos_aguas")),
+				poli_n, false, str(t.get("material", "teja")), t.get("color", Materiales.color_techo("teja")),
+				float(t.get("pendiente_deg", 24.0)), float(t.get("alero", 0.45)), float(t.get("orientacion", 0.0))
+			)
+			doc["techumbres"].append(nuevo)
+			reconstruir_techos()
+			estado_cambiado.emit()
+			return {"ok": true, "id": nuevo["id"], "techo": nuevo}
+	return {"ok": false, "error": "Techo no encontrado"}
 
 
 func fijar_grid(ver: bool, paso := -1.0, snap := true) -> void:
@@ -1834,6 +1954,11 @@ func procesar_evento(event: InputEvent) -> bool:
 			KEY_ESCAPE:
 				if _punto_ancla != Vector2.INF or not _poligono_temp.is_empty() or _arrastrando_izq or not _handle_activo.is_empty():
 					cancelar_operacion()
+				elif not seleccion.is_empty():
+					seleccion = {}
+					seleccion_cambiada.emit(seleccion)
+					_actualizar_resaltado_seleccion()
+					_actualizar_handles()
 				else:
 					cancelacion_solicitada.emit()
 				return true
@@ -1890,7 +2015,20 @@ func _esta_sobre_ui(screen_pos: Vector2) -> bool:
 
 
 func _mouse_a_local_crudo(screen_pos: Vector2) -> Vector2:
-	var y_nivel := float(doc.get("parcela", {}).get("cota_base", 0.0)) + Datos.y_piso(doc, nivel_activo)
+	var cota_b := float(doc.get("parcela", {}).get("cota_base", 0.0))
+	var y_nivel := cota_b + Datos.y_piso(doc, nivel_activo)
+	if categoria == "TECHOS":
+		var pl_t := Datos.obtener_planta(doc, nivel_activo)
+		y_nivel += float(pl_t.get("altura_muro", 2.7))
+	elif categoria in ["EXTERIOR", "CIMIENTOS", "TERRENO"]:
+		var p_t := adaptador.proyectar_raton_a_plano(screen_pos, cota_b)
+		if p_t == Vector3.INF:
+			return Vector2.INF
+		var y_terr := adaptador.altura_en(p_t.x, p_t.z)
+		p_t = adaptador.proyectar_raton_a_plano(screen_pos, y_terr)
+		if p_t == Vector3.INF:
+			return Vector2.INF
+		return Datos.mundo_a_local_2d(doc, Vector2(p_t.x, p_t.z))
 	var mundo_p := adaptador.proyectar_raton_a_plano(screen_pos, y_nivel)
 	if mundo_p == Vector3.INF:
 		return Vector2.INF
@@ -1946,6 +2084,14 @@ func _buscar_handle_en(raw: Vector2, radio := 0.45) -> Dictionary:
 				return {"handle": "hab_o", "id": sid, "pos": Vector2(box.position.x, c.y)}
 			if raw.distance_to(Vector2(box.end.x, c.y)) <= radio:
 				return {"handle": "hab_e", "id": sid, "pos": Vector2(box.end.x, c.y)}
+	elif tipo == "techo":
+		for t: Dictionary in doc.get("techumbres", []):
+			if str(t.get("id", "")) == sid:
+				var poli_t: PackedVector2Array = t.get("poligono", PackedVector2Array())
+				for vi in poli_t.size():
+					if raw.distance_to(poli_t[vi]) <= maxf(radio, 0.55):
+						return {"handle": "techo_v", "id": sid, "pos": poli_t[vi], "indice": vi}
+				break
 	return {}
 
 
@@ -1968,6 +2114,7 @@ func _on_press_izq(screen_pos: Vector2) -> bool:
 		_handle_activo = str(h_hit["handle"])
 		_drag_id = str(h_hit["id"])
 		_drag_origen = h_hit["pos"]
+		_handle_indice = int(h_hit.get("indice", -1))
 		return true
 
 	# 2. En modo PARCELA (virtual): permitir arrastrar vértices de la parcela.
@@ -2032,6 +2179,9 @@ func _on_mouse_move(screen_pos: Vector2) -> void:
 						mover_abertura(_drag_id, t_new, false)
 			"hab_n", "hab_s", "hab_e", "hab_o":
 				_arrastrar_borde_habitacion(_drag_id, _handle_activo, destino)
+			"techo_v":
+				if _handle_indice >= 0:
+					mover_vertice_techo(_drag_id, _handle_indice, destino)
 			"vertice_parcela":
 				if _handle_indice >= 0:
 					var poli_c: PackedVector2Array = doc["parcela"]["poligono"].duplicate()
@@ -2257,7 +2407,14 @@ func _on_click_corto(pt: Vector2, raw: Vector2) -> void:
 				_poligono_temp.append(pt)
 				_punto_ancla = pt
 			else:
-				generar_techo_automatico(tipo_techo_act, mat_techo_act, color_techo_act, pendiente_techo_act, alero_techo_act, rotacion_actual)
+				var hit_t := buscar_techo_en(raw)
+				if not hit_t.is_empty():
+					seleccion = {"tipo": "techo", "id": str(hit_t["id"])}
+					seleccion_cambiada.emit(seleccion)
+					_actualizar_resaltado_seleccion()
+					_actualizar_handles()
+				else:
+					generar_techo_automatico(tipo_techo_act, mat_techo_act, color_techo_act, pendiente_techo_act, alero_techo_act, rotacion_actual)
 		"EXTERIOR":
 			if subherramienta == "superficie":
 				_poligono_temp.append(pt)
@@ -2348,11 +2505,44 @@ func _buscar_habitacion_en(pt: Vector2, pl: Dictionary) -> Dictionary:
 func _actualizar_preview() -> void:
 	if not activo or modo_vista_realista or _hover_local == Vector2.INF:
 		_nodo_preview.mesh = ArrayMesh.new()
+		_nodo_guias_overlay.visible = false
 		return
 	var buf := Geo.BufferMalla.new()
+	var g_pts := PackedVector3Array()
+	var g_cols := PackedColorArray()
 	var y_b := Datos.y_piso(doc, nivel_activo)
+	var pl_act := Datos.obtener_planta(doc, nivel_activo)
+	var y_top := y_b + float(pl_act.get("altura_muro", 2.7)) + 0.05
 	_hover_valido = true
 	_ultima_medida = ""
+
+	# Previsualización dedicada Techumbres V3 (siempre sobre la coronación de muros y visible encima).
+	if categoria == "TECHOS":
+		var poli_prev := _poligono_temp.duplicate()
+		if subherramienta == "manual":
+			poli_prev.append(_hover_local)
+			var pr := Geo.construir_preview_techo_v3(doc, poli_prev, tipo_techo_act, pendiente_techo_act, alero_techo_act, rotacion_actual, nivel_activo, true)
+			_nodo_preview.mesh = pr["solido"]
+			_nodo_preview.material_override = Materiales.material_preview_ok()
+			_nodo_guias_overlay.mesh = pr["guias"]
+			_nodo_guias_overlay.visible = true
+			_ultima_medida = "Techo manual · %d vértices · %.0f° (clic derecho cierra)" % [_poligono_temp.size(), pendiente_techo_act]
+			return
+		var alas_p: Array[PackedVector2Array] = Topo.descomponer_en_alas(pl_act)
+		if not alas_p.is_empty():
+			var pr_a := Geo.construir_preview_techo_v3(doc, alas_p[0], tipo_techo_act, pendiente_techo_act, alero_techo_act, rotacion_actual, nivel_activo, true)
+			_nodo_preview.mesh = pr_a["solido"]
+			_nodo_preview.material_override = Materiales.material_preview_ok()
+			_nodo_guias_overlay.mesh = pr_a["guias"]
+			_nodo_guias_overlay.visible = true
+			_ultima_medida = "Techo %s (%d ala(s)) · %.0f° · alero %.2f m" % [tipo_techo_act, alas_p.size(), pendiente_techo_act, alero_techo_act]
+			return
+
+	var add_ln := func(a3: Vector3, b3: Vector3, c: Color) -> void:
+		g_pts.append(a3)
+		g_pts.append(b3)
+		g_cols.append(c)
+		g_cols.append(c)
 
 	if (categoria == "PAREDES" and subherramienta == "rectangulo" and _punto_ancla != Vector2.INF) or (categoria == "HABITACIONES" and subherramienta in ["crear_rect", "crear_cuadrado", "extender_l"] and _punto_ancla != Vector2.INF):
 		var p_fin := _hover_local
@@ -2367,14 +2557,25 @@ func _actualizar_preview() -> void:
 		var esq := [Vector2(x0, z1), Vector2(x1, z1), Vector2(x1, z0), Vector2(x0, z0)]
 		for i in 4:
 			buf.prisma_orientado(esq[i], esq[(i + 1) % 4], y_b, y_b + altura_muro_act, grosor_muro_act, Color.WHITE, Color.WHITE, Color.WHITE)
+			add_ln.call(Vector3(esq[i].x, y_top, esq[i].y), Vector3(esq[(i + 1) % 4].x, y_top, esq[(i + 1) % 4].y), Color(1.0, 0.85, 0.22, 1.0))
 		Geo.agregar_losa_poligonal(buf, PackedVector2Array(esq), y_b + 0.05, 0.0, Color.WHITE, [], false)
 		_ultima_medida = "%.2f × %.2f m (%.1f m²)" % [x1 - x0, z1 - z0, (x1 - x0) * (z1 - z0)]
 		_hover_valido = (x1 - x0 >= 0.5 and z1 - z0 >= 0.5)
 	elif categoria == "PAREDES" and _punto_ancla != Vector2.INF:
-		var l := _punto_ancla.distance_to(_hover_local)
-		buf.prisma_orientado(_punto_ancla, _hover_local, y_b, y_b + altura_muro_act, grosor_muro_act, Color.WHITE, Color.WHITE, Color.WHITE)
-		_ultima_medida = "Largo: %.2f m" % l
+		var fin_m := _hover_local
+		if longitud_objetivo > 0.25 and _punto_ancla.distance_to(_hover_local) > 0.05:
+			fin_m = _punto_ancla + (_hover_local - _punto_ancla).normalized() * longitud_objetivo
+		var l := _punto_ancla.distance_to(fin_m)
+		buf.prisma_orientado(_punto_ancla, fin_m, y_b, y_b + altura_muro_act, grosor_muro_act, Color.WHITE, Color.WHITE, Color.WHITE)
 		_hover_valido = l >= Topo.MIN_LONG_PARED
+		var c_guia := Color(1.0, 0.85, 0.22, 1.0) if _hover_valido else Color(1.0, 0.28, 0.24, 1.0)
+		add_ln.call(Vector3(_punto_ancla.x, y_top, _punto_ancla.y), Vector3(fin_m.x, y_top, fin_m.y), c_guia)
+		# Líneas de alineación H/V blancas de precisión
+		if absf(fin_m.x - _punto_ancla.x) < 0.08:
+			add_ln.call(Vector3(fin_m.x, y_b + 0.1, fin_m.y - 4.0), Vector3(fin_m.x, y_b + 0.1, fin_m.y + 4.0), Color(1.0, 1.0, 1.0, 0.65))
+		elif absf(fin_m.y - _punto_ancla.y) < 0.08:
+			add_ln.call(Vector3(fin_m.x - 4.0, y_b + 0.1, fin_m.y), Vector3(fin_m.x + 4.0, y_b + 0.1, fin_m.y), Color(1.0, 1.0, 1.0, 0.65))
+		_ultima_medida = "Largo: %.2f m · Alt.: %.2f m" % [l, altura_muro_act]
 	elif categoria == "SUELOS" and subherramienta == "rectangulo" and _punto_ancla != Vector2.INF:
 		var xs0 := minf(_punto_ancla.x, _hover_local.x)
 		var xs1 := maxf(_punto_ancla.x, _hover_local.x)
@@ -2389,51 +2590,73 @@ func _actualizar_preview() -> void:
 		Geo.agregar_losa_poligonal(buf, pincel, y_b + 0.04, 0.0, Color.WHITE, [], false)
 		_ultima_medida = "Pincel Ø %.1f m" % (radio_pincel_suelo * 2.0)
 	elif categoria == "SUELOS" and subherramienta in ["habitacion", "relleno", "restaurar"]:
-		var hs := _buscar_habitacion_en(_hover_raw, Datos.obtener_planta(doc, nivel_activo))
+		var hs := _buscar_habitacion_en(_hover_raw, pl_act)
 		if not hs.is_empty():
 			Geo.agregar_losa_poligonal(buf, hs["poligono"], y_b + 0.045, 0.0, Color.WHITE, [], false)
 			_ultima_medida = "%s (%.1f m²)" % [hs["nombre"], float(hs["area"])]
 	elif categoria in ["PUERTAS", "VENTANAS"] and _hover_raw != Vector2.INF:
-		var pl := Datos.obtener_planta(doc, nivel_activo)
-		var hit := _buscar_pared_cercana(_hover_raw, pl, 1.0)
+		var hit := _buscar_pared_cercana(_hover_raw, pl_act, 1.0)
 		if not hit.is_empty():
 			var clase := "puerta" if categoria == "PUERTAS" else "ventana"
 			var cat_d: Dictionary = Datos.TIPOS_PUERTA if clase == "puerta" else Datos.TIPOS_VENTANA
 			var sub := tipo_puerta_act if clase == "puerta" else tipo_ventana_act
 			var def: Dictionary = cat_d[sub]
 			var sill := 0.0 if clase == "puerta" else float(def.get("antepecho", 0.9))
-			var val := Topo.validar_abertura(pl, hit["pared"], float(hit["t"]), float(def["ancho"]), float(def["alto"]), sill)
+			var val := Topo.validar_abertura(pl_act, hit["pared"], float(hit["t"]), float(def["ancho"]), float(def["alto"]), sill)
 			_hover_valido = bool(val["ok"])
 			var cp: Vector2 = hit["punto"]
 			var m: Dictionary = hit["pared"]
 			var dir := ((m["b"] as Vector2) - (m["a"] as Vector2)).normalized()
 			var n2 := Vector2(-dir.y, dir.x) * (-1.0 if invertir_puerta_act else 1.0)
 			buf.prisma_orientado(cp - dir * float(def["ancho"]) * 0.5, cp + dir * float(def["ancho"]) * 0.5, y_b + sill, y_b + sill + float(def["alto"]), 0.28, Color.WHITE, Color.WHITE, Color.WHITE)
-			# Indicador direccional de apertura para puertas
 			if clase == "puerta":
 				var h_pos := cp - dir * (float(def["ancho"]) * 0.45)
-				buf.prisma_orientado(h_pos, h_pos + n2 * (float(def["ancho"]) * 0.8), y_b + 0.05, y_b + 0.14, 0.08, Color.WHITE, Color.WHITE, Color.WHITE)
+				var w_d := float(def["ancho"]) * 0.9
+				buf.prisma_orientado(h_pos, h_pos + n2 * w_d, y_b + 0.05, y_b + 0.14, 0.08, Color.WHITE, Color.WHITE, Color.WHITE)
+				# Arco de barrido visible encima de las paredes
+				var prev_arc := h_pos + dir * w_d
+				for step_i in range(1, 9):
+					var ang := (PI * 0.5) * float(step_i) / 8.0
+					var next_arc := h_pos + (dir * cos(ang) + n2 * sin(ang)) * w_d
+					add_ln.call(Vector3(prev_arc.x, y_b + 0.25, prev_arc.y), Vector3(next_arc.x, y_b + 0.25, next_arc.y), Color(1.0, 0.85, 0.22, 1.0))
+					prev_arc = next_arc
 			_ultima_medida = "%s (%.2f×%.2f m)" % [def["nombre"], def["ancho"], def["alto"]]
 			if not _hover_valido:
 				_ultima_medida += " · " + str(val["error"])
 	elif categoria == "ESCALERAS":
 		buf.caja(Vector3(_hover_local.x, y_b + 0.6, _hover_local.y), Vector3(1.1, 1.2, 3.0), Color.WHITE, -rotacion_actual)
-		_ultima_medida = "Escalera " + tipo_escalera_act
+		_ultima_medida = "Escalera " + tipo_escalera_act + " · R para rotar"
 	elif categoria == "EXTERIOR" and subherramienta != "superficie":
 		var def_e: Dictionary = Datos.TIPOS_ELEMENTO_EXT.get(tipo_ext_act, Datos.TIPOS_ELEMENTO_EXT["terraza"])
-		buf.caja(Vector3(_hover_local.x, 0.1, _hover_local.y), Vector3(float(def_e["ancho"]), maxf(0.18, float(def_e["alto"])), float(def_e["largo"])), Color.WHITE, -rotacion_actual)
-		_ultima_medida = "%s (%.1f×%.1f m)" % [def_e["nombre"], def_e["ancho"], def_e["largo"]]
+		var wm_e := Datos.local_a_mundo_2d(doc, _hover_local)
+		var y_e := adaptador.altura_en(wm_e.x, wm_e.y) - float(doc.get("parcela", {}).get("cota_base", 0.0))
+		buf.caja(Vector3(_hover_local.x, y_e + maxf(0.18, float(def_e["alto"])) * 0.5, _hover_local.y), Vector3(float(def_e["ancho"]), maxf(0.18, float(def_e["alto"])), float(def_e["largo"])), Color.WHITE, -rotacion_actual)
+		_ultima_medida = "%s (%.1f×%.1f m) · R rotar" % [def_e["nombre"], def_e["ancho"], def_e["largo"]]
 	elif not _poligono_temp.is_empty():
 		for i in _poligono_temp.size():
 			var p0 := _poligono_temp[i]
 			var p1 := _poligono_temp[i + 1] if i + 1 < _poligono_temp.size() else _hover_local
 			buf.prisma_orientado(p0, p1, y_b + 0.02, y_b + 0.22, 0.14, Color.WHITE, Color.WHITE, Color.WHITE)
+			add_ln.call(Vector3(p0.x, y_top, p0.y), Vector3(p1.x, y_top, p1.y), Color(1.0, 0.85, 0.22, 1.0))
 		_ultima_medida = "%d vértices (clic derecho cierra)" % _poligono_temp.size()
 	else:
 		buf.caja(Vector3(_hover_local.x, y_b + 0.08, _hover_local.y), Vector3(0.28, 0.14, 0.28), Color.WHITE)
+		add_ln.call(Vector3(_hover_local.x - 0.35, y_b + 0.15, _hover_local.y), Vector3(_hover_local.x + 0.35, y_b + 0.15, _hover_local.y), Color(1.0, 0.85, 0.22, 1.0))
+		add_ln.call(Vector3(_hover_local.x, y_b + 0.15, _hover_local.y - 0.35), Vector3(_hover_local.x, y_b + 0.15, _hover_local.y + 0.35), Color(1.0, 0.85, 0.22, 1.0))
 
 	_nodo_preview.mesh = buf.a_malla()
 	_nodo_preview.material_override = Materiales.material_preview_ok() if _hover_valido else Materiales.material_preview_err()
+	if not g_pts.is_empty():
+		var mesh_g := ArrayMesh.new()
+		var arr_g := []
+		arr_g.resize(Mesh.ARRAY_MAX)
+		arr_g[Mesh.ARRAY_VERTEX] = g_pts
+		arr_g[Mesh.ARRAY_COLOR] = g_cols
+		mesh_g.add_surface_from_arrays(Mesh.PRIMITIVE_LINES, arr_g)
+		_nodo_guias_overlay.mesh = mesh_g
+		_nodo_guias_overlay.visible = true
+	else:
+		_nodo_guias_overlay.visible = false
 
 
 func _actualizar_resaltado_seleccion() -> void:
@@ -2502,6 +2725,14 @@ func _actualizar_handles() -> void:
 				var mp: Dictionary = p_info["pared"]
 				var pos := (mp["a"] as Vector2).lerp(mp["b"], float(ai["abertura"]["pos_t"]))
 				buf.caja(Vector3(pos.x, y_h + 1.0, pos.y), Vector3(0.36, 0.36, 0.36), Color.WHITE)
+	elif tipo == "techo":
+		for t: Dictionary in doc.get("techumbres", []):
+			if str(t.get("id", "")) == sid:
+				var pl_t := Datos.obtener_planta(doc, int(t.get("nivel_base", nivel_activo)))
+				var y_t := Datos.y_piso(doc, int(t.get("nivel_base", nivel_activo))) + float(pl_t.get("altura_muro", 2.7)) + 0.12
+				for vp_t: Vector2 in t.get("poligono", PackedVector2Array()):
+					buf.caja(Vector3(vp_t.x, y_t, vp_t.y), Vector3(0.45, 0.28, 0.45), Color.WHITE)
+				break
 	elif categoria == "PARCELA" and subherramienta == "vertices":
 		for vp: Vector2 in doc.get("parcela", {}).get("poligono", PackedVector2Array()):
 			buf.caja(Vector3(vp.x, 0.35, vp.y), Vector3(0.55, 0.35, 0.55), Color.WHITE)

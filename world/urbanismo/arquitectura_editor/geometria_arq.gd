@@ -1052,6 +1052,76 @@ static func _construir_suelos_y_acabados(buf: BufferMalla, pl: Dictionary, y_bas
 			agregar_losa_poligonal(buf, ph, y_base + 0.004, 0.0, col_h, huecos, false)
 
 
+## Construye la malla sólida y las guías sobre la coronación de muros para Techumbres V3.
+## `guias` se renderiza con `no_depth_test = true` para que nunca quede tapada por paredes.
+static func construir_preview_techo_v3(doc: Dictionary, poli_local: PackedVector2Array, tipo: String, pendiente_deg: float, alero: float, orientacion: float, nivel_base: int, valido := true) -> Dictionary:
+	var buf_s := BufferMalla.new()
+	var pts := PackedVector3Array()
+	var cols := PackedColorArray()
+	var pl := Datos.obtener_planta(doc, nivel_base)
+	var y_top := Datos.y_piso(doc, nivel_base) + float(pl.get("altura_muro", 2.7)) + 0.05
+	var col_ln := Color(1.0, 0.84, 0.22, 1.0) if valido else Color(1.0, 0.28, 0.24, 1.0)
+	var col_v := Color(1.0, 0.96, 0.82, 1.0) if valido else Color(1.0, 0.35, 0.30, 1.0)
+
+	for i in poli_local.size():
+		var a := poli_local[i]
+		if i + 1 < poli_local.size():
+			var b := poli_local[i + 1]
+			pts.append(Vector3(a.x, y_top, a.y))
+			pts.append(Vector3(b.x, y_top, b.y))
+			cols.append(col_ln)
+			cols.append(col_ln)
+		# Marcador rombo en cada vértice sobre la pared
+		var r := 0.22
+		for e: Array in [
+			[Vector3(a.x - r, y_top, a.y), Vector3(a.x, y_top, a.y - r)],
+			[Vector3(a.x, y_top, a.y - r), Vector3(a.x + r, y_top, a.y)],
+			[Vector3(a.x + r, y_top, a.y), Vector3(a.x, y_top, a.y + r)],
+			[Vector3(a.x, y_top, a.y + r), Vector3(a.x - r, y_top, a.y)],
+		]:
+			pts.append(e[0])
+			pts.append(e[1])
+			cols.append(col_v)
+			cols.append(col_v)
+
+	if poli_local.size() >= 3:
+		var t_tmp := {
+			"nivel_base": nivel_base,
+			"tipo": tipo,
+			"poligono": poli_local,
+			"automatico": false,
+			"material": "teja",
+			"color": Color(1.0, 0.82, 0.26, Materiales.TIPO_TEJA) if valido else Color(0.95, 0.30, 0.26, Materiales.TIPO_TEJA),
+			"pendiente_deg": pendiente_deg,
+			"alero": alero,
+			"orientacion": orientacion,
+		}
+		_construir_techo(buf_s, doc, t_tmp)
+		# Cerrar visualmente el contorno superior
+		var a0 := poli_local[poli_local.size() - 1]
+		var b0 := poli_local[0]
+		pts.append(Vector3(a0.x, y_top, a0.y))
+		pts.append(Vector3(b0.x, y_top, b0.y))
+		cols.append(col_ln)
+		cols.append(col_ln)
+		# Flecha de dirección de cumbrera
+		var c := Topo.centroide_poligono(poli_local)
+		var d_c := Vector2(cos(orientacion), sin(orientacion)) * 1.8
+		pts.append(Vector3(c.x - d_c.x, y_top + 0.35, c.y - d_c.y))
+		pts.append(Vector3(c.x + d_c.x, y_top + 0.35, c.y + d_c.y))
+		cols.append(Color.WHITE)
+		cols.append(Color.WHITE)
+
+	var mesh_g := ArrayMesh.new()
+	if not pts.is_empty():
+		var arr := []
+		arr.resize(Mesh.ARRAY_MAX)
+		arr[Mesh.ARRAY_VERTEX] = pts
+		arr[Mesh.ARRAY_COLOR] = cols
+		mesh_g.add_surface_from_arrays(Mesh.PRIMITIVE_LINES, arr)
+	return {"solido": buf_s.a_malla(), "guias": mesh_g}
+
+
 ## Capa de visualización técnica: contornos de habitaciones, vértices y aristas de triangulación.
 static func construir_debug_geometria(doc: Dictionary, nivel: int) -> ArrayMesh:
 	var mesh := ArrayMesh.new()
