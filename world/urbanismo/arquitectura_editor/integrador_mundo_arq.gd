@@ -193,7 +193,7 @@ func sincronizar_desde_ciudad() -> void:
 				var doc_v := Datos.desde_json_dict(dj)
 				controlador.instanciar_vivienda_finalizada(doc_v, true)
 				# Asegurar cajas de colisión actualizadas en memoria.
-				reg["cajas_colision"] = RegUrbano.extraer_cajas_colision(doc_v)
+				reg["cajas_colision"] = RegUrbano.extraer_cajas_colision(doc_v, controlador.adaptador.callable_altura())
 				controlador.adaptador.despejar_vegetacion(doc_v, 1.0)
 	c.revision += 1
 

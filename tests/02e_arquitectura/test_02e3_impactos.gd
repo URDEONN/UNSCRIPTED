@@ -95,6 +95,35 @@ func _probar() -> void:
 	for i in 8:
 		m.avanzar(1.0 / 15.0)
 	_exigir((m.coche.centro - p).dot(n) > 1.0, "Paso real después de demoler")
+	# Tramos sobre una pendiente de la comarca elegida por diferencia de cota.
+	var centro := Vector2.ZERO
+	var desnivel := 0.0
+	for x in range(-100, 101, 10):
+		var dy := absf(juego.mapa.altura(x - 8, 50) - juego.mapa.altura(x + 8, 50))
+		if dy > desnivel:
+			desnivel = dy
+			centro = Vector2(x, 50)
+	_exigir(desnivel > 0.4, "Pendiente real en el escenario de cercos")
+	var parcela := Datos.crear_documento("Pendiente", Vector3(centro.x, 0, centro.y), 0, 24, 24, juego.mapa.altura(centro.x, centro.y) + 5.0)
+	for estilo in [0, 1, 7, 8]:
+		parcela.exterior.cercos = [{"id": "cerco", "a": vertices[0], "b": vertices[1], "estilo": estilo, "altura": 1.8}]
+		var registro := Registro.sincronizar_en_ciudad(ciudad, parcela)
+		_exigir(registro.cajas_colision.size() > 1, "Tramo subdividido por juntas")
+		for caja: Dictionary in registro.cajas_colision:
+			_exigir((caja.eje as Vector2).is_normalized() and caja.mitad.x > 0, "Módulo sin degenerar")
+		_impacto(m, centro, Vector2.DOWN, 100, 0.0, "Cerco %d en pendiente" % estilo)
+	Registro.eliminar_de_ciudad(ciudad, parcela.id)
+	# Repetir sobre una esquina de la vivienda y dos apoyos exteriores.
+	Registro.sincronizar_en_ciudad(ciudad, doc)
+	_impacto(m, Datos.local_a_mundo_2d(doc, vertices[0]), n, 60, 0.0, "Esquina tras reconstruir")
+	Registro.eliminar_de_ciudad(ciudad, doc.id)
+	var jardin := Datos.crear_documento("Exterior", t.origin, giro, 26, 26, juego.mapa.altura(p.x, p.y))
+	for tipo: String in ["arbol_nativo", "tendedero", "quincho"]:
+		jardin.exterior.elementos = [Datos.crear_elemento_ext(jardin, tipo, Vector2.ZERO, 0.0)]
+		var registro := Registro.sincronizar_en_ciudad(ciudad, jardin)
+		var apoyo: Dictionary = registro.cajas_colision[0]
+		_impacto(m, apoyo.centro, n, 60, 0.0, tipo)
+	Registro.eliminar_de_ciudad(ciudad, jardin.id)
 	juego.queue_free()
 	await process_frame
 	print("IMPACTOS_02E3 casos=", casos, " fallos=", fallos)

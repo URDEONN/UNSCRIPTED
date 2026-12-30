@@ -6,13 +6,14 @@ class_name RegistroUrbanoArq
 ## colisión vehicular (`conduccion.gd`) sin bloquear patios, porches abiertos ni cobertizos.
 
 const Datos = preload("res://world/urbanismo/arquitectura_editor/datos_arq.gd")
+const Cercos = preload("res://world/urbanismo/arquitectura_editor/cercos_arq.gd")
 const Topo = preload("res://world/urbanismo/arquitectura_editor/topologia_arq.gd")
 ## Extrae cajas orientadas en coordenadas globales XZ + Y base/alto:
 ##  - Paredes divididas por vanos (puertas abiertas y portones abiertos son transitables).
 ##  - Portones cerrados de garaje bloquean el paso.
 ##  - Pilares de porches/cobertizos bloquean solo su sección (el vano queda transitable).
 ##  - Plantas superiores conservan `base = y_piso(nivel)` para permitir paso inferior.
-static func extraer_cajas_colision(doc: Dictionary) -> Array[Dictionary]:
+static func extraer_cajas_colision(doc: Dictionary, altura_fn := Callable()) -> Array[Dictionary]:
 	var cajas: Array[Dictionary] = []
 	var cota_base := float(doc.get("parcela", {}).get("cota_base", 0.0))
 
@@ -27,6 +28,12 @@ static func extraer_cajas_colision(doc: Dictionary) -> Array[Dictionary]:
 					for id: String in hab.get("pared_ids", []):
 						cimentadas[id] = true
 		var espesor := maxf(0.12, float(doc["parcela"].get("altura_cimiento", 0.35)))
+		# La plataforma visual baja hasta 65 cm por debajo del vértice más bajo.
+		if nivel == 0 and not cimentadas.is_empty() and altura_fn.is_valid():
+			for huella: PackedVector2Array in Topo.huella_real_planta(pl, false):
+				for local: Vector2 in huella:
+					var mundo := Datos.local_a_mundo_2d(doc, local)
+					espesor = maxf(espesor, cota_base - float(altura_fn.call(mundo.x, mundo.y)) + 0.65)
 		var aberturas: Array = pl.get("aberturas", [])
 		for pared: Dictionary in pl.get("paredes", []):
 			var pid := str(pared.get("id", ""))
@@ -112,6 +119,8 @@ static func extraer_cajas_colision(doc: Dictionary) -> Array[Dictionary]:
 		var l_e := maxf(0.32, float(el.get("largo", 1.2)))
 		var h_e := maxf(0.18, float(el.get("alto", 0.8)))
 		var eje_el := Vector2.from_angle(giro_base + rot)
+		var centro_ext := Datos.local_a_mundo_2d(doc, c_l)
+		var suelo_ext := float(altura_fn.call(centro_ext.x, centro_ext.y)) if altura_fn.is_valid() else cota_base - 0.32
 
 		if tipo_e == "terraza" and h_e <= 0.35:
 			continue
@@ -129,20 +138,20 @@ static func extraer_cajas_colision(doc: Dictionary) -> Array[Dictionary]:
 					"centro": p_w,
 					"eje": eje_el,
 					"mitad": Vector2(0.12, 0.12),
-					"base": cota_base - 0.32,
+					"base": suelo_ext,
 					"alto": alto_p,
 					"tipo": "pilar",
 					"nivel": 0,
 				})
 			if tipo_e == "quincho":
 				# Bloque trasero macizo de parrilla y mesón.
-				var p_parr := Datos.local_a_mundo_2d(doc, c_l + Vector2(0.005 * w_e, -0.24 * l_e).rotated(rot))
+				var p_parr := Datos.local_a_mundo_2d(doc, c_l + Vector2(0.0, -0.24 * l_e).rotated(rot))
 				cajas.append({
 					"centro": p_parr,
 					"eje": eje_el,
-					"mitad": Vector2(w_e * 0.425, 0.38),
-					"base": cota_base - 0.32,
-					"alto": 2.2,
+					"mitad": Vector2(w_e * 0.42, 0.39),
+					"base": suelo_ext,
+					"alto": 1.9,
 					"tipo": "elemento_ext",
 					"nivel": 0,
 				})
@@ -154,40 +163,56 @@ static func extraer_cajas_colision(doc: Dictionary) -> Array[Dictionary]:
 					"centro": pt_w,
 					"eje": eje_el,
 					"mitad": Vector2(0.14, 0.14),
-					"base": cota_base - 0.32,
+					"base": suelo_ext,
 					"alto": maxf(1.8, h_e),
 					"tipo": "poste_ext",
 					"nivel": 0,
 				})
 		elif tipo_e in ["arbol_nativo", "arbol_frutal"]:
-			var pa_w := Datos.local_a_mundo_2d(doc, c_l)
 			cajas.append({
-				"centro": pa_w,
+				"centro": centro_ext,
 				"eje": eje_el,
 				"mitad": Vector2(0.28, 0.28),
-				"base": cota_base - 0.32,
+				"base": suelo_ext,
 				"alto": maxf(2.4, h_e),
 				"tipo": "tronco_jardin",
 				"nivel": 0,
 			})
 		else:
 			# Jardinera, piscina, arbusto, maceta, banca, farol, buzón o terraza elevada.
-			var pe_w := Datos.local_a_mundo_2d(doc, c_l)
 			var alto_obs := maxf(0.85, h_e)
 			cajas.append({
-				"centro": pe_w,
+				"centro": centro_ext,
 				"eje": eje_el,
 				"mitad": Vector2(maxf(0.22, w_e * 0.5), maxf(0.22, l_e * 0.5)),
-				"base": cota_base - 0.32,
+				"base": suelo_ext,
 				"alto": alto_obs,
 				"tipo": "elemento_ext",
 				"nivel": 0,
+			})
+	# Mismo despiece modular que la malla. Medir ambos extremos de cada panel
+	# evita proyectar la altura del poste más alto a lo largo del cerco completo.
+	for tramo: Dictionary in doc.get("exterior", {}).get("cercos", []):
+		if not Cercos.Cierres.es_estilo(int(tramo.estilo)) or (tramo.a as Vector2).distance_to(tramo.b) < 0.1:
+			continue
+		for pieza: Dictionary in Cercos.planificar(tramo):
+			if pieza.tipo not in ["modulo", "abertura"]:
+				continue
+			var pa := Datos.local_a_mundo_2d(doc, Vector2(pieza.a.x, pieza.a.z))
+			var pb := Datos.local_a_mundo_2d(doc, Vector2(pieza.b.x, pieza.b.z))
+			var ya := float(altura_fn.call(pa.x, pa.y)) if altura_fn.is_valid() else cota_base
+			var yb := float(altura_fn.call(pb.x, pb.y)) if altura_fn.is_valid() else cota_base
+			cajas.append({
+				"centro": (pa + pb) * 0.5, "eje": pa.direction_to(pb),
+				"mitad": Vector2(pa.distance_to(pb) * 0.5, 0.07),
+				"base": minf(ya, yb), "alto": absf(ya - yb) + float(tramo.altura),
+				"tipo": "cerco", "nivel": 0,
 			})
 	return cajas
 
 
 ## Construye el registro urbano completo y serializable para `ciudad.viviendas_personalizadas`.
-static func construir_registro_urbano(doc: Dictionary) -> Dictionary:
+static func construir_registro_urbano(doc: Dictionary, altura_fn := Callable()) -> Dictionary:
 	var par: Dictionary = doc.get("parcela", {})
 	var doc_id := str(doc.get("id", "viv"))
 	var ori: Vector3 = par.get("origen_mundo", Vector3.ZERO)
@@ -264,13 +289,16 @@ static func construir_registro_urbano(doc: Dictionary) -> Dictionary:
 		"modo_nivelacion": str(par.get("modo_nivelacion", "cimientos")),
 		"radier_activo": bool(par.get("radier_activo", false)),
 		"terreno_op_ids": (par.get("terreno_op_ids", []) as Array).duplicate(),
-		"cajas_colision": extraer_cajas_colision(doc),
+		"cajas_colision": extraer_cajas_colision(doc, altura_fn),
 		"doc_json": Datos.a_json_dict(doc),
 	}
 
 
 static func sincronizar_en_ciudad(ciudad: RefCounted, doc: Dictionary) -> Dictionary:
-	var reg := construir_registro_urbano(doc)
+	var altura_fn := Callable()
+	if ciudad != null and "mapa" in ciudad and ciudad.mapa != null:
+		altura_fn = Callable(ciudad.mapa, "altura")
+	var reg := construir_registro_urbano(doc, altura_fn)
 	if ciudad != null and ciudad.has_method("registrar_vivienda_personalizada"):
 		ciudad.call("registrar_vivienda_personalizada", reg)
 	return reg
