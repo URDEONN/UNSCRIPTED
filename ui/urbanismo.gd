@@ -1905,6 +1905,15 @@ func entrada(e: InputEvent) -> bool:
 			cancelar()
 			return true
 		if e.pressed and e.button_index==MOUSE_BUTTON_LEFT and not e.double_click and not e.is_echo():
+			if modo == 0 and juego._seleccionar(e.position):
+				sel_entidad = {}
+				seleccion = -1
+				vereda_editando = false
+				vereda_tmp_cfg.clear()
+				prolongacion = Vector2.INF
+				_pendiente_confirmar_borrado.clear()
+				elegir(0)
+				return true
 			var p := punto(e.position)
 			if p.is_finite():
 				if modo==SUELO:

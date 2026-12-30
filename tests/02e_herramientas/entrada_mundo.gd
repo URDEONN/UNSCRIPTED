@@ -188,8 +188,6 @@ func _probar_estado(gestor: Gestor, cierres: Doble) -> void:
 
 
 func _probar_conduccion(gestor: Gestor, arquitectura: Doble) -> void:
-	await _tecla(KEY_B)
-	_comprobar(not _juego.editor.visible and gestor.herramienta_activa().is_empty(), "Cerrar la barra desactiva la herramienta original")
 	var id := -1
 	for indice in _juego.flota.coches.size():
 		if _juego.flota.coches[indice].visible and not _juego.trafico.esta_en_reserva(indice):
@@ -200,7 +198,13 @@ func _probar_conduccion(gestor: Gestor, arquitectura: Doble) -> void:
 	var coche := _juego.flota.coches[id]
 	_enfocar(Vector2(coche.position.x, coche.position.z), 30.0)
 	await _cuadros()
-	await _clic(_pantalla(coche.to_global(coche.get_aabb().get_center())))
+	var pantalla := _pantalla(coche.to_global(coche.get_aabb().get_center()))
+	await _clic(pantalla)
+	_comprobar(_juego.editor.visible and _juego.seleccionado >= 0 and _juego.editor.sel_entidad.is_empty(),
+		"Elegir inspecciona vehículos sin dejar una selección vial simultánea")
+	await _tecla(KEY_B)
+	_comprobar(not _juego.editor.visible and gestor.herramienta_activa().is_empty(), "Cerrar la barra desactiva la herramienta original")
+	await _clic(pantalla)
 	_comprobar(_juego.seleccionado >= 0, "El mundo selecciona vehículos tras cerrar construcción")
 	gestor.activar(Gestor.ARQUITECTURA)
 	await _tecla(KEY_F)

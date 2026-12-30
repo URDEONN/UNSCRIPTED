@@ -652,7 +652,8 @@ func _unhandled_input(e: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			return
 		if gestor_herramientas.procesar_evento(e):
-			if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT and seleccionado >= 0:
+			var inspeccion_original := gestor_herramientas.herramienta_activa() == GestorHerramientasConstruccion.VIAL and editor.modo == 0
+			if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT and seleccionado >= 0 and not inspeccion_original:
 				seleccionado = -1
 				if menu.aviso.text.ends_with("F para conducir"):
 					menu.aviso.hide()
