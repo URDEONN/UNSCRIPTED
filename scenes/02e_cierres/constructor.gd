@@ -1,18 +1,20 @@
 extends Node
-## Escena de integración 02E-B: constructor interactivo de cierres.
+## Escena de integración 02E-B/02E.1-B: constructor interactivo de cierres.
 ##
 ## Instancia la escena rural real y activa el controlador en tiempo de
 ## ejecución, sin modificar scenes/main ni la persistencia central.
 ##
 ## Uso:
 ##   - Tecla F9 (o `-- --cierres` al lanzar): alterna el constructor.
+##   - `-- --cierres-diag`: activa el diagnóstico de entrada/proyección.
 ##   - Dentro del constructor: clic izquierdo traza, Enter/doble clic
-##     confirma, Esc cancela, Suprimir elimina la selección, Ctrl+Z/Y
-##     deshace/rehace, R rota, V alterna el ajuste a cuadrícula.
+##     confirma, Esc cancela, Suprimir elimina, Ctrl+Z/Y deshace/rehace,
+##     R rota, V alterna el ajuste, ` (tilde) alterna el diagnóstico.
 ##
-## Contexto entregado al controlador (contrato B8):
-##   juego, mundo, camara, terreno (Comarca), interfaz, material,
-##   proveedor_parcelas, proveedor_obstaculos, proveedor_cierres.
+## Contexto entregado al controlador (contrato B8/B6):
+##   juego, mundo, camara, terreno, interfaz, material,
+##   proveedor_parcelas, proveedor_obstaculos, proveedor_cierres,
+##   proyectar_cursor, altura_terreno, entrada_gestionada.
 
 const CierresCtrl = preload("res://world/urbanismo/cierres/controlador.gd")
 
@@ -38,9 +40,18 @@ func _ready() -> void:
 		"proveedor_parcelas": _parcelas,
 		"proveedor_obstaculos": _obstaculos,
 		"proveedor_cierres": func() -> Array: return [],
+		"proyectar_cursor": _proyectar_cursor,
+		"altura_terreno": func(x: float, z: float) -> float:
+			return float(juego.mapa.altura(x, z)) if juego and juego.get("mapa") else 0.0,
+		"entrada_gestionada": false,
+		"diagnostico": "--cierres-diag" in OS.get_cmdline_user_args(),
 	}
-	if "--cierres" in OS.get_cmdline_user_args():
+	var args := OS.get_cmdline_user_args()
+	if "--cierres" in args or "--catalogo" in args:
 		activar()
+		# Modo Catálogo del lanzador: resalta el panel de materiales.
+		if "--catalogo" in args and ctrl.has_method("fijar_modo_trazado"):
+			ctrl.fijar_modo_trazado("linea")
 
 
 func _material_juego() -> Material:
@@ -48,6 +59,23 @@ func _material_juego() -> Material:
 	if ed and ed.get("fabrica"):
 		return ed.fabrica.material
 	return null
+
+
+## Proyección compartida del cursor (contrato B6): recibe Vector2 en
+## coordenadas de ventana y devuelve {valido, posicion, normal}.
+func _proyectar_cursor(pos: Vector2) -> Dictionary:
+	var rect: Rect2 = juego.lienzo.get_global_rect() if juego.get("lienzo") is Control else Rect2()
+	if rect.size.x <= 0.0 or not rect.has_point(pos):
+		return {"valido": false, "posicion": Vector3.INF, "normal": Vector3.UP}
+	var uv := (pos - rect.position) / rect.size * Vector2(juego.mundo.size)
+	var a: Vector3 = juego.camara.project_ray_origin(uv)
+	var r: Vector3 = juego.camara.project_ray_normal(uv)
+	if absf(r.y) < 0.001:
+		return {"valido": false, "posicion": Vector3.INF, "normal": r}
+	var p := a
+	for i in 8:
+		p = a + r * ((float(juego.mapa.altura(p.x, p.z)) - a.y) / r.y)
+	return {"valido": true, "posicion": p, "normal": r}
 
 
 ## Parcelas/obras de la ciudad real (adaptador B5, sin tocar ciudad.gd).

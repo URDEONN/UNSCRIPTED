@@ -21,6 +21,7 @@ signal estado_cambiado()
 signal construccion_confirmada(datos: Dictionary)
 signal seleccion_cambiada(datos: Dictionary)
 signal cancelacion_solicitada()
+signal mensaje_estado(texto: String, nivel: String)
 
 const Cierres = preload("res://world/urbanismo/cierres/cierres_modulares.gd")
 const Catalogo = preload("res://world/urbanismo/cierres/catalogo.gd")
@@ -49,28 +50,43 @@ var _activo := false
 var _grupo: Node3D
 var _fantasma: MeshInstance3D
 var _nivel_mesh: MeshInstance3D
+var _marca: MeshInstance3D
 var _panel: Control
 var _material: Material
 var _mat_fantasma: StandardMaterial3D
 
 var _item: Dictionary = {}
 var _override: Dictionary = {}       ## modo/ajuste impuestos sobre el elemento
-var _modo_trazado := TRAZ_POLILINEA
+var _modo_trazado := TRAZ_LINEA
 var _puntos: Array[Vector2] = []       ## borrador de trazado (XZ mundo)
 var _cursor := Vector2.INF             ## punto bajo el ratÃ³n
 var _trazando := false
 var _es_doblectick := false
 var _rect_ini := Vector2.INF
 var _arrastrando_linea := false
+var _press_pos := Vector2.ZERO
+var _press_mundo := Vector2.INF
 
 var _cierres: Array[Node3D] = []       ## nodos confirmados
 var _puertas: Array[Node3D] = []
 var _seleccion: Node3D = null
+var _vertice_sel := -1
+var _nodo_editando: Node3D = null
+var _arrastrando_vertice := false
 var _historial_deshacer: Array = []
 var _historial_rehacer: Array = []
 var _prox_id := 1
 var _ultimo_reporte: Dictionary = {}
 var _aviso := ""
+var _firma_fantasma := ""
+var _fantasma_ts := 0
+var _previa_ts := 0
+var _previa_pos := Vector2.INF
+var _obstaculos_cache: Array = []
+var _obstaculos_ts := 0
+var _editor_estaba_visible := false
+var _diagnostico := false
+var _diag: Label = null
 
 
 func _init() -> void:
@@ -98,6 +114,22 @@ func _init() -> void:
 	_nivel_mesh.material_override = mat_n
 	_nivel_mesh.visible = false
 	_grupo.add_child(_nivel_mesh)
+	# Marcador de cursor: caja plana bajo el ratón, visible al seleccionar
+	# un elemento y durante la edición de vértices.
+	_marca = MeshInstance3D.new()
+	_marca.name = "MarcaCursor"
+	_marca.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.34, 0.04, 0.34)
+	_marca.mesh = bm
+	var mat_m := StandardMaterial3D.new()
+	mat_m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat_m.albedo_color = Color(1.0, 0.72, 0.15, 0.85)
+	mat_m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat_m.no_depth_test = true
+	_marca.material_override = mat_m
+	_marca.visible = false
+	_grupo.add_child(_marca)
 
 
 # ---------------------------------------------------------------------------
@@ -131,8 +163,24 @@ func activar(contexto: Dictionary) -> void:
 		add_child(_panel)
 	_panel.vincular(self)
 	_panel.aplicar_catalogo(Catalogo.items())
+	# Ocultar el editor urbanístico mientras el constructor está activo:
+	# evita que "Elegir" consuma clics y elimina la competencia visual.
+	# Se restaura exactamente como estaba al desactivar.
+	_editor_estaba_visible = false
+	var ed2: Variant = _ctx.get("juego")
+	if ed2:
+		var editor: Variant = ed2.get("editor")
+		if editor is CanvasItem and editor.visible:
+			editor.hide()
+			_editor_estaba_visible = true
+	# Diagnóstico temporal (tecla ` o ctx["diagnostico"]).
+	_diagnostico = bool(_ctx.get("diagnostico", false)) \
+		or "--cierres-diag" in OS.get_cmdline_user_args()
+	if _diagnostico:
+		_crear_diag()
 	_activo = true
 	estado_cambiado.emit()
+	mensaje_estado.emit("Constructor de cierres activo · F9 para salir", "info")
 
 
 func desactivar() -> void:
@@ -141,6 +189,9 @@ func desactivar() -> void:
 	_activo = false
 	_trazando = false
 	_puntos.clear()
+	_vertice_sel = -1
+	_nodo_editando = null
+	_arrastrando_vertice = false
 	if is_instance_valid(_panel):
 		_panel.queue_free()
 		_panel = null
@@ -148,8 +199,23 @@ func desactivar() -> void:
 		_fantasma.visible = false
 	if is_instance_valid(_nivel_mesh):
 		_nivel_mesh.visible = false
+	if is_instance_valid(_marca):
+		_marca.visible = false
+	if is_instance_valid(_diag):
+		_diag.queue_free()
+		_diag = null
+	# Restaurar el editor urbanístico si lo habíamos ocultado.
+	if _editor_estaba_visible:
+		_editor_estaba_visible = false
+		var ed3: Variant = _ctx.get("juego")
+		if ed3:
+			var editor: Variant = ed3.get("editor")
+			if editor is CanvasItem:
+				editor.show()
+	_diagnostico = false
 	_cerrar_trazado()
 	estado_cambiado.emit()
+	mensaje_estado.emit("Constructor de cierres cerrado", "info")
 
 
 func esta_activo() -> bool:
@@ -175,10 +241,12 @@ func elegir_item(id_o_clave: Variant) -> void:
 		_modo_trazado = TRAZ_PUERTA if str(_item.acceso.tipo).begins_with("peatonal") else TRAZ_PORTON
 		_aviso = "Coloca la abertura sobre un cierre existente o traza uno nuevo."
 	else:
-		_modo_trazado = TRAZ_POLILINEA
-	_aviso = "Elemente: " + str(_item.nombre)
+		_modo_trazado = TRAZ_LINEA
+	_aviso = "Elemento: " + str(_item.nombre)
+	_cancelar_borrador()
 	_actualizar_fantasma()
 	estado_cambiado.emit()
+	mensaje_estado.emit(_aviso, "info")
 
 
 func modo_trazado() -> String:
@@ -187,9 +255,10 @@ func modo_trazado() -> String:
 
 func fijar_modo_trazado(m: String) -> void:
 	_modo_trazado = m
-	_puntos.clear()
-	_trazando = false
+	_cancelar_borrador()
+	_rect_ini = Vector2.INF
 	_actualizar_fantasma()
+	estado_cambiado.emit()
 
 
 func fijar_opcion(clave: String, valor: Variant) -> void:
@@ -224,14 +293,31 @@ func rehacer() -> void:
 
 
 func cancelar() -> void:
-	if _trazando or not _puntos.is_empty():
+	cancelar_operacion()
+
+
+## Cancela la operación en curso (trazado, selección de vértice o selección).
+func cancelar_operacion() -> void:
+	if _trazando or not _puntos.is_empty() or _rect_ini.is_finite():
 		_trazando = false
 		_puntos.clear()
+		_rect_ini = Vector2.INF
 		_cerrar_trazado()
+		_aviso = "Trazado cancelado."
+		mensaje_estado.emit(_aviso, "info")
 		cancelacion_solicitada.emit()
+	elif _arrastrando_vertice or _vertice_sel >= 0:
+		_arrastrando_vertice = false
+		_vertice_sel = -1
+		_nodo_editando = null
+		_aviso = "Edición de vértice cancelada."
+		mensaje_estado.emit(_aviso, "info")
 	elif _seleccion:
 		_seleccion = null
 		seleccion_cambiada.emit({})
+	else:
+		_aviso = "Nada que cancelar."
+		mensaje_estado.emit(_aviso, "info")
 
 
 func eliminar_seleccion() -> bool:
@@ -439,6 +525,11 @@ func colisiones_solidas() -> Array:
 # ---------------------------------------------------------------------------
 
 func _altura(x: float, z: float) -> float:
+	# 1) Callable dedicado del contexto compartido (B6).
+	var afn: Variant = _ctx.get("altura_terreno")
+	if afn is Callable and afn.is_valid():
+		return float(afn.call(x, z))
+	# 2) Terreno del contexto: Comarca.altura, Callable u objeto con _muestra.
 	var t: Variant = _ctx.get("terreno")
 	if t == null:
 		return 0.0
@@ -464,11 +555,20 @@ func _lienzo_rect() -> Rect2:
 
 ## Punto de terreno bajo una posiciÃ³n de pantalla (Vector2 en pÃ­xeles).
 func punto_mouse(pos: Vector2) -> Vector2:
-	var cam: Camera3D = _ctx.get("camara")
-	if cam == null:
-		return Vector2.INF
 	var rect := _lienzo_rect()
 	if not rect.has_point(pos):
+		return Vector2.INF
+	# 1) Proyector externo del gestor de herramientas (contrato B6).
+	var proy: Variant = _ctx.get("proyectar_cursor")
+	if proy is Callable and proy.is_valid():
+		var r: Variant = proy.call(pos)
+		if r is Dictionary and bool(r.get("valido", false)):
+			var p3: Variant = r.get("posicion", Vector3.INF)
+			if p3 is Vector3 and p3.is_finite():
+				return Vector2(p3.x, p3.z)
+	# 2) Proyección propia: rayo de cámara + altura procedural real.
+	var cam: Camera3D = _ctx.get("camara")
+	if cam == null:
 		return Vector2.INF
 	var mundo_size := Vector2(512, 512)
 	var juego: Node = _ctx.get("juego")
@@ -476,12 +576,12 @@ func punto_mouse(pos: Vector2) -> Vector2:
 		mundo_size = Vector2(juego.mundo.size)
 	var uv := (pos - rect.position) / rect.size * mundo_size
 	var a := cam.project_ray_origin(uv)
-	var r := cam.project_ray_normal(uv)
-	if absf(r.y) < 0.001:
+	var r2 := cam.project_ray_normal(uv)
+	if absf(r2.y) < 0.001:
 		return Vector2.INF
 	var p := a
 	for i in 8:
-		p = a + r * ((_altura(p.x, p.z) - a.y) / r.y)
+		p = a + r2 * ((_altura(p.x, p.z) - a.y) / r2.y)
 	return Vector2(p.x, p.z)
 
 
@@ -489,21 +589,49 @@ func punto_mouse(pos: Vector2) -> Vector2:
 # Entrada.
 # ---------------------------------------------------------------------------
 
+## Entrada propia (adaptador local cuando no hay gestor central, B6).
 func _input(e: InputEvent) -> void:
-	if not _activo:
+	if not _activo or bool(_ctx.get("entrada_gestionada", false)):
 		return
+	if procesar_evento(e):
+		get_viewport().set_input_as_handled()
+
+
+## Procesa un evento de entrada. Devuelve true solo si lo consumió.
+## Es el punto de entrada del contrato compartido (gestor de herramientas).
+func procesar_evento(e: InputEvent) -> bool:
+	if not _activo or _entrada_bloqueada():
+		return false
 	# La UI del panel consume sus propios eventos.
 	if _panel and is_instance_valid(_panel) and _panel.get_global_rect().has_point(_pos_evento(e)):
-		return
+		return false
 	if e is InputEventKey and e.pressed and not e.echo:
-		if _tecla(e):
-			get_viewport().set_input_as_handled()
-	elif e is InputEventMouseButton:
-		if _raton(e):
-			get_viewport().set_input_as_handled()
-	elif e is InputEventMouseMotion:
-		if _movimiento(e):
-			get_viewport().set_input_as_handled()
+		return _tecla(e)
+	if e is InputEventMouseButton:
+		return _raton(e)
+	if e is InputEventMouseMotion:
+		return _movimiento(e)
+	return false
+
+
+## true cuando otro sistema está usando la entrada (menú, laboratorio,
+## conducción, edición de texto). En ese caso no procesamos nada.
+func _entrada_bloqueada() -> bool:
+	var j: Variant = _ctx.get("juego")
+	if j == null:
+		return false
+	var menu: Variant = j.get("menu")
+	if menu is CanvasItem and menu.visible:
+		return true
+	var lab: Variant = j.get("lab")
+	if lab is CanvasItem and lab.visible:
+		return true
+	var trafico: Variant = j.get("trafico")
+	if trafico != null and trafico.get("conductor") != null:
+		return true
+	if get_viewport().gui_get_focus_owner() is LineEdit:
+		return true
+	return false
 
 
 func _pos_evento(e: InputEvent) -> Vector2:
@@ -520,6 +648,14 @@ func _tecla(e: InputEventKey) -> bool:
 		KEY_ESCAPE:
 			cancelar()
 			return true
+		KEY_QUOTELEFT:
+			_diagnostico = not _diagnostico
+			if _diagnostico:
+				_crear_diag()
+			elif is_instance_valid(_diag):
+				_diag.queue_free()
+				_diag = null
+			return true
 		KEY_ENTER, KEY_KP_ENTER:
 			if _trazando:
 				_finalizar_trazado()
@@ -529,7 +665,12 @@ func _tecla(e: InputEventKey) -> bool:
 				_puntos.pop_back()
 				_actualizar_fantasma()
 				return true
+			if _vertice_sel >= 0 and is_instance_valid(_nodo_editando):
+				return _eliminar_vertice()
+			return false
 		KEY_DELETE:
+			if _vertice_sel >= 0 and is_instance_valid(_nodo_editando):
+				return _eliminar_vertice()
 			return eliminar_seleccion()
 		KEY_Z:
 			if e.ctrl_pressed:
@@ -543,13 +684,16 @@ func _tecla(e: InputEventKey) -> bool:
 				rehacer()
 				return true
 		KEY_R:
-			# R rota elementos de acceso colocados (no durante trazado).
+			# R rota el cierre seleccionado (no durante trazado).
 			if not _trazando and _seleccion:
 				_rotar_seleccion(15.0 if e.shift_pressed else -15.0)
 				return true
 		KEY_V:
-			# Alternar modo de ajuste automÃ¡tico (snap a grid de 1 m).
+			# Alternar modo de ajuste automático (snap a grid de 0.5 m).
 			fijar_opcion("ajuste", not bool(_opciones_actuales().get("ajuste", true)))
+			return true
+		KEY_B:
+			# Evita que el editor urbanístico se reabra mientras construimos.
 			return true
 	return false
 
@@ -559,11 +703,24 @@ func _raton(e: InputEventMouseButton) -> bool:
 	match e.button_index:
 		MOUSE_BUTTON_LEFT:
 			if not e.pressed:
+				# Soltar tras arrastrar vértice: aplicar movimiento una vez.
+				if _arrastrando_vertice:
+					_arrastrando_vertice = false
+					if pos.is_finite():
+						_aplicar_vertice(pos)
+					_vertice_sel = -1
+					_nodo_editando = null
+					return true
 				if _arrastrando_linea and _modo_trazado == TRAZ_LINEA and _trazando:
 					_arrastrando_linea = false
-					# Soltar confirma el tramo si hubo arrastre real.
-					if _puntos.size() == 1 and _cursor.is_finite() and _cursor.distance_to(_puntos[0]) > 0.3:
-						_puntos.append(_cursor)
+					# Arrastre real (umbrales en metros y píxeles) confirma el tramo.
+					var arrastrado := _cursor.is_finite() and _puntos.size() == 1 \
+						and _cursor.distance_to(_puntos[0]) > 0.3
+					if not arrastrado and _press_pos.is_finite():
+						arrastrado = e.position.distance_to(_press_pos) > 6.0
+					if arrastrado and _puntos.size() == 1:
+						if _cursor.is_finite():
+							_puntos.append(_cursor)
 						_finalizar_trazado()
 						return true
 					# Clic sin arrastre: queda el punto inicial para el siguiente clic.
@@ -574,11 +731,18 @@ func _raton(e: InputEventMouseButton) -> bool:
 					_finalizar_trazado()
 					return true
 				return false
-			if _modo_trazado == TRAZ_SELECCION or (not _trazando and _modo_trazado not in [TRAZ_LINEA, TRAZ_PUERTA, TRAZ_PORTON]):
-				return _clic_seleccion(pos)
+			_press_pos = e.position
+			_press_mundo = pos
+			if _modo_trazado in [TRAZ_SELECCION, TRAZ_EDITAR]:
+				return _clic_edicion(pos)
 			return _clic_trazado(pos)
 		MOUSE_BUTTON_RIGHT:
 			if e.pressed:
+				if _arrastrando_vertice:
+					_arrastrando_vertice = false
+					_vertice_sel = -1
+					_nodo_editando = null
+					return true
 				if _trazando and not _puntos.is_empty():
 					_puntos.pop_back()
 					_actualizar_fantasma()
@@ -589,15 +753,100 @@ func _raton(e: InputEventMouseButton) -> bool:
 	return false
 
 
+## El movimiento nunca se consume: la cámara debe seguir siendo arrastrable
+## con el botón central mientras el constructor está activo.
 func _movimiento(e: InputEventMouseMotion) -> bool:
-	if not _trazando:
+	var pos := punto_mouse(e.position)
+	if not pos.is_finite():
 		return false
-	_cursor = punto_mouse(e.position)
-	if _arrastrando_linea and _modo_trazado == TRAZ_LINEA and _puntos.size() == 1 and _cursor.is_finite():
-		_actualizar_fantasma()
-		return true
+	_cursor = pos
+	# Arrastre de vértice: solo mover el marcador (la malla se reconstruye
+	# una vez al soltar, para no regenerar geometría por cada píxel).
+	if _arrastrando_vertice and is_instance_valid(_nodo_editando):
+		_actualizar_marca(pos)
+		return false
+	if not _trazando:
+		# Previsualización bajo el cursor con un elemento elegido.
+		if not _item.is_empty() and not Catalogo.es_acceso(_item):
+			_actualizar_previa_suelta()
+			return false
+		if _seleccion:
+			_actualizar_marca_seleccion()
+			return false
+		return false
 	_actualizar_fantasma()
-	return true
+	return false
+
+
+# ---------------------------------------------------------------------------
+# Marcador y previsualización sin trazado.
+# ---------------------------------------------------------------------------
+
+func _actualizar_marca(pos: Vector2) -> void:
+	if not is_instance_valid(_marca):
+		return
+	_marca.visible = true
+	_marca.position = Vector3(pos.x, _altura(pos.x, pos.y) + 0.06, pos.y)
+
+
+func _actualizar_marca_seleccion() -> void:
+	if not is_instance_valid(_marca) or not is_instance_valid(_seleccion):
+		return
+	var pts := _puntos_de(_seleccion)
+	if pts.is_empty():
+		_marca.visible = false
+		return
+	# Resaltar el vértice seleccionado, si lo hay.
+	if _vertice_sel >= 0 and _vertice_sel < pts.size():
+		var v: Vector2 = pts[_vertice_sel]
+		_marca.visible = true
+		_marca.position = Vector3(v.x, _altura(v.x, v.y) + 0.12, v.y)
+		_marca.scale = Vector3(1.6, 1.0, 1.6)
+	else:
+		_marca.visible = true
+		_marca.scale = Vector3.ONE
+		var c := Vector2.ZERO
+		for p: Vector2 in pts:
+			c += p
+		c /= pts.size()
+		_marca.position = Vector3(c.x, _altura(c.x, c.y) + 0.10, c.y)
+
+
+## Antes del primer clic: muestra el marcador y, en modo línea, una pieza
+## nominal de 4 m que sigue al cursor para que la herramienta se sienta viva.
+func _actualizar_previa_suelta() -> void:
+	if not is_instance_valid(_marca):
+		return
+	_marca.visible = true
+	_marca.scale = Vector3.ONE
+	_marca.position = Vector3(_cursor.x, _altura(_cursor.x, _cursor.y) + 0.06, _cursor.y)
+	if _modo_trazado != TRAZ_LINEA:
+		_fantasma.visible = false
+		return
+	# La pieza nominal de 4 m se reconstruye como máximo cada 60 ms.
+	var ahora := Time.get_ticks_msec()
+	if ahora - _previa_ts < 60 and _previa_pos.distance_to(_cursor) < 0.4:
+		return
+	_previa_ts = ahora
+	_previa_pos = _cursor
+	var dir := _direccion_camara()
+	var pts2 := [_cursor, _cursor + dir * 4.0]
+	var prep := _preparar(pts2)
+	var g := Geo.new()
+	Cierres.trazar(g, prep.get("puntos", []), int(_item.estilo), prep.get("opciones", {}))
+	_fantasma.mesh = _malla_segura(g)
+	_fantasma.visible = true
+	_mat_fantasma.albedo_color = Color(0.45, 0.95, 0.5, 0.30)
+
+
+## Dirección horizontal hacia donde mira la cámara (para la pieza nominal).
+func _direccion_camara() -> Vector2:
+	var cam: Camera3D = _ctx.get("camara")
+	if cam == null:
+		return Vector2.RIGHT
+	var f := -cam.global_transform.basis.z
+	var d := Vector2(f.x, f.z)
+	return d.normalized() if d.length() > 0.05 else Vector2.RIGHT
 
 
 # ---------------------------------------------------------------------------
@@ -631,8 +880,10 @@ func _clic_trazado(pos: Vector2) -> bool:
 			else:
 				var a := _rect_ini
 				var b := pos
-				_puntos = [Vector2(minf(a.x, b.x), minf(a.y, b.y)), Vector2(maxf(a.x, b.x), minf(a.y, b.y)),
-					Vector2(maxf(a.x, b.x), maxf(a.y, b.y)), Vector2(minf(a.x, b.x), maxf(a.y, b.y))]
+				var c00 := Vector2(minf(a.x, b.x), minf(a.y, b.y))
+				_puntos = [c00, Vector2(maxf(a.x, b.x), minf(a.y, b.y)),
+					Vector2(maxf(a.x, b.x), maxf(a.y, b.y)), Vector2(minf(a.x, b.x), maxf(a.y, b.y)),
+					c00]
 				_finalizar_trazado()
 			return true
 		TRAZ_PUERTA, TRAZ_PORTON:
@@ -660,7 +911,7 @@ func _clic_trazado(pos: Vector2) -> bool:
 
 func _clic_seleccion(pos: Vector2) -> bool:
 	if not pos.is_finite():
-		return false
+		return true
 	var mejor: Node3D = null
 	var mejor_d := 1.4
 	for n: Node3D in _cierres:
@@ -670,11 +921,228 @@ func _clic_seleccion(pos: Vector2) -> bool:
 			mejor = n
 	if mejor:
 		_seleccion = mejor
+		_vertice_sel = -1
+		_nodo_editando = null
 		seleccion_cambiada.emit(_exportar_nodo(mejor))
+		mensaje_estado.emit("Cierre #%d seleccionado · arrastra un vértice para moverlo" % _id_de(mejor), "ok")
 		return true
 	_seleccion = null
+	_vertice_sel = -1
+	_nodo_editando = null
 	seleccion_cambiada.emit({})
-	return false
+	return true
+
+
+## Clic en modo Seleccionar/Editar: elige cierre, vértice o inserta punto.
+func _clic_edicion(pos: Vector2) -> bool:
+	if not pos.is_finite():
+		return true
+	# 1) ¿Clic sobre un vértice del cierre seleccionado? → arrastrar.
+	if is_instance_valid(_seleccion):
+		var vi := _vertice_cercano(pos, _seleccion, 0.8)
+		if vi >= 0:
+			_vertice_sel = vi
+			_nodo_editando = _seleccion
+			_arrastrando_vertice = true
+			_actualizar_marca(pos)
+			mensaje_estado.emit("Vértice %d · arrastra para mover · Supr elimina" % vi, "info")
+			return true
+		# 2) En modo Editar, clic sobre un segmento inserta un punto.
+		if _modo_trazado == TRAZ_EDITAR:
+			var ins := _segmento_cercano(pos, _seleccion, 0.7)
+			if ins.size() >= 2:
+				_insertar_vertice(_seleccion, int(ins[0]), float(ins[1]))
+				return true
+	# 3) ¿Clic sobre otro cierre? → seleccionarlo.
+	var mejor: Node3D = null
+	var mejor_d := 1.4
+	for n: Node3D in _cierres:
+		var d := _distancia_polilinea(pos, _puntos_de(n))
+		if d < mejor_d:
+			mejor_d = d
+			mejor = n
+	if mejor and mejor != _seleccion:
+		_seleccion = mejor
+		_vertice_sel = -1
+		_nodo_editando = null
+		seleccion_cambiada.emit(_exportar_nodo(mejor))
+		mensaje_estado.emit("Cierre #%d seleccionado" % _id_de(mejor), "ok")
+		return true
+	if mejor == _seleccion:
+		# Clic sobre el cuerpo del cierre ya seleccionado: conservar.
+		return true
+	# 4) Clic en el vacío: deseleccionar.
+	if _seleccion:
+		_seleccion = null
+		_vertice_sel = -1
+		_nodo_editando = null
+		seleccion_cambiada.emit({})
+	return true
+
+
+func _vertice_cercano(pos: Vector2, n: Node3D, radio: float) -> int:
+	var pts := _puntos_de(n)
+	var mejor := -1
+	var mejor_d := radio
+	for i in pts.size():
+		var d: float = pos.distance_to(pts[i])
+		if d < mejor_d:
+			mejor_d = d
+			mejor = i
+	return mejor
+
+
+## Devuelve [índice_segmento, t] del punto más cercano sobre la polilínea.
+func _segmento_cercano(pos: Vector2, n: Node3D, radio: float) -> Array:
+	var pts := _puntos_de(n)
+	var mejor := []
+	var mejor_d := radio
+	for i in pts.size() - 1:
+		var a: Vector2 = pts[i]
+		var b: Vector2 = pts[i + 1]
+		var ab := b - a
+		var t := clampf((pos - a).dot(ab) / maxf(0.001, ab.length_squared()), 0.0, 1.0)
+		var d := pos.distance_to(a + ab * t)
+		if d < mejor_d:
+			mejor_d = d
+			mejor = [i, t]
+	return mejor
+
+
+## Reescribe los puntos 2D de un cierre y reconstruye su geometría
+## (una operación de historial: deshacer/rehacer funciona).
+func _reescribir_puntos(n: Node3D, nuevos: Array) -> void:
+	if nuevos.size() < 2:
+		_aviso = "El cierre necesita al menos 2 puntos."
+		mensaje_estado.emit(_aviso, "error")
+		return
+	var d := _exportar_nodo(n)
+	var pts: Array = []
+	for p: Vector2 in nuevos:
+		pts.append([snappedf(p.x, 0.05), snappedf(p.y, 0.05)])
+	d["puntos"] = pts
+	_reemplazar_nodo(n, d)
+	var nuevo_n := _buscar_nodo(_id_de(n))
+	if nuevo_n:
+		_seleccion = nuevo_n
+		seleccion_cambiada.emit(_exportar_nodo(nuevo_n))
+
+
+func _insertar_vertice(n: Node3D, seg: int, t: float) -> void:
+	var pts := _puntos_de(n)
+	if seg < 0 or seg >= pts.size() - 1:
+		return
+	var nuevo: Array = pts.duplicate()
+	var a: Vector2 = pts[seg]
+	var b: Vector2 = pts[seg + 1]
+	nuevo.insert(seg + 1, a.lerp(b, t))
+	_reescribir_puntos(n, nuevo)
+	_aviso = "Punto insertado en el tramo."
+	mensaje_estado.emit(_aviso, "ok")
+
+
+func _aplicar_vertice(pos: Vector2) -> void:
+	var n := _nodo_editando
+	if not is_instance_valid(n):
+		return
+	var pts := _puntos_de(n)
+	if _vertice_sel < 0 or _vertice_sel >= pts.size():
+		return
+	var nuevo: Array = pts.duplicate()
+	if bool(_item.get("opciones", {}).get("ajuste", true)):
+		pos = Vector2(snappedf(pos.x, 0.5), snappedf(pos.y, 0.5))
+	nuevo[_vertice_sel] = pos
+	_reescribir_puntos(n, nuevo)
+	_aviso = "Vértice movido."
+	mensaje_estado.emit(_aviso, "ok")
+
+
+func _eliminar_vertice() -> bool:
+	var n := _nodo_editando
+	if not is_instance_valid(n) or _vertice_sel < 0:
+		return false
+	var pts := _puntos_de(n)
+	if pts.size() <= 2:
+		_aviso = "No se puede eliminar: el cierre necesita al menos 2 puntos."
+		mensaje_estado.emit(_aviso, "error")
+		return true
+	var nuevo: Array = pts.duplicate()
+	nuevo.remove_at(_vertice_sel)
+	_vertice_sel = -1
+	_nodo_editando = null
+	_reescribir_puntos(n, nuevo)
+	_aviso = "Vértice eliminado."
+	mensaje_estado.emit(_aviso, "ok")
+	return true
+
+
+## Selecciona un vértice concreto del cierre (API para pruebas y futuras UI).
+func seleccionar_vertice(n: Node3D, indice: int) -> bool:
+	if not is_instance_valid(n) or indice < 0 or indice >= _puntos_de(n).size():
+		return false
+	_seleccion = n
+	_vertice_sel = indice
+	_nodo_editando = n
+	seleccion_cambiada.emit(_exportar_nodo(n))
+	return true
+
+
+## Mueve el vértice seleccionado a una posición mundo XZ.
+func mover_vertice_seleccionado(delta: Vector2) -> bool:
+	var n := _nodo_editando
+	if not is_instance_valid(n) or _vertice_sel < 0:
+		return false
+	var pts := _puntos_de(n)
+	var nuevo: Array = pts.duplicate()
+	var v: Vector2 = nuevo[_vertice_sel]
+	nuevo[_vertice_sel] = v + delta
+	_reescribir_puntos(n, nuevo)
+	return true
+
+
+## Edita propiedades del cierre seleccionado: item (clave), altura, modo
+## (terreno), colores. Cada cambio es una operación de historial.
+func editar_seleccion(cambios: Dictionary) -> bool:
+	var n := _seleccion
+	if not is_instance_valid(n):
+		return false
+	var d := _exportar_nodo(n)
+	var ops: Dictionary = _opciones_desde(d)
+	var estilo := int(d.get("estilo", 0))
+	var item_clave := str(d.get("item", ""))
+	if cambios.has("item"):
+		var it := Catalogo.por_clave(str(cambios.item))
+		if it.is_empty():
+			_aviso = "Elemento desconocido: " + str(cambios.item)
+			mensaje_estado.emit(_aviso, "error")
+			return false
+		item_clave = str(it.get("clave", ""))
+		estilo = int(it.estilo)
+		# Las opciones por defecto del nuevo elemento pasan a ser la base.
+		var base: Dictionary = (it.get("opciones", {}) as Dictionary).duplicate(true)
+		ops = base.merged(ops, true)
+	if cambios.has("altura"):
+		ops["altura"] = float(cambios.altura)
+	if cambios.has("modo"):
+		ops["modo"] = str(cambios.modo)
+	if cambios.has("modulo"):
+		ops["modulo"] = float(cambios.modulo)
+	if cambios.has("colores") and cambios.colores is Dictionary:
+		var cols: Dictionary = ops.get("colores", {})
+		for k: String in cambios.colores:
+			cols[k] = cambios.colores[k]
+		ops["colores"] = cols
+	if cambios.has("grosor"):
+		ops["grosor"] = float(cambios.grosor)
+	if cambios.has("juntas"):
+		ops["juntas"] = int(cambios.juntas)
+	d["item"] = item_clave
+	d["estilo"] = estilo
+	d["opciones"] = _serializar_opciones(ops)
+	_reemplazar_nodo(n, d)
+	_aviso = "Cierre #%d actualizado." % _id_de(n)
+	mensaje_estado.emit(_aviso, "ok")
+	return true
 
 
 func _puntos_de(n: Node3D) -> Array:
@@ -707,6 +1175,9 @@ func _finalizar_trazado() -> void:
 		_cancelar_borrador()
 		return
 	var pts := _puntos.duplicate()
+	# La curva se densifica a polilínea real antes de construir.
+	if _modo_trazado == TRAZ_CURVA and pts.size() >= 3:
+		pts = _muestrear_curva(pts)
 	if _modo_trazado == TRAZ_PERIMETRO and pts.size() >= 3:
 		pts.append(pts[0])
 	if pts.size() < 2:
@@ -726,6 +1197,8 @@ func _cancelar_borrador() -> void:
 	_trazando = false
 	_puntos.clear()
 	_cursor = Vector2.INF
+	_rect_ini = Vector2.INF
+	_arrastrando_linea = false
 	_actualizar_fantasma()
 
 
@@ -735,11 +1208,54 @@ func _cancelar_borrador() -> void:
 
 func _puntos_borrador() -> Array:
 	var out: Array = _puntos.duplicate()
-	if _cursor.is_finite():
-		if _modo_trazado == TRAZ_LINEA and _puntos.size() == 1:
-			out.append(_cursor)
-		elif _modo_trazado in [TRAZ_POLILINEA, TRAZ_PERIMETRO, TRAZ_CURVA] and _trazando:
-			out.append(_cursor)
+	if not _cursor.is_finite():
+		return out
+	match _modo_trazado:
+		TRAZ_LINEA:
+			if _puntos.size() == 1:
+				out.append(_cursor)
+		TRAZ_POLILINEA, TRAZ_PERIMETRO:
+			if _trazando:
+				out.append(_cursor)
+		TRAZ_RECTANGULO:
+			# Los cuatro lados se muestran en vivo mientras se mueve el cursor.
+			if _rect_ini.is_finite():
+				var a := _rect_ini
+				var b := _cursor
+				out = [Vector2(minf(a.x, b.x), minf(a.y, b.y)),
+					Vector2(maxf(a.x, b.x), minf(a.y, b.y)),
+					Vector2(maxf(a.x, b.x), maxf(a.y, b.y)),
+					Vector2(minf(a.x, b.x), maxf(a.y, b.y)),
+					Vector2(minf(a.x, b.x), minf(a.y, b.y))]
+		TRAZ_CURVA:
+			# Curva real (Catmull-Rom) muestreada de forma adaptativa.
+			if _trazando and _puntos.size() >= 2:
+				out = _muestrear_curva(_puntos + [_cursor])
+	return out
+
+
+## Muestrea una curva Catmull-Rom suavizada a través de los puntos de
+## control. Devuelve una polilínea densa apta para `trazar`.
+func _muestrear_curva(ctrl: Array) -> Array:
+	var n := ctrl.size()
+	if n < 3:
+		return ctrl.duplicate()
+	var out: Array = []
+	for i in n - 1:
+		var p0: Vector2 = ctrl[maxi(0, i - 1)]
+		var p1: Vector2 = ctrl[i]
+		var p2: Vector2 = ctrl[i + 1]
+		var p3: Vector2 = ctrl[mini(n - 1, i + 2)]
+		var largo := p1.distance_to(p2)
+		var pasos := maxi(2, int(largo / 0.45))
+		for s in pasos:
+			var t := float(s) / pasos
+			var t2 := t * t
+			var t3 := t2 * t
+			var x := 0.5 * ((2.0 * p1.x) + (-p0.x + p2.x) * t + (2.0 * p0.x - 5.0 * p1.x + 4.0 * p2.x - p3.x) * t2 + (-p0.x + 3.0 * p1.x - 3.0 * p2.x + p3.x) * t3)
+			var y := 0.5 * ((2.0 * p1.y) + (-p0.y + p2.y) * t + (2.0 * p0.y - 5.0 * p1.y + 4.0 * p2.y - p3.y) * t2 + (-p0.y + 3.0 * p1.y - 3.0 * p2.y + p3.y) * t3)
+			out.append(Vector2(x, y))
+	out.append(ctrl[n - 1])
 	return out
 
 
@@ -769,7 +1285,13 @@ func _validar(puntos2d: Array, prep: Dictionary) -> Dictionary:
 	# ObstÃ¡culos (viviendas, Ã¡rboles) vÃ­a proveedor del contexto.
 	var prov: Variant = _ctx.get("proveedor_obstaculos")
 	if prov is Callable and prov.is_valid() and not puntos2d.is_empty():
-		var obst: Array = prov.call()
+		# Se cachean ~750 ms: el proveedor recorre todos los objetos de la
+		# ciudad y antes se ejecutaba en cada evento de ratón.
+		var ahora := Time.get_ticks_msec()
+		if ahora - _obstaculos_ts > 750:
+			_obstaculos_cache = prov.call()
+			_obstaculos_ts = ahora
+		var obst: Array = _obstaculos_cache
 		var cruza := 0
 		for o: Variant in obst:
 			if not (o is Dictionary):
@@ -832,7 +1354,21 @@ func _actualizar_fantasma() -> void:
 		nivel.visible = false
 	if _item.is_empty() or Catalogo.es_acceso(_item) or pts2.size() < 2:
 		_fantasma.visible = false
+		_firma_fantasma = ""
 		return
+	# Evitar reconstruir la misma geometría en cada evento de ratón:
+	# la firma redondea el cursor a 0.3 m y se impone un intervalo mínimo.
+	var pts_firma: Array = pts2.duplicate()
+	if pts_firma.size() > _puntos.size():
+		var ultimo: Vector2 = pts_firma[pts_firma.size() - 1]
+		pts_firma[pts_firma.size() - 1] = Vector2(snappedf(ultimo.x, 0.3), snappedf(ultimo.y, 0.3))
+	var firma := "%s|%s|%s" % [_modo_trazado, str(_item.get("clave", "")),
+		str(pts_firma.map(func(p: Vector2) -> String: return "%.2f,%.2f" % [p.x, p.y]))]
+	var ahora := Time.get_ticks_msec()
+	if firma == _firma_fantasma or ahora - _fantasma_ts < 40:
+		return
+	_firma_fantasma = firma
+	_fantasma_ts = ahora
 	var prep := _preparar(pts2)
 	var val := _validar(pts2, prep)
 	_ultimo_reporte = val.merged(prep.get("reporte", {}), true)
@@ -982,18 +1518,27 @@ func _des_opciones(v: Dictionary) -> Dictionary:
 	return out
 
 
-func _id_de(n: Node3D) -> int:
-	return int(n.get_meta("id", 0)) if n else 0
+func _id_de(n) -> int:
+	# Variant: admite referencias a nodos ya liberados sin error de tipo.
+	if n == null or not is_instance_valid(n):
+		return 0
+	return int(n.get_meta("id", 0))
 
 
 func _exportar_nodo(n: Node3D) -> Dictionary:
 	var d: Dictionary = n.get_meta("datos", {})
 	var out := d.duplicate(true)
-	# Puertas hijas del cierre.
+	# Puertas asociadas a este cierre (viven en _puertas con meta cierre_id).
 	var accs: Array = []
-	for c: Node in n.get_children():
-		if c is Node3D and c.has_method("exportar") and c != n.get_child(0):
-			accs.append(c.exportar())
+	var id := _id_de(n)
+	for p: Node3D in _puertas:
+		if is_instance_valid(p) and int(p.get_meta("cierre_id", 0)) == id \
+				and p.has_method("exportar"):
+			accs.append(p.exportar())
+	# Normalizar opciones a la forma serializable (Color -> {"$color": html}).
+	# Sin esto, JSON.stringify convierte Color a "(r, g, b, a)" y la carga
+	# posterior entrega Strings donde el motor espera Color.
+	out["opciones"] = _serializar_opciones(_opciones_desde({"opciones": d.get("opciones", {})}))
 	out["accesos"] = accs
 	return out
 
@@ -1041,6 +1586,10 @@ func _borrar_todo() -> void:
 
 
 func _aplicar_op(op: Dictionary, deshacer: bool) -> void:
+	# Recordar a qué cierre apuntaban selección/edición por si el nodo se
+	# libera y se reconstruye con el mismo id.
+	var sel_id := _id_de(_seleccion)
+	var edit_id := _id_de(_nodo_editando)
 	match str(op.get("accion", "")):
 		"crear":
 			if deshacer:
@@ -1076,6 +1625,13 @@ func _aplicar_op(op: Dictionary, deshacer: bool) -> void:
 					_borrar_nodo(n)
 					break
 			_importar_cierre(objetivo)
+	# Reasignar selección/edición si su nodo fue liberado por la operación.
+	if _seleccion == null or not is_instance_valid(_seleccion):
+		_seleccion = _buscar_nodo(sel_id)
+	if _nodo_editando == null or not is_instance_valid(_nodo_editando):
+		_nodo_editando = _buscar_nodo(edit_id)
+		_vertice_sel = clampi(_vertice_sel, -1, _puntos_de(_nodo_editando).size() - 1) if _nodo_editando else -1
+	_actualizar_marca_seleccion()
 
 
 func _reemplazar_nodo(n: Node3D, datos_nuevos: Dictionary) -> void:
@@ -1083,8 +1639,19 @@ func _reemplazar_nodo(n: Node3D, datos_nuevos: Dictionary) -> void:
 	var id := _id_de(n)
 	_historial_deshacer.append({"accion": "reemplazar", "id": id, "antes": antes, "despues": datos_nuevos})
 	_historial_rehacer.clear()
+	var era_seleccion := (_seleccion == n)
+	var era_editando := (_nodo_editando == n)
+	var vi := _vertice_sel
 	_borrar_nodo(n)
 	_importar_cierre(datos_nuevos)
+	# Reasignar referencias al nodo reconstruido (mismo id).
+	var nuevo := _buscar_nodo(id)
+	if era_seleccion and nuevo:
+		_seleccion = nuevo
+		_actualizar_marca_seleccion()
+	if era_editando:
+		_nodo_editando = nuevo
+		_vertice_sel = clampi(vi, -1, _puntos_de(nuevo).size() - 1) if nuevo else -1
 
 
 func mover_seleccion(delta: Vector2) -> void:
@@ -1271,9 +1838,61 @@ func _tramo_libre(a: Vector2, b: Vector2) -> bool:
 	return true
 
 
+# ---------------------------------------------------------------------------
+# Diagnóstico temporal (tecla ` o ctx["diagnostico"]).
+# ---------------------------------------------------------------------------
+
+func _crear_diag() -> void:
+	if is_instance_valid(_diag):
+		return
+	var padre: Node = _ctx.get("interfaz")
+	if padre == null:
+		var j: Variant = _ctx.get("juego")
+		padre = j.interfaz if j else get_tree().root
+	_diag = Label.new()
+	_diag.name = "DiagCierres02E"
+	_diag.add_theme_font_size_override("font_size", 12)
+	_diag.add_theme_color_override("font_color", Color("ffe28a"))
+	_diag.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.9))
+	_diag.add_theme_constant_override("shadow_offset_x", 1)
+	_diag.add_theme_constant_override("shadow_offset_y", 1)
+	_diag.autowrap_mode = TextServer.AUTOWRAP_OFF
+	if is_instance_valid(padre):
+		padre.add_child(_diag)
+		_diag.position = Vector2(12, 12)
+	_diag.text = "diag"
+
+
+func _process(_dt: float) -> void:
+	if _diagnostico and is_instance_valid(_diag):
+		_diag.text = _diag_texto()
+
+
+func _diag_texto() -> String:
+	var pos2 := _pos_mouse_actual()
+	var pos3 := punto_mouse(pos2)
+	var item := str(_item.get("clave", "-")) if not _item.is_empty() else "-"
+	var proy := "propio"
+	var pr: Variant = _ctx.get("proyectar_cursor")
+	if pr is Callable and pr.is_valid():
+		proy = "externo"
+	return "Cierres02E · activo=%s modo=%s item=%s\nmouse2d=%s mundo=%s proy=%s\npts=%d trazando=%s sel=%d vert=%d conf=%d\nultimo=%s" % [
+		str(_activo), _modo_trazado, item,
+		str(pos2), str(pos3), proy,
+		_puntos.size(), str(_trazando), _id_de(_seleccion), _vertice_sel,
+		_historial_deshacer.size() + _historial_rehacer.size(),
+		_aviso if not _aviso.is_empty() else "ok"]
+
+
+func _pos_mouse_actual() -> Vector2:
+	var vp := get_viewport()
+	return vp.get_mouse_position() if vp else Vector2.ZERO
+
+
 func info() -> Dictionary:
 	return {"activo": _activo, "item": str(_item.get("clave", "")), "modo": _modo_trazado,
+		"modo_terreno": str(_opciones_actuales().get("modo", "")),
 		"trazando": _trazando, "puntos": _puntos.size(), "seleccion": _id_de(_seleccion),
-		"cierres": _cierres.size(), "puertas": _puertas.size(),
+		"vertice": _vertice_sel, "cierres": _cierres.size(), "puertas": _puertas.size(),
 		"reporte": _ultimo_reporte, "aviso": _aviso,
 		"deshacer": _historial_deshacer.size(), "rehacer": _historial_rehacer.size()}
