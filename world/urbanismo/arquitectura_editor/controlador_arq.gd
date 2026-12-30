@@ -1,12 +1,14 @@
 extends Node3D
-## Controlador principal del constructor arquitectónico 02E-C.
+## Controlador principal del constructor arquitectónico Builder V2 (Sprint 02E.1-C).
 ##
 ## Identificador exclusivo: `arquitectura_editor_02e`
 ##
-## Contrato público requerido:
+## Contrato público compartido:
 ##   func activar(contexto: Dictionary) -> void
 ##   func desactivar() -> void
 ##   func esta_activo() -> bool
+##   func procesar_evento(evento: InputEvent) -> bool
+##   func cancelar_operacion() -> void
 ##   func exportar_estado() -> Dictionary
 ##   func importar_estado(datos: Dictionary) -> void
 ##   func deshacer() -> void
@@ -17,18 +19,7 @@ extends Node3D
 ##   signal construccion_confirmada(datos: Dictionary)
 ##   signal seleccion_cambiada(datos: Dictionary)
 ##   signal cancelacion_solicitada()
-##
-## Claves aceptadas en `contexto`:
-##   - "mundo": Node (SubViewport o Node3D raíz donde montar mallas)
-##   - "camara": Camera3D
-##   - "terreno": Object (con método `altura(x, z) -> float`)
-##   - "interfaz": Node (CanvasLayer o Control)
-##   - "proveedor_parcelas": Object (opcional, solo lectura)
-##   - "proveedor_accesos": Object (opcional, solo lectura)
-##   - "lienzo": TextureRect (opcional si mundo es SubViewport escalado)
-##   - "material_referencia": ShaderMaterial (opcional para sincronizar ambiente/nubes)
-##   - "pendiente_sintetica": float (opcional para laboratorio)
-##   - "cota_sintetica": float (opcional para laboratorio)
+##   signal mensaje_estado(texto: String, nivel: String)
 
 const ID_MODULO := "arquitectura_editor_02e"
 
@@ -44,6 +35,9 @@ signal estado_cambiado()
 signal construccion_confirmada(datos: Dictionary)
 signal seleccion_cambiada(datos: Dictionary)
 signal cancelacion_solicitada()
+signal mensaje_estado(texto: String, nivel: String)
+
+const UMBRAL_ARRASTRE_PX := 6.0
 
 var adaptador := Adaptador.new()
 var historial := Historial.new()
@@ -52,8 +46,8 @@ var activo := false
 var doc: Dictionary = {}
 var viviendas_guardadas: Array[Dictionary] = []
 
-# Estado de herramienta e interacción
-var categoria := "PAREDES" # PARCELA|CIMIENTOS|PAREDES|HABITACIONES|SUELOS|PUERTAS|VENTANAS|ESCALERAS|TECHOS|EXTERIOR|PINTURA|PLANOS|DEMOLICION
+# Herramienta activa (organizada según Builder V2)
+var categoria := "PAREDES" # SELECCIONAR|PAREDES|HABITACIONES|CIMIENTOS|PUERTAS|VENTANAS|SUELOS|PINTURA|ESCALERAS|TECHOS|EXTERIOR|PLANOS|DEMOLICION|PARCELA
 var subherramienta := "recta"
 var nivel_activo := 0
 var mostrar_techo := true
@@ -64,8 +58,10 @@ var paso_grid := 0.50
 var mostrar_medidas := true
 var restriccion_angular := false
 var rotacion_actual := 0.0
+var mostrar_debug_geometria := false
+var modo_vista_realista := false
 
-# Parámetros activos de dibujo
+# Parámetros de construcción
 var mat_muro_ext := "estuco"
 var color_muro_ext := Color(0.76, 0.72, 0.64, Materiales.TIPO_ESTUCO)
 var mat_muro_int := "pintura_lisa"
@@ -73,6 +69,7 @@ var color_muro_int := Color(0.90, 0.88, 0.84, Materiales.TIPO_PINTURA)
 var altura_muro_act := 2.7
 var grosor_muro_act := 0.18
 var mat_suelo_act := "madera"
+var radio_pincel_suelo := 1.4
 var mat_ext_act := "hormigon"
 var mat_techo_act := "teja"
 var color_techo_act := Color(0.52, 0.30, 0.22, Materiales.TIPO_TEJA)
@@ -80,6 +77,7 @@ var tipo_techo_act := "dos_aguas"
 var pendiente_techo_act := 24.0
 var alero_techo_act := 0.45
 var tipo_puerta_act := "principal"
+var invertir_puerta_act := false
 var tipo_ventana_act := "mediana"
 var tipo_escalera_act := "recta"
 var tipo_ext_act := "terraza"
@@ -87,18 +85,34 @@ var categoria_hab_act := "living"
 var paleta_act := "suburbana"
 var color_pintura_act := Color(0.76, 0.72, 0.64, Materiales.TIPO_ESTUCO)
 var mat_pintura_act := "estuco"
-var modo_finalizado := false
 
-# Selección y trazado temporal
+# Callback opcional de protección de UI: func(screen_pos: Vector2) -> bool
+var verificar_ui_cb: Callable = Callable()
+
+# Selección y manipulación directa
 var seleccion: Dictionary = {} # {"tipo": "pared"|"abertura"|"habitacion"|"escalera"|"techo"|"superficie_ext"|"elemento_ext", "id": String}
 var _punto_ancla := Vector2.INF
 var _poligono_temp := PackedVector2Array()
 var _hover_local := Vector2.INF
+var _hover_raw := Vector2.INF
 var _hover_valido := true
 var _mensaje_estado := ""
+var _nivel_mensaje := "info"
 var _ultima_medida := ""
 
-# Nodos 3D agrupados por planta (sin un nodo por ladrillo ni CSG).
+# Estado de arrastre fluido
+var _arrastrando_izq := false
+var _press_screen := Vector2.ZERO
+var _press_local := Vector2.INF
+var _press_raw := Vector2.INF
+var _drag_supero_umbral := false
+var _handle_activo := "" # ""|"pared_a"|"pared_b"|"pared_m"|"hab_n"|"hab_s"|"hab_e"|"hab_o"|"abertura"|"vertice_parcela"
+var _handle_indice := -1
+var _drag_id := ""
+var _drag_origen := Vector2.INF
+var _drag_hist_guardado := false
+
+# Nodos 3D agrupados por planta
 var _raiz_vivienda := Node3D.new()
 var _nodos_planta: Dictionary = {} # nivel -> MeshInstance3D
 var _nodos_colision: Dictionary = {} # nivel -> StaticBody3D
@@ -107,9 +121,13 @@ var _nodo_grid := MeshInstance3D.new()
 var _nodo_borde := MeshInstance3D.new()
 var _nodo_preview := MeshInstance3D.new()
 var _nodo_seleccion := MeshInstance3D.new()
+var _nodo_handles := MeshInstance3D.new()
 var _nodo_referencia := MeshInstance3D.new()
+var _nodo_debug := MeshInstance3D.new()
 var _nodos_finalizados: Dictionary = {} # doc_id -> Node3D
 var _tiempo_sync_entorno := 0.0
+var _mat_debug := StandardMaterial3D.new()
+var _mat_handles := StandardMaterial3D.new()
 
 
 func _init() -> void:
@@ -146,11 +164,30 @@ func _init() -> void:
 	_nodo_seleccion.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_raiz_vivienda.add_child(_nodo_seleccion)
 
+	_mat_handles.albedo_color = Color(1.0, 0.80, 0.22, 0.96)
+	_mat_handles.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_mat_handles.no_depth_test = true
+	_mat_handles.render_priority = 8
+	_nodo_handles.name = "HandlesEdicion"
+	_nodo_handles.material_override = _mat_handles
+	_nodo_handles.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_raiz_vivienda.add_child(_nodo_handles)
+
+	_mat_debug.vertex_color_use_as_albedo = true
+	_mat_debug.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_mat_debug.no_depth_test = true
+	_mat_debug.render_priority = 9
+	_nodo_debug.name = "DebugGeometria"
+	_nodo_debug.material_override = _mat_debug
+	_nodo_debug.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_nodo_debug.visible = false
+	_raiz_vivienda.add_child(_nodo_debug)
+
 	set_process(false)
 	set_process_unhandled_input(false)
 
 
-# --- Contrato público obligatorio (`arquitectura_editor_02e`) ---
+# --- Contrato público compartido (`arquitectura_editor_02e`) ---
 
 func activar(contexto: Dictionary) -> void:
 	adaptador.configurar(contexto)
@@ -160,28 +197,30 @@ func activar(contexto: Dictionary) -> void:
 		adaptador.mundo.add_child(self)
 	if doc.is_empty():
 		var origen := Vector3.ZERO
-		if adaptador.terreno != null:
+		if adaptador.terreno != null or adaptador.altura_terreno_cb.is_valid():
 			origen.y = adaptador.altura_en(0.0, 0.0)
 		doc = Datos.crear_documento("Mi vivienda", origen, 0.0, 16.0, 20.0, origen.y)
 		Topo.recalcular_todo(doc)
 	activo = true
 	visible = true
-	_nodo_grid.visible = mostrar_grid
-	_nodo_borde.visible = true
-	_nodo_preview.visible = true
+	_raiz_vivienda.visible = true
 	set_process(true)
-	set_process_unhandled_input(true)
+	# Si un gestor central distribuye eventos, desactivar _unhandled_input duplicado.
+	set_process_unhandled_input(not adaptador.entrada_gestionada)
 	reconstruir_todo()
+	_emitir_mensaje("Listo para construir", "info")
 	estado_cambiado.emit()
 
 
 func desactivar() -> void:
 	activo = false
-	_cancelar_trazo()
+	cancelar_operacion()
 	_nodo_grid.visible = false
 	_nodo_borde.visible = false
 	_nodo_preview.visible = false
 	_nodo_seleccion.visible = false
+	_nodo_handles.visible = false
+	_nodo_debug.visible = false
 	set_process(false)
 	set_process_unhandled_input(false)
 	estado_cambiado.emit()
@@ -189,6 +228,23 @@ func desactivar() -> void:
 
 func esta_activo() -> bool:
 	return activo
+
+
+func cancelar_operacion() -> void:
+	_cancelar_trazo()
+	_arrastrando_izq = false
+	_drag_supero_umbral = false
+	_handle_activo = ""
+	_drag_id = ""
+	_drag_hist_guardado = false
+	_emitir_mensaje("", "info")
+	estado_cambiado.emit()
+
+
+func _emitir_mensaje(texto: String, nivel := "info") -> void:
+	_mensaje_estado = texto
+	_nivel_mensaje = nivel
+	mensaje_estado.emit(texto, nivel)
 
 
 func exportar_estado() -> Dictionary:
@@ -241,6 +297,7 @@ func deshacer() -> void:
 		nivel_activo = clampi(nivel_activo, 0, maxi(0, doc.get("plantas", []).size() - 1))
 		seleccion.clear()
 		reconstruir_todo()
+		_emitir_mensaje("Acción deshecha", "info")
 		estado_cambiado.emit()
 
 
@@ -254,10 +311,11 @@ func rehacer() -> void:
 		nivel_activo = clampi(nivel_activo, 0, maxi(0, doc.get("plantas", []).size() - 1))
 		seleccion.clear()
 		reconstruir_todo()
+		_emitir_mensaje("Acción rehecha", "info")
 		estado_cambiado.emit()
 
 
-# --- Gestión del documento y parcelas ---
+# --- Gestión del documento, confirmación en mundo y parcelas ---
 
 func cargar_documento(nuevo_doc: Dictionary, registrar_undo := false) -> void:
 	if registrar_undo and not doc.is_empty():
@@ -268,12 +326,89 @@ func cargar_documento(nuevo_doc: Dictionary, registrar_undo := false) -> void:
 	seleccion.clear()
 	_mensaje_estado = ""
 	_cancelar_trazo()
+	_raiz_vivienda.visible = true
 	reconstruir_todo()
 	estado_cambiado.emit()
 
 
+## Confirma la vivienda activa como instancia definitiva en el mundo,
+## despeja vegetación de forma reversible y guarda en persistencia de mundo.
+func confirmar_vivienda(persistir_en_mundo := true) -> Dictionary:
+	if doc.is_empty():
+		return {"ok": false, "error": "No hay vivienda activa"}
+	Topo.recalcular_todo(doc)
+	var doc_fin := Datos.clonar_doc(doc)
+	doc_fin["metadatos"]["finalizada"] = true
+	var doc_id := str(doc_fin.get("id", ""))
+	# Reemplazar entrada previa si ya existía (modo re-edición)
+	var idx_prev := -1
+	for i in viviendas_guardadas.size():
+		if str(viviendas_guardadas[i].get("id", "")) == doc_id:
+			idx_prev = i
+			break
+	if idx_prev >= 0:
+		viviendas_guardadas[idx_prev] = doc_fin
+	else:
+		viviendas_guardadas.append(doc_fin)
+
+	instanciar_vivienda_finalizada(doc_fin, false)
+	var despejadas := adaptador.despejar_vegetacion(doc_fin, 1.0)
+	if persistir_en_mundo:
+		Persistencia.guardar_viviendas_mundo(viviendas_guardadas)
+	_raiz_vivienda.visible = false
+	var resumen := {
+		"ok": true,
+		"id": doc_id,
+		"nombre": doc_fin.get("nombre", "Vivienda"),
+		"origen_mundo": doc_fin["parcela"]["origen_mundo"],
+		"superficie_m2": consultar_superficie_construida(),
+		"celdas_despejadas": despejadas,
+	}
+	construccion_confirmada.emit(resumen)
+	_emitir_mensaje("Vivienda confirmada en el mundo", "ok")
+	estado_cambiado.emit()
+	return resumen
+
+
+## Reabre una vivienda personalizada ya confirmada para editarla nuevamente.
+func abrir_vivienda_para_edicion(doc_id: String) -> bool:
+	for i in viviendas_guardadas.size():
+		var vd: Dictionary = viviendas_guardadas[i]
+		if str(vd.get("id", "")) == doc_id:
+			if _nodos_finalizados.has(doc_id):
+				(_nodos_finalizados[doc_id] as Node).queue_free()
+				_nodos_finalizados.erase(doc_id)
+			cargar_documento(vd, false)
+			_raiz_vivienda.visible = true
+			_emitir_mensaje("Editando: " + str(vd.get("nombre", "Vivienda")), "info")
+			return true
+	return false
+
+
+func buscar_vivienda_finalizada_en(mundo_xz: Vector2) -> Dictionary:
+	for vd: Dictionary in viviendas_guardadas:
+		var local_p := Datos.mundo_a_local_2d(vd, mundo_xz)
+		var poli: PackedVector2Array = vd.get("parcela", {}).get("poligono", PackedVector2Array())
+		if poli.size() >= 3 and Geometry2D.is_point_in_polygon(local_p, poli):
+			return vd
+	return {}
+
+
+func cargar_viviendas_mundo_guardadas() -> int:
+	var res := Persistencia.cargar_viviendas_mundo()
+	if not bool(res["ok"]):
+		return 0
+	limpiar_viviendas_finalizadas()
+	var n := 0
+	for vd: Dictionary in res["viviendas"]:
+		instanciar_vivienda_finalizada(vd, true)
+		adaptador.despejar_vegetacion(vd, 1.0)
+		n += 1
+	return n
+
+
 func nueva_parcela_rect(origen_mundo: Vector3, ancho: float, fondo: float, giro := 0.0, nombre := "Nueva vivienda") -> Dictionary:
-	var cota := adaptador.altura_en(origen_mundo.x, origen_mundo.z) if adaptador.terreno != null else origen_mundo.y
+	var cota := adaptador.altura_en(origen_mundo.x, origen_mundo.z) if (adaptador.terreno != null or adaptador.altura_terreno_cb.is_valid()) else origen_mundo.y
 	var ori := Vector3(origen_mundo.x, cota, origen_mundo.z)
 	var nuevo := Datos.crear_documento(nombre, ori, giro, ancho, fondo, cota)
 	aplicar_paleta_a_doc(nuevo, paleta_act)
@@ -285,12 +420,11 @@ func establecer_poligono_parcela(poli_local: PackedVector2Array) -> Dictionary:
 	var otros := adaptador.obtener_poligonos_ocupados(int(doc.get("parcela", {}).get("parcela_mundo_id", -1)))
 	var val := Topo.validar_parcela(poli_local, otros, doc)
 	if not bool(val["ok"]):
-		_mensaje_estado = "; ".join(val["errores"])
+		_emitir_mensaje("; ".join(val["errores"]), "error")
 		return val
 	historial.registrar(doc, "editar_parcela")
 	var poli_ccw := Topo.asegurar_ccw(poli_local)
 	doc["parcela"]["poligono"] = poli_ccw
-	# Reposicionar acceso principal al punto medio del frente.
 	var f_idx := clampi(int(doc["parcela"].get("frente_indice", 0)), 0, poli_ccw.size() - 1)
 	doc["parcela"]["acceso_principal"] = (poli_ccw[f_idx] + poli_ccw[(f_idx + 1) % poli_ccw.size()]) * 0.5
 	Topo._actualizar_puntos_cierre(doc)
@@ -340,13 +474,13 @@ func vincular_parcela_mundo(solar_info: Dictionary) -> void:
 	var tam: Vector2 = solar_info.get("tam", Vector2(14.0, 18.0))
 	var ori: Vector3 = solar_info.get("origen_mundo", Vector3.ZERO)
 	var giro := float(solar_info.get("giro", 0.0))
-	var nuevo := Datos.crear_documento(doc.get("nombre", "Vivienda"), ori, giro, tam.x, tam.y, ori.y)
+	var nuevo := Datos.crear_documento(str(doc.get("nombre", "Vivienda")), ori, giro, tam.x, tam.y, ori.y)
 	nuevo["parcela"]["parcela_mundo_id"] = int(solar_info.get("id", -1))
 	aplicar_paleta_a_doc(nuevo, paleta_act)
 	cargar_documento(nuevo, true)
 
 
-# --- APIs de construcción (usadas por la UI, pruebas y las 5 viviendas demo) ---
+# --- APIs de paredes y habitaciones ---
 
 func agregar_pared(a: Vector2, b: Vector2, nivel := -1, altura := -1.0, grosor := -1.0, mat_ext := "", color_ext := Color(-1, -1, -1, -1), mat_int := "", color_int := Color(-1, -1, -1, -1)) -> Dictionary:
 	var n := nivel_activo if nivel < 0 else nivel
@@ -369,8 +503,8 @@ func agregar_pared(a: Vector2, b: Vector2, nivel := -1, altura := -1.0, grosor :
 		construccion_confirmada.emit({"tipo": "pared", "nivel": n, "ids": res["ids"]})
 		estado_cambiado.emit()
 	else:
-		historial.deshacer(doc) # no contaminar undo
-		_mensaje_estado = str(res.get("error", "Error al trazar pared"))
+		historial.deshacer(doc)
+		_emitir_mensaje(str(res.get("error", "Error al trazar pared")), "error")
 	return res
 
 
@@ -404,6 +538,24 @@ func agregar_rectangulo_paredes(a: Vector2, b: Vector2, nivel := -1, altura := -
 	return {"ok": not ids.is_empty(), "ids": ids}
 
 
+func crear_habitacion_rect(a: Vector2, b: Vector2, categoria_hab := "", mat_suelo := "", nivel := -1) -> Dictionary:
+	var n := nivel_activo if nivel < 0 else nivel
+	var res := agregar_rectangulo_paredes(a, b, n)
+	if not bool(res["ok"]):
+		return res
+	var centro := (a + b) * 0.5
+	var pl := Datos.obtener_planta(doc, n)
+	var hab := _buscar_habitacion_en(centro, pl)
+	if not hab.is_empty():
+		var cat := categoria_hab_act if categoria_hab.is_empty() else categoria_hab
+		var ms := mat_suelo_act if mat_suelo.is_empty() else mat_suelo
+		configurar_habitacion(str(hab["id"]), cat, "", ms)
+		seleccion = {"tipo": "habitacion", "id": hab["id"]}
+		seleccion_cambiada.emit(seleccion)
+		return {"ok": true, "id": hab["id"], "ids_paredes": res["ids"]}
+	return res
+
+
 func agregar_poligono_paredes(pts: PackedVector2Array, nivel := -1, cerrar := true) -> Dictionary:
 	if pts.size() < 2:
 		return {"ok": false, "error": "Se necesitan al menos 2 puntos"}
@@ -426,19 +578,60 @@ func agregar_poligono_paredes(pts: PackedVector2Array, nivel := -1, cerrar := tr
 	return {"ok": not ids.is_empty(), "ids": ids}
 
 
-func mover_vertice_pared(origen: Vector2, destino: Vector2, nivel := -1) -> int:
+func mover_vertice_pared(origen: Vector2, destino: Vector2, nivel := -1, guardar_undo := true) -> int:
 	var n := nivel_activo if nivel < 0 else nivel
 	var pl := Datos.obtener_planta(doc, n)
 	if pl.is_empty():
 		return 0
-	historial.registrar(doc, "mover_vertice")
+	if guardar_undo:
+		historial.registrar(doc, "mover_vertice")
 	var movidas := Topo.mover_vertice(pl, origen, destino)
 	if movidas > 0:
 		Topo.recalcular_habitaciones(doc, pl)
 		reconstruir_planta(n)
 		reconstruir_techos_si_auto()
+		_actualizar_handles()
 		estado_cambiado.emit()
 	return movidas
+
+
+## Desplaza una pared completa adaptando los extremos de paredes conectadas.
+func mover_pared(pared_id: String, delta_xy: Vector2, guardar_undo := true) -> bool:
+	var info := Datos.buscar_pared(doc, pared_id)
+	if info.is_empty():
+		return false
+	var pl: Dictionary = info["planta"]
+	var m: Dictionary = info["pared"]
+	var a_old: Vector2 = m["a"]
+	var b_old: Vector2 = m["b"]
+	if guardar_undo:
+		historial.registrar(doc, "mover_pared")
+	var a_new := a_old + delta_xy
+	var b_new := b_old + delta_xy
+	Topo.mover_vertice(pl, a_old, a_new)
+	Topo.mover_vertice(pl, b_old, b_new)
+	Topo.recalcular_habitaciones(doc, pl)
+	reconstruir_planta(int(pl["nivel"]))
+	reconstruir_techos_si_auto()
+	_actualizar_handles()
+	estado_cambiado.emit()
+	return true
+
+
+func ajustar_propiedades_pared(pared_id: String, grosor := -1.0, altura := -1.0) -> bool:
+	var info := Datos.buscar_pared(doc, pared_id)
+	if info.is_empty():
+		return false
+	historial.registrar(doc, "propiedades_pared")
+	var m: Dictionary = info["pared"]
+	if grosor >= 0.08:
+		m["grosor"] = clampf(grosor, 0.08, 0.60)
+	if altura >= 1.5:
+		m["altura"] = clampf(altura, 1.5, 5.5)
+	reconstruir_planta(int(info["planta"]["nivel"]))
+	reconstruir_techos_si_auto()
+	estado_cambiado.emit()
+	return true
 
 
 func dividir_pared(pared_id: String, t := 0.5) -> Array[String]:
@@ -455,22 +648,68 @@ func dividir_pared(pared_id: String, t := 0.5) -> Array[String]:
 	return res
 
 
-func agregar_suelo_poligono(poli: PackedVector2Array, material := "", color := Color(-1, -1, -1, -1), nivel := -1, habitacion_id := "") -> Dictionary:
-	if poli.size() < 3:
-		return {"ok": false, "error": "El suelo necesita al menos 3 vértices"}
-	var n := nivel_activo if nivel < 0 else nivel
-	var pl := Datos.obtener_planta(doc, n)
-	if pl.is_empty():
-		return {"ok": false, "error": "Planta inexistente"}
-	historial.registrar(doc, "agregar_suelo")
+# --- Sistema de suelos sin superposición (C3) ---
+
+func pintar_suelo_habitacion(hab_id: String, material := "", color := Color(-1, -1, -1, -1)) -> bool:
+	var info := Datos.buscar_habitacion(doc, hab_id)
+	if info.is_empty():
+		return false
+	var h: Dictionary = info["habitacion"]
+	var pl: Dictionary = info["planta"]
 	var mat := mat_suelo_act if material.is_empty() else material
 	var col := Materiales.color_suelo(mat) if color.r < 0.0 else Materiales.aplicar_alfa_suelo(mat, color)
-	var s := Datos.crear_suelo(doc, Topo.asegurar_ccw(poli), mat, col, habitacion_id)
-	pl["suelos"].append(s)
-	reconstruir_planta(n)
-	construccion_confirmada.emit({"tipo": "suelo", "id": s["id"], "nivel": n})
+	historial.registrar(doc, "pintar_suelo_habitacion")
+	h["material_suelo"] = mat
+	h["color_suelo"] = col
+	Topo.pintar_acabado_suelo(doc, pl, h["poligono"], mat, col, true)
+	reconstruir_planta(int(pl["nivel"]))
 	estado_cambiado.emit()
-	return {"ok": true, "id": s["id"]}
+	return true
+
+
+func pintar_suelo_area(poli_local: PackedVector2Array, material := "", color := Color(-1, -1, -1, -1), nivel := -1) -> Dictionary:
+	var n := nivel_activo if nivel < 0 else nivel
+	var pl := Datos.obtener_planta(doc, n)
+	if pl.is_empty() or poli_local.size() < 3:
+		return {"ok": false, "error": "Área de suelo inválida"}
+	var mat := mat_suelo_act if material.is_empty() else material
+	var col := Materiales.color_suelo(mat) if color.r < 0.0 else Materiales.aplicar_alfa_suelo(mat, color)
+	historial.registrar(doc, "pintar_suelo_area")
+	var piezas := Topo.pintar_acabado_suelo(doc, pl, poli_local, mat, col, true)
+	if piezas == 0:
+		historial.deshacer(doc)
+		_emitir_mensaje("El área debe estar dentro de una habitación", "error")
+		return {"ok": false, "error": "Fuera del interior de habitaciones"}
+	reconstruir_planta(n)
+	estado_cambiado.emit()
+	return {"ok": true, "piezas": piezas}
+
+
+func restaurar_suelo_habitacion(hab_id: String) -> bool:
+	var pal: Dictionary = Materiales.PALETAS_CHILENAS.get(paleta_act, Materiales.PALETAS_CHILENAS["suburbana"])
+	return pintar_suelo_habitacion(hab_id, str(pal["suelo_mat"]))
+
+
+## Compatibilidad con API de Sprint 02E-C: ahora delega al sistema no solapado.
+func agregar_suelo_poligono(poli: PackedVector2Array, material := "", color := Color(-1, -1, -1, -1), nivel := -1, habitacion_id := "") -> Dictionary:
+	if not habitacion_id.is_empty():
+		var ok := pintar_suelo_habitacion(habitacion_id, material, color)
+		return {"ok": ok, "id": habitacion_id}
+	var res := pintar_suelo_area(poli, material, color, nivel)
+	if bool(res["ok"]):
+		return res
+	# Si la llamada vino de un test C1 antes de cerrar una habitación, permitir registrar en acabados_suelo.
+	var n := nivel_activo if nivel < 0 else nivel
+	var pl := Datos.obtener_planta(doc, n)
+	if pl.is_empty() or poli.size() < 3:
+		return {"ok": false, "error": "Suelo inválido"}
+	var mat := mat_suelo_act if material.is_empty() else material
+	var col := Materiales.color_suelo(mat) if color.r < 0.0 else Materiales.aplicar_alfa_suelo(mat, color)
+	historial.registrar(doc, "agregar_suelo")
+	Topo.pintar_acabado_suelo(doc, pl, poli, mat, col, false)
+	reconstruir_planta(n)
+	estado_cambiado.emit()
+	return {"ok": true}
 
 
 func configurar_habitacion(hab_id: String, categoria_nueva := "", nombre_nuevo := "", material_suelo := "", color_suelo := Color(-1, -1, -1, -1)) -> bool:
@@ -479,6 +718,7 @@ func configurar_habitacion(hab_id: String, categoria_nueva := "", nombre_nuevo :
 		return false
 	historial.registrar(doc, "configurar_habitacion")
 	var h: Dictionary = info["habitacion"]
+	var pl: Dictionary = info["planta"]
 	if not categoria_nueva.is_empty():
 		h["categoria"] = categoria_nueva
 		if nombre_nuevo.is_empty():
@@ -487,13 +727,142 @@ func configurar_habitacion(hab_id: String, categoria_nueva := "", nombre_nuevo :
 		h["nombre"] = nombre_nuevo
 	if not material_suelo.is_empty():
 		h["material_suelo"] = material_suelo
-		h["color_suelo"] = Materiales.color_suelo(material_suelo) if color_suelo.r < 0.0 else Materiales.aplicar_alfa_suelo(material_suelo, color_suelo)
+		var col_s := Materiales.color_suelo(material_suelo) if color_suelo.r < 0.0 else Materiales.aplicar_alfa_suelo(material_suelo, color_suelo)
+		h["color_suelo"] = col_s
+		Topo.pintar_acabado_suelo(doc, pl, h["poligono"], material_suelo, col_s, true)
 	elif color_suelo.r >= 0.0:
-		h["color_suelo"] = Materiales.aplicar_alfa_suelo(str(h.get("material_suelo", "hormigon")), color_suelo)
-	reconstruir_planta(int(info["planta"]["nivel"]))
+		var col_s2 := Materiales.aplicar_alfa_suelo(str(h.get("material_suelo", "hormigon")), color_suelo)
+		h["color_suelo"] = col_s2
+		Topo.pintar_acabado_suelo(doc, pl, h["poligono"], str(h.get("material_suelo", "hormigon")), col_s2, true)
+	Topo._sincronizar_acabados_con_habitaciones(doc, pl)
+	reconstruir_planta(int(pl["nivel"]))
+	reconstruir_techos_si_auto()
 	estado_cambiado.emit()
 	return true
 
+
+func mover_habitacion(hab_id: String, delta_xy: Vector2) -> bool:
+	var info := Datos.buscar_habitacion(doc, hab_id)
+	if info.is_empty():
+		return false
+	var pl: Dictionary = info["planta"]
+	var h: Dictionary = info["habitacion"]
+	historial.registrar(doc, "mover_habitacion")
+	var ya_movidos := {}
+	for pid: String in h.get("pared_ids", []):
+		var pi := Datos.buscar_pared(doc, pid)
+		if pi.is_empty():
+			continue
+		var m: Dictionary = pi["pared"]
+		for pt_v: Vector2 in [m["a"], m["b"]]:
+			var kv := Topo._clave_v(pt_v)
+			if not ya_movidos.has(kv):
+				ya_movidos[kv] = true
+				Topo.mover_vertice(pl, pt_v, pt_v + delta_xy)
+	Topo.recalcular_habitaciones(doc, pl)
+	reconstruir_planta(int(pl["nivel"]))
+	reconstruir_techos_si_auto()
+	estado_cambiado.emit()
+	return true
+
+
+func duplicar_habitacion(hab_id: String, desplazamiento := Vector2(1.5, 0.0)) -> bool:
+	var info := Datos.buscar_habitacion(doc, hab_id)
+	if info.is_empty():
+		return false
+	var h: Dictionary = info["habitacion"]
+	var box := Topo.aabb_poligono(h["poligono"])
+	var off := Vector2(box.size.x + 0.5, 0.0) if desplazamiento == Vector2(1.5, 0.0) else desplazamiento
+	var res := crear_habitacion_rect(box.position + off, box.end + off, str(h["categoria"]), str(h["material_suelo"]), int(info["planta"]["nivel"]))
+	return bool(res.get("ok", false))
+
+
+func rotar_habitacion_90(hab_id: String) -> bool:
+	var info := Datos.buscar_habitacion(doc, hab_id)
+	if info.is_empty():
+		return false
+	var pl: Dictionary = info["planta"]
+	var h: Dictionary = info["habitacion"]
+	var c := Topo.centroide_poligono(h["poligono"])
+	historial.registrar(doc, "rotar_habitacion")
+	var movidos := {}
+	for pid: String in h.get("pared_ids", []):
+		var pi := Datos.buscar_pared(doc, pid)
+		if pi.is_empty():
+			continue
+		var m: Dictionary = pi["pared"]
+		for pt_v: Vector2 in [m["a"], m["b"]]:
+			var kv := Topo._clave_v(pt_v)
+			if not movidos.has(kv):
+				movidos[kv] = true
+				var nr := c + (pt_v - c).rotated(PI * 0.5)
+				Topo.mover_vertice(pl, pt_v, nr)
+	Topo.recalcular_habitaciones(doc, pl)
+	reconstruir_planta(int(pl["nivel"]))
+	reconstruir_techos_si_auto()
+	estado_cambiado.emit()
+	return true
+
+
+func dividir_habitacion(hab_id: String, horizontal := false) -> bool:
+	var info := Datos.buscar_habitacion(doc, hab_id)
+	if info.is_empty():
+		return false
+	var h: Dictionary = info["habitacion"]
+	var box := Topo.aabb_poligono(h["poligono"])
+	var c := box.get_center()
+	var a := Vector2(box.position.x, c.y) if horizontal else Vector2(c.x, box.position.y)
+	var b := Vector2(box.end.x, c.y) if horizontal else Vector2(c.x, box.end.y)
+	var r := agregar_pared(a, b, int(info["planta"]["nivel"]))
+	return bool(r.get("ok", false))
+
+
+func fusionar_con_contigua(hab_id: String) -> bool:
+	var info := Datos.buscar_habitacion(doc, hab_id)
+	if info.is_empty():
+		return false
+	var pl: Dictionary = info["planta"]
+	var h: Dictionary = info["habitacion"]
+	for pid: String in h.get("pared_ids", []):
+		var pi := Datos.buscar_pared(doc, pid)
+		if not pi.is_empty() and not bool(pi["pared"].get("es_exterior", true)):
+			return eliminar_elemento("pared", pid)
+	_emitir_mensaje("No hay una pared compartida interior para fusionar", "warn")
+	return false
+
+
+func eliminar_habitacion(hab_id: String) -> bool:
+	var info := Datos.buscar_habitacion(doc, hab_id)
+	if info.is_empty():
+		return false
+	var pl: Dictionary = info["planta"]
+	var h: Dictionary = info["habitacion"]
+	historial.registrar(doc, "eliminar_habitacion")
+	var borrar_ids := {}
+	for pid: String in h.get("pared_ids", []):
+		var pi := Datos.buscar_pared(doc, pid)
+		if not pi.is_empty() and bool(pi["pared"].get("es_exterior", false)):
+			borrar_ids[pid] = true
+	var keep_m: Array = []
+	for m: Dictionary in pl.get("paredes", []):
+		if not borrar_ids.has(str(m["id"])):
+			keep_m.append(m)
+	pl["paredes"] = keep_m
+	var keep_a: Array = []
+	for ab: Dictionary in pl.get("aberturas", []):
+		if not borrar_ids.has(str(ab.get("pared_id", ""))):
+			keep_a.append(ab)
+	pl["aberturas"] = keep_a
+	Topo.recalcular_habitaciones(doc, pl)
+	seleccion.clear()
+	reconstruir_planta(int(pl["nivel"]))
+	reconstruir_techos_si_auto()
+	seleccion_cambiada.emit({})
+	estado_cambiado.emit()
+	return true
+
+
+# --- Puertas y ventanas (C6) ---
 
 func agregar_abertura(pared_id: String, clase: String, subtipo: String, pos_t := 0.5, ancho := -1.0, alto := -1.0, antepecho := -1.0) -> Dictionary:
 	var info := Datos.buscar_pared(doc, pared_id)
@@ -502,17 +871,19 @@ func agregar_abertura(pared_id: String, clase: String, subtipo: String, pos_t :=
 	var pl: Dictionary = info["planta"]
 	var pared: Dictionary = info["pared"]
 	var ab := Datos.crear_abertura(doc, pared_id, clase, subtipo, pos_t, ancho, alto, antepecho)
+	ab["invertir_lado"] = invertir_puerta_act
 	var pal: Dictionary = Materiales.PALETAS_CHILENAS.get(paleta_act, Materiales.PALETAS_CHILENAS["suburbana"])
 	ab["color_marco"] = pal["marco_color"]
 	ab["color_hoja"] = pal["puerta_color"]
 	var val := Topo.validar_abertura(pl, pared, float(ab["pos_t"]), float(ab["ancho"]), float(ab["alto"]), float(ab["antepecho"]))
 	if not bool(val["ok"]):
-		_mensaje_estado = str(val["error"])
+		_emitir_mensaje(str(val["error"]), "error")
 		return val
 	historial.registrar(doc, "agregar_abertura")
 	pl["aberturas"].append(ab)
 	Topo._actualizar_conectividad_planta(pl)
 	reconstruir_planta(int(pl["nivel"]))
+	_mensaje_estado = ""
 	construccion_confirmada.emit({"tipo": clase, "id": ab["id"], "pared_id": pared_id})
 	estado_cambiado.emit()
 	return {"ok": true, "id": ab["id"], "abertura": ab}
@@ -532,7 +903,19 @@ func alternar_puerta(abertura_id: String) -> bool:
 	return bool(ab["abierta"])
 
 
-func mover_abertura(abertura_id: String, nuevo_t: float) -> Dictionary:
+func invertir_abertura(abertura_id: String) -> bool:
+	var info := Datos.buscar_abertura(doc, abertura_id)
+	if info.is_empty():
+		return false
+	var ab: Dictionary = info["abertura"]
+	historial.registrar(doc, "invertir_abertura")
+	ab["invertir_lado"] = not bool(ab.get("invertir_lado", false))
+	reconstruir_planta(int(info["planta"]["nivel"]))
+	estado_cambiado.emit()
+	return bool(ab["invertir_lado"])
+
+
+func mover_abertura(abertura_id: String, nuevo_t: float, guardar_undo := true) -> Dictionary:
 	var info := Datos.buscar_abertura(doc, abertura_id)
 	if info.is_empty():
 		return {"ok": false, "error": "Abertura no encontrada"}
@@ -544,7 +927,8 @@ func mover_abertura(abertura_id: String, nuevo_t: float) -> Dictionary:
 	var val := Topo.validar_abertura(pl, p_info["pared"], nuevo_t, float(ab["ancho"]), float(ab["alto"]), float(ab["antepecho"]), abertura_id)
 	if not bool(val["ok"]):
 		return val
-	historial.registrar(doc, "mover_abertura")
+	if guardar_undo:
+		historial.registrar(doc, "mover_abertura")
 	ab["pos_t"] = clampf(nuevo_t, 0.05, 0.95)
 	reconstruir_planta(int(pl["nivel"]))
 	estado_cambiado.emit()
@@ -577,6 +961,26 @@ func cambiar_subtipo_abertura(abertura_id: String, nuevo_subtipo: String) -> Dic
 	return {"ok": true}
 
 
+func ajustar_dimensiones_abertura(abertura_id: String, ancho: float, alto: float, antepecho := -1.0) -> Dictionary:
+	var info := Datos.buscar_abertura(doc, abertura_id)
+	if info.is_empty():
+		return {"ok": false, "error": "Abertura no encontrada"}
+	var ab: Dictionary = info["abertura"]
+	var pl: Dictionary = info["planta"]
+	var p_info := Datos.buscar_pared(doc, str(ab["pared_id"]))
+	var sill := 0.0 if str(ab["clase"]) == "puerta" else (antepecho if antepecho >= 0.0 else float(ab["antepecho"]))
+	var val := Topo.validar_abertura(pl, p_info["pared"], float(ab["pos_t"]), ancho, alto, sill, abertura_id)
+	if not bool(val["ok"]):
+		return val
+	historial.registrar(doc, "redimensionar_abertura")
+	ab["ancho"] = ancho
+	ab["alto"] = alto
+	ab["antepecho"] = sill
+	reconstruir_planta(int(pl["nivel"]))
+	estado_cambiado.emit()
+	return {"ok": true}
+
+
 # --- Plantas ---
 
 func agregar_planta(copiar_inferior := false) -> Dictionary:
@@ -603,7 +1007,6 @@ func agregar_planta(copiar_inferior := false) -> Dictionary:
 	plantas.append(nueva)
 	Topo.recalcular_habitaciones(doc, nueva)
 	nivel_activo = nuevo_nivel
-	# Actualizar nivel_base de techos automáticos al piso superior.
 	for t: Dictionary in doc.get("techumbres", []):
 		if bool(t.get("automatico", true)):
 			t["nivel_base"] = nuevo_nivel
@@ -671,7 +1074,7 @@ func agregar_escalera(tipo: String, origen: Vector2, rotacion := 0.0, nivel_orig
 	return {"ok": true, "id": esc["id"], "escalera": esc}
 
 
-# --- Techumbres ---
+# --- Techumbres compuestas por alas (C8) ---
 
 func generar_techo_automatico(tipo := "", material := "", color := Color(-1, -1, -1, -1), pendiente_deg := -1.0, alero := -1.0, orientacion := 0.0, nivel_base := -1) -> Dictionary:
 	historial.registrar(doc, "techo_automatico")
@@ -682,23 +1085,32 @@ func generar_techo_automatico(tipo := "", material := "", color := Color(-1, -1,
 	var t_alero := alero_techo_act if alero < 0.0 else alero
 	var n_base: int = (doc["plantas"].size() - 1) if nivel_base < 0 else nivel_base
 	var pl := Datos.obtener_planta(doc, n_base)
-	var env := Topo.envolvente_planta(pl) if not pl.is_empty() else PackedVector2Array()
-	if env.size() < 3 and n_base > 0:
+	var alas: Array[PackedVector2Array] = Topo.descomponer_en_alas(pl) if not pl.is_empty() else []
+	if alas.is_empty() and n_base > 0:
 		n_base = n_base - 1
-		env = Topo.envolvente_planta(Datos.obtener_planta(doc, n_base))
-	# Reemplazar techos automáticos previos.
+		alas = Topo.descomponer_en_alas(Datos.obtener_planta(doc, n_base))
 	var manuales: Array = []
 	for t: Dictionary in doc.get("techumbres", []):
 		if not bool(t.get("automatico", true)):
 			manuales.append(t)
-	var nuevo_t := Datos.crear_techo(doc, n_base, t_tipo, env, true, t_mat, t_col, t_pend, t_alero, orientacion)
-	manuales.append(nuevo_t)
+	var primer_id := ""
+	var primer_t: Dictionary = {}
+	for ala: PackedVector2Array in alas:
+		var dim_ala := Topo.dimensiones_poligono(ala)
+		var ori_ala := orientacion
+		if absf(orientacion) < 0.01 and dim_ala.y > dim_ala.x * 1.15:
+			ori_ala = PI * 0.5
+		var nuevo_t := Datos.crear_techo(doc, n_base, t_tipo, ala, true, t_mat, t_col, t_pend, t_alero, ori_ala)
+		manuales.append(nuevo_t)
+		if primer_id.is_empty():
+			primer_id = str(nuevo_t["id"])
+			primer_t = nuevo_t
 	doc["techumbres"] = manuales
 	mostrar_techo = true
 	reconstruir_techos()
-	construccion_confirmada.emit({"tipo": "techo", "id": nuevo_t["id"]})
+	construccion_confirmada.emit({"tipo": "techo", "id": primer_id, "secciones": alas.size()})
 	estado_cambiado.emit()
-	return {"ok": true, "id": nuevo_t["id"], "techo": nuevo_t}
+	return {"ok": not primer_id.is_empty(), "id": primer_id, "techo": primer_t, "secciones": alas.size()}
 
 
 func agregar_techo_manual(poli: PackedVector2Array, tipo := "", material := "", nivel_base := -1, pendiente_deg := 24.0, orientacion := 0.0) -> Dictionary:
@@ -718,13 +1130,27 @@ func agregar_techo_manual(poli: PackedVector2Array, tipo := "", material := "", 
 
 func reconstruir_techos_si_auto() -> void:
 	var tiene_auto := false
+	var auto_ref: Dictionary = {}
 	for t: Dictionary in doc.get("techumbres", []):
 		if bool(t.get("automatico", true)):
-			var pl := Datos.obtener_planta(doc, int(t.get("nivel_base", 0)))
-			if not pl.is_empty():
-				t["poligono"] = Topo.envolvente_planta(pl)
 			tiene_auto = true
-	if tiene_auto:
+			if auto_ref.is_empty():
+				auto_ref = t
+	if tiene_auto and not auto_ref.is_empty():
+		var n_base := int(auto_ref.get("nivel_base", 0))
+		var pl := Datos.obtener_planta(doc, n_base)
+		var alas := Topo.descomponer_en_alas(pl) if not pl.is_empty() else []
+		var manuales: Array = []
+		for t2: Dictionary in doc.get("techumbres", []):
+			if not bool(t2.get("automatico", true)):
+				manuales.append(t2)
+		for ala: PackedVector2Array in alas:
+			var dim_ala := Topo.dimensiones_poligono(ala)
+			var ori_ala := float(auto_ref.get("orientacion", 0.0))
+			if absf(ori_ala) < 0.01 and dim_ala.y > dim_ala.x * 1.15:
+				ori_ala = PI * 0.5
+			manuales.append(Datos.crear_techo(doc, n_base, str(auto_ref["tipo"]), ala, true, str(auto_ref["material"]), auto_ref["color"], float(auto_ref["pendiente_deg"]), float(auto_ref["alero"]), ori_ala))
+		doc["techumbres"] = manuales
 		reconstruir_techos()
 
 
@@ -769,8 +1195,10 @@ func aplicar_paleta_a_doc(target_doc: Dictionary, clave_paleta: String) -> void:
 			ab["color_marco"] = pal["marco_color"]
 			ab["color_hoja"] = pal["puerta_color"]
 		for h: Dictionary in pl.get("habitaciones", []):
-			h["material_suelo"] = pal["suelo_mat"]
-			h["color_suelo"] = Materiales.color_suelo(str(pal["suelo_mat"]))
+			if Topo.es_habitacion_interior(h):
+				h["material_suelo"] = pal["suelo_mat"]
+				h["color_suelo"] = Materiales.color_suelo(str(pal["suelo_mat"]))
+				Topo.pintar_acabado_suelo(target_doc, pl, h["poligono"], str(pal["suelo_mat"]), h["color_suelo"], true)
 	for t: Dictionary in target_doc.get("techumbres", []):
 		t["material"] = pal["techo_mat"]
 		t["color"] = pal["techo_color"]
@@ -812,7 +1240,7 @@ func pintar_pared(pared_id: String, cara_exterior: bool, material: String, color
 	return true
 
 
-# --- Eliminación de elementos ---
+# --- Eliminación ---
 
 func eliminar_seleccion() -> bool:
 	if seleccion.is_empty():
@@ -830,7 +1258,6 @@ func eliminar_elemento(tipo: String, id_el: String) -> bool:
 					if str(arr[i]["id"]) == id_el:
 						historial.registrar(doc, "eliminar_pared")
 						arr.remove_at(i)
-						# Borrar aberturas asociadas a esa pared.
 						var abs_keep: Array = []
 						for ab: Dictionary in pl.get("aberturas", []):
 							if str(ab.get("pared_id", "")) != id_el:
@@ -856,6 +1283,8 @@ func eliminar_elemento(tipo: String, id_el: String) -> bool:
 						break
 				if borrado:
 					break
+		"habitacion":
+			return eliminar_habitacion(id_el)
 		"escalera":
 			for pl: Dictionary in doc.get("plantas", []):
 				var arr_e: Array = pl.get("escaleras", [])
@@ -913,7 +1342,6 @@ func reconstruir_todo() -> void:
 	adaptador.sincronizar_entorno()
 	_raiz_vivienda.transform = Datos.transform_mundo(doc)
 
-	# Limpiar nodos de plantas eliminadas.
 	var niveles_validos: Dictionary = {}
 	for pl: Dictionary in doc.get("plantas", []):
 		var n := int(pl["nivel"])
@@ -932,10 +1360,12 @@ func reconstruir_todo() -> void:
 	_actualizar_visibilidad_plantas()
 	_nodo_borde.mesh = Geo.construir_borde_parcela(doc)
 	_nodo_grid.mesh = Geo.construir_grid_mesh(doc, paso_grid if activar_grid else 1.0, Datos.y_piso(doc, nivel_activo) + 0.035)
-	_nodo_grid.visible = activo and mostrar_grid
-	_nodo_borde.visible = activo
+	_nodo_grid.visible = activo and mostrar_grid and not modo_vista_realista
+	_nodo_borde.visible = activo and not modo_vista_realista
 	_actualizar_referencia_inferior()
 	_actualizar_resaltado_seleccion()
+	_actualizar_handles()
+	_actualizar_debug_geometria()
 
 
 func reconstruir_planta(nivel: int) -> void:
@@ -958,6 +1388,8 @@ func reconstruir_planta(nivel: int) -> void:
 		_raiz_vivienda.add_child(cuerpo)
 		_nodos_colision[nivel] = cuerpo
 	Geo.sincronizar_colisiones(cuerpo, res["colisiones"])
+	if nivel == nivel_activo:
+		_actualizar_debug_geometria()
 
 
 func reconstruir_techos() -> void:
@@ -968,14 +1400,14 @@ func reconstruir_techos() -> void:
 func _actualizar_visibilidad_plantas() -> void:
 	var n_plantas: int = doc.get("plantas", []).size()
 	for nivel: int in _nodos_planta:
-		var vis: bool = (nivel <= nivel_activo) if activo else true
+		var vis: bool = (nivel <= nivel_activo) if (activo and not modo_vista_realista) else true
 		(_nodos_planta[nivel] as MeshInstance3D).visible = vis
-	var techo_vis: bool = mostrar_techo and (nivel_activo >= n_plantas - 1 or not activo)
+	var techo_vis: bool = mostrar_techo and (modo_vista_realista or nivel_activo >= n_plantas - 1 or not activo)
 	_nodo_techos.visible = techo_vis
 
 
 func _actualizar_referencia_inferior() -> void:
-	if not activo or nivel_activo <= 0:
+	if not activo or nivel_activo <= 0 or modo_vista_realista:
 		_nodo_referencia.visible = false
 		return
 	var inf := Datos.obtener_planta(doc, nivel_activo - 1)
@@ -990,10 +1422,16 @@ func _actualizar_referencia_inferior() -> void:
 	_nodo_referencia.visible = not buf.vacio()
 
 
+func _actualizar_debug_geometria() -> void:
+	_nodo_debug.visible = activo and mostrar_debug_geometria and not modo_vista_realista
+	if _nodo_debug.visible:
+		_nodo_debug.mesh = Geo.construir_debug_geometria(doc, nivel_activo)
+
+
 func fijar_nivel_activo(nivel: int) -> void:
 	var max_n := maxi(0, doc.get("plantas", []).size() - 1)
 	nivel_activo = clampi(nivel, 0, max_n)
-	_cancelar_trazo()
+	cancelar_operacion()
 	reconstruir_todo()
 	estado_cambiado.emit()
 
@@ -1015,12 +1453,30 @@ func fijar_grid(ver: bool, paso := -1.0, snap := true) -> void:
 	activar_grid = snap
 	if paso > 0.0:
 		paso_grid = paso
-	_nodo_grid.visible = activo and mostrar_grid
+	_nodo_grid.visible = activo and mostrar_grid and not modo_vista_realista
 	_nodo_grid.mesh = Geo.construir_grid_mesh(doc, paso_grid if activar_grid else 1.0, Datos.y_piso(doc, nivel_activo) + 0.035)
 	estado_cambiado.emit()
 
 
-## Fija una vivienda adicional finalizada en el mundo con LOD optimizado.
+func fijar_debug_geometria(ver: bool) -> void:
+	mostrar_debug_geometria = ver
+	_actualizar_debug_geometria()
+	estado_cambiado.emit()
+
+
+func fijar_vista_realista(realista: bool) -> void:
+	modo_vista_realista = realista
+	_nodo_grid.visible = activo and mostrar_grid and not realista
+	_nodo_borde.visible = activo and not realista
+	_nodo_preview.visible = activo and not realista
+	_nodo_handles.visible = activo and not realista and not seleccion.is_empty()
+	_nodo_seleccion.visible = activo and not realista and not seleccion.is_empty()
+	_actualizar_debug_geometria()
+	_actualizar_visibilidad_plantas()
+	_actualizar_referencia_inferior()
+	estado_cambiado.emit()
+
+
 func instanciar_vivienda_finalizada(viv_doc: Dictionary, agregar_a_lista := true) -> Node3D:
 	var id_v := str(viv_doc.get("id", "viv"))
 	if _nodos_finalizados.has(id_v):
@@ -1037,7 +1493,7 @@ func instanciar_vivienda_finalizada(viv_doc: Dictionary, agregar_a_lista := true
 	lod0.name = "LOD0"
 	lod0.mesh = res["mesh"]
 	lod0.material_override = Materiales.material_arquitectura()
-	lod0.visibility_range_end = 95.0
+	lod0.visibility_range_end = 260.0
 	lod0.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 	cont.add_child(lod0)
 
@@ -1045,7 +1501,7 @@ func instanciar_vivienda_finalizada(viv_doc: Dictionary, agregar_a_lista := true
 	lod1.name = "LOD1"
 	lod1.mesh = Geo.construir_lod_exterior(viv_doc)
 	lod1.material_override = Materiales.material_arquitectura()
-	lod1.visibility_range_begin = 90.0
+	lod1.visibility_range_begin = 240.0
 	lod1.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 	cont.add_child(lod1)
 
@@ -1068,7 +1524,7 @@ func limpiar_viviendas_finalizadas() -> void:
 	viviendas_guardadas.clear()
 
 
-# --- Consultas públicas para integración (Devin cierres, Codex vías, futuros NPC) ---
+# --- Consultas públicas ---
 
 func consultar_limites_parcela_globales() -> PackedVector2Array:
 	var out := PackedVector2Array()
@@ -1079,10 +1535,11 @@ func consultar_limites_parcela_globales() -> PackedVector2Array:
 
 func consultar_poligono_vivienda_global() -> PackedVector2Array:
 	var p0 := Datos.obtener_planta(doc, 0)
-	var hull := Topo.envolvente_planta(p0) if not p0.is_empty() else PackedVector2Array()
+	var huella := Topo.huella_real_planta(p0, false) if not p0.is_empty() else []
 	var out := PackedVector2Array()
-	for v: Vector2 in hull:
-		out.append(Datos.local_a_mundo_2d(doc, v))
+	if not huella.is_empty():
+		for v: Vector2 in huella[0]:
+			out.append(Datos.local_a_mundo_2d(doc, v))
 	return out
 
 
@@ -1194,7 +1651,8 @@ func consultar_superficie_construida() -> float:
 	var total := 0.0
 	for pl: Dictionary in doc.get("plantas", []):
 		for h: Dictionary in pl.get("habitaciones", []):
-			total += float(h.get("area", 0.0))
+			if Topo.es_habitacion_interior(h):
+				total += float(h.get("area", 0.0))
 	return total
 
 
@@ -1227,7 +1685,7 @@ func consultar_manifiesto_npc() -> Dictionary:
 	}
 
 
-# --- Interacción con ratón y teclado ---
+# --- Interacción unificada (procesar_evento para contrato compartido) ---
 
 func _process(delta: float) -> void:
 	if not activo:
@@ -1239,122 +1697,445 @@ func _process(delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not activo:
+	if not activo or adaptador.entrada_gestionada:
 		return
+	if procesar_evento(event):
+		get_viewport().set_input_as_handled()
+
+
+## Procesa un evento de entrada y devuelve `true` SOLO si lo consumió.
+func procesar_evento(event: InputEvent) -> bool:
+	if not activo:
+		return false
+
 	if event is InputEventKey and event.pressed and not event.echo:
 		var ke := event as InputEventKey
 		if ke.ctrl_pressed and ke.keycode == KEY_Z:
 			deshacer()
-			get_viewport().set_input_as_handled()
-			return
+			return true
 		if ke.ctrl_pressed and ke.keycode == KEY_Y:
 			rehacer()
-			get_viewport().set_input_as_handled()
-			return
+			return true
 		match ke.keycode:
 			KEY_ESCAPE:
-				if _punto_ancla != Vector2.INF or not _poligono_temp.is_empty():
-					_cancelar_trazo()
+				if _punto_ancla != Vector2.INF or not _poligono_temp.is_empty() or _arrastrando_izq or not _handle_activo.is_empty():
+					cancelar_operacion()
 				else:
 					cancelacion_solicitada.emit()
-				get_viewport().set_input_as_handled()
-				return
+				return true
 			KEY_DELETE:
-				eliminar_seleccion()
-				get_viewport().set_input_as_handled()
-				return
+				return eliminar_seleccion()
 			KEY_R:
-				rotacion_actual = fposmod(rotacion_actual + PI * 0.25, TAU)
+				if str(seleccion.get("tipo", "")) == "abertura":
+					invertir_abertura(str(seleccion["id"]))
+				else:
+					rotacion_actual = fposmod(rotacion_actual + PI * 0.25, TAU)
+					invertir_puerta_act = not invertir_puerta_act
 				_actualizar_preview()
-				get_viewport().set_input_as_handled()
-				return
+				return true
 			KEY_SHIFT:
 				restriccion_angular = not restriccion_angular
 				estado_cambiado.emit()
-				return
+				return false
+
+	if modo_vista_realista:
+		return false
 
 	if event is InputEventMouseMotion:
-		_on_mouse_move((event as InputEventMouseMotion).position)
+		var mm := event as InputEventMouseMotion
+		if _esta_sobre_ui(mm.position) and not _arrastrando_izq:
+			return false
+		_on_mouse_move(mm.position)
+		return _arrastrando_izq
 	elif event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
-		if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
-			_on_click_izq(mb.position)
-			get_viewport().set_input_as_handled()
+		if mb.button_index == MOUSE_BUTTON_LEFT:
+			if mb.pressed:
+				if _esta_sobre_ui(mb.position):
+					return false
+				return _on_press_izq(mb.position)
+			else:
+				if _arrastrando_izq:
+					_on_release_izq(mb.position)
+					return true
 		elif mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
-			if categoria in ["PARCELA", "SUELOS", "EXTERIOR", "TECHOS", "PAREDES"] and _poligono_temp.size() >= 3:
+			if _esta_sobre_ui(mb.position):
+				return false
+			if categoria in ["PARCELA", "SUELOS", "EXTERIOR", "TECHOS", "PAREDES", "HABITACIONES"] and _poligono_temp.size() >= 3:
 				_finalizar_poligono_temp()
 			else:
-				_cancelar_trazo()
-			get_viewport().set_input_as_handled()
+				cancelar_operacion()
+			return true
+	return false
 
 
-func _mouse_a_local(screen_pos: Vector2) -> Vector2:
+func _esta_sobre_ui(screen_pos: Vector2) -> bool:
+	if verificar_ui_cb.is_valid():
+		return bool(verificar_ui_cb.call(screen_pos))
+	return false
+
+
+func _mouse_a_local_crudo(screen_pos: Vector2) -> Vector2:
 	var y_nivel := float(doc.get("parcela", {}).get("cota_base", 0.0)) + Datos.y_piso(doc, nivel_activo)
 	var mundo_p := adaptador.proyectar_raton_a_plano(screen_pos, y_nivel)
 	if mundo_p == Vector3.INF:
 		return Vector2.INF
-	var local_raw := Datos.mundo_a_local_2d(doc, Vector2(mundo_p.x, mundo_p.z))
+	return Datos.mundo_a_local_2d(doc, Vector2(mundo_p.x, mundo_p.z))
+
+
+func _mouse_a_local(screen_pos: Vector2) -> Vector2:
+	var raw := _mouse_a_local_crudo(screen_pos)
+	if raw == Vector2.INF:
+		return Vector2.INF
 	var pl := Datos.obtener_planta(doc, nivel_activo)
-	var res := Topo.aplicar_ajuste(local_raw, paso_grid, activar_grid, pl, 0.30, _punto_ancla, restriccion_angular or Input.is_key_pressed(KEY_SHIFT), 45.0)
+	var res := Topo.aplicar_ajuste(raw, paso_grid, activar_grid, pl, 0.30, _punto_ancla, restriccion_angular or Input.is_key_pressed(KEY_SHIFT), 45.0)
 	return res["punto"]
 
 
+func _buscar_handle_en(raw: Vector2, radio := 0.45) -> Dictionary:
+	if raw == Vector2.INF or seleccion.is_empty():
+		return {}
+	var tipo := str(seleccion.get("tipo", ""))
+	var sid := str(seleccion.get("id", ""))
+	if tipo == "pared":
+		var pi := Datos.buscar_pared(doc, sid)
+		if not pi.is_empty():
+			var m: Dictionary = pi["pared"]
+			var a: Vector2 = m["a"]
+			var b: Vector2 = m["b"]
+			var mid := (a + b) * 0.5
+			if raw.distance_to(a) <= radio:
+				return {"handle": "pared_a", "id": sid, "pos": a}
+			if raw.distance_to(b) <= radio:
+				return {"handle": "pared_b", "id": sid, "pos": b}
+			if raw.distance_to(mid) <= radio * 1.15:
+				return {"handle": "pared_m", "id": sid, "pos": mid}
+	elif tipo == "abertura":
+		var ai := Datos.buscar_abertura(doc, sid)
+		if not ai.is_empty():
+			var ab: Dictionary = ai["abertura"]
+			var p_info := Datos.buscar_pared(doc, str(ab["pared_id"]))
+			if not p_info.is_empty():
+				var pos := (p_info["pared"]["a"] as Vector2).lerp(p_info["pared"]["b"], float(ab["pos_t"]))
+				if raw.distance_to(pos) <= maxf(radio, float(ab["ancho"]) * 0.5):
+					return {"handle": "abertura", "id": sid, "pos": pos}
+	elif tipo == "habitacion":
+		var hi := Datos.buscar_habitacion(doc, sid)
+		if not hi.is_empty():
+			var box := Topo.aabb_poligono(hi["habitacion"]["poligono"])
+			var c := box.get_center()
+			if raw.distance_to(Vector2(c.x, box.position.y)) <= radio:
+				return {"handle": "hab_n", "id": sid, "pos": Vector2(c.x, box.position.y)}
+			if raw.distance_to(Vector2(c.x, box.end.y)) <= radio:
+				return {"handle": "hab_s", "id": sid, "pos": Vector2(c.x, box.end.y)}
+			if raw.distance_to(Vector2(box.position.x, c.y)) <= radio:
+				return {"handle": "hab_o", "id": sid, "pos": Vector2(box.position.x, c.y)}
+			if raw.distance_to(Vector2(box.end.x, c.y)) <= radio:
+				return {"handle": "hab_e", "id": sid, "pos": Vector2(box.end.x, c.y)}
+	return {}
+
+
+func _on_press_izq(screen_pos: Vector2) -> bool:
+	var raw := _mouse_a_local_crudo(screen_pos)
+	var pt := _mouse_a_local(screen_pos)
+	if raw == Vector2.INF:
+		return false
+	_arrastrando_izq = true
+	_press_screen = screen_pos
+	_press_raw = raw
+	_press_local = pt
+	_drag_supero_umbral = false
+	_drag_hist_guardado = false
+	_handle_activo = ""
+
+	# 1. Comprobar handles de edición directa sobre la selección actual.
+	var h_hit := _buscar_handle_en(raw, 0.55)
+	if not h_hit.is_empty():
+		_handle_activo = str(h_hit["handle"])
+		_drag_id = str(h_hit["id"])
+		_drag_origen = h_hit["pos"]
+		return true
+
+	# 2. En modo PARCELA (virtual): permitir arrastrar vértices de la parcela.
+	if categoria == "PARCELA" and subherramienta == "vertices":
+		var poli_p: PackedVector2Array = doc.get("parcela", {}).get("poligono", PackedVector2Array())
+		for i in poli_p.size():
+			if raw.distance_to(poli_p[i]) <= 0.75:
+				_handle_activo = "vertice_parcela"
+				_handle_indice = i
+				_drag_origen = poli_p[i]
+				return true
+
+	# 3. En modo PAREDES (recta/rectángulo): guardar ancla inicial si aún no existe para soportar arrastre directo.
+	if categoria == "PAREDES" and subherramienta in ["recta", "rectangulo"] and _punto_ancla == Vector2.INF:
+		_punto_ancla = pt
+	elif categoria == "HABITACIONES" and subherramienta in ["crear_rect", "crear_cuadrado", "extender_l"] and _punto_ancla == Vector2.INF:
+		_punto_ancla = pt
+	elif categoria == "SUELOS" and subherramienta == "rectangulo" and _punto_ancla == Vector2.INF:
+		_punto_ancla = pt
+	return true
+
+
 func _on_mouse_move(screen_pos: Vector2) -> void:
+	_hover_raw = _mouse_a_local_crudo(screen_pos)
 	_hover_local = _mouse_a_local(screen_pos)
+	if _arrastrando_izq and screen_pos.distance_to(_press_screen) >= UMBRAL_ARRASTRE_PX:
+		_drag_supero_umbral = true
+
+	# Edición directa por arrastre de handles (paredes, aberturas, bordes de habitación, vértices de parcela)
+	if _arrastrando_izq and _drag_supero_umbral and not _handle_activo.is_empty():
+		var destino := _hover_local if _handle_activo != "abertura" else _hover_raw
+		if destino == Vector2.INF:
+			return
+		if not _drag_hist_guardado:
+			historial.registrar(doc, "arrastrar_" + _handle_activo)
+			_drag_hist_guardado = true
+		match _handle_activo:
+			"pared_a", "pared_b":
+				if destino.distance_to(_drag_origen) > 0.02:
+					mover_vertice_pared(_drag_origen, destino, nivel_activo, false)
+					_drag_origen = destino
+			"pared_m":
+				var pi := Datos.buscar_pared(doc, _drag_id)
+				if not pi.is_empty():
+					var m: Dictionary = pi["pared"]
+					var dir := ((m["b"] as Vector2) - (m["a"] as Vector2)).normalized()
+					var perp := Vector2(-dir.y, dir.x)
+					var delta_proj := perp * (destino - _drag_origen).dot(perp)
+					if delta_proj.length() > 0.04:
+						mover_pared(_drag_id, delta_proj, false)
+						_drag_origen += delta_proj
+			"abertura":
+				var ai := Datos.buscar_abertura(doc, _drag_id)
+				if not ai.is_empty():
+					var p_info := Datos.buscar_pared(doc, str(ai["abertura"]["pared_id"]))
+					if not p_info.is_empty():
+						var mp: Dictionary = p_info["pared"]
+						var a: Vector2 = mp["a"]
+						var b: Vector2 = mp["b"]
+						var cp := Geometry2D.get_closest_point_to_segment(destino, a, b)
+						var t_new := clampf(a.distance_to(cp) / maxf(0.1, a.distance_to(b)), 0.05, 0.95)
+						mover_abertura(_drag_id, t_new, false)
+			"hab_n", "hab_s", "hab_e", "hab_o":
+				_arrastrar_borde_habitacion(_drag_id, _handle_activo, destino)
+			"vertice_parcela":
+				if _handle_indice >= 0:
+					var poli_c: PackedVector2Array = doc["parcela"]["poligono"].duplicate()
+					poli_c[_handle_indice] = destino
+					var val := Topo.validar_parcela(poli_c)
+					if bool(val["ok"]):
+						doc["parcela"]["poligono"] = Topo.asegurar_ccw(poli_c)
+						Topo._actualizar_puntos_cierre(doc)
+						reconstruir_todo()
+						estado_cambiado.emit()
+		return
+
 	_actualizar_preview()
 
 
-func _on_click_izq(screen_pos: Vector2) -> void:
-	var pt := _mouse_a_local(screen_pos)
-	if pt == Vector2.INF:
+func _arrastrar_borde_habitacion(hab_id: String, borde: String, destino: Vector2) -> void:
+	var hi := Datos.buscar_habitacion(doc, hab_id)
+	if hi.is_empty():
 		return
+	var h: Dictionary = hi["habitacion"]
+	var pl: Dictionary = hi["planta"]
+	var box := Topo.aabb_poligono(h["poligono"])
+	var eje_y := borde in ["hab_n", "hab_s"]
+	var ref_val := box.position.y if borde == "hab_n" else (box.end.y if borde == "hab_s" else (box.position.x if borde == "hab_o" else box.end.x))
+	var dest_val := destino.y if eje_y else destino.x
+	var delta_val := dest_val - ref_val
+	if absf(delta_val) < 0.08:
+		return
+	var movidos := {}
+	for pid: String in h.get("pared_ids", []):
+		var pi := Datos.buscar_pared(doc, pid)
+		if pi.is_empty():
+			continue
+		var m: Dictionary = pi["pared"]
+		for pv: Vector2 in [m["a"], m["b"]]:
+			var coord := pv.y if eje_y else pv.x
+			if absf(coord - ref_val) <= 0.12:
+				var kv := Topo._clave_v(pv)
+				if not movidos.has(kv):
+					movidos[kv] = true
+					var np := Vector2(pv.x, dest_val) if eje_y else Vector2(dest_val, pv.y)
+					Topo.mover_vertice(pl, pv, np)
+	Topo.recalcular_habitaciones(doc, pl)
+	reconstruir_planta(int(pl["nivel"]))
+	reconstruir_techos_si_auto()
+	_actualizar_resaltado_seleccion()
+	_actualizar_handles()
+	estado_cambiado.emit()
+
+
+func _on_release_izq(screen_pos: Vector2) -> void:
+	var fue_arrastre := _drag_supero_umbral
+	var handle_usado := _handle_activo
+	_arrastrando_izq = false
+	_drag_supero_umbral = false
+	_handle_activo = ""
+	_drag_id = ""
+	_drag_hist_guardado = false
+	if not handle_usado.is_empty():
+		_actualizar_handles()
+		return
+
+	var raw := _mouse_a_local_crudo(screen_pos)
+	var pt := _mouse_a_local(screen_pos)
+	if raw == Vector2.INF or pt == Vector2.INF:
+		return
+
+	# Si fue arrastre en herramientas de caja/pared, confirmar directamente al soltar!
+	if fue_arrastre:
+		if categoria == "PAREDES" and subherramienta == "recta" and _punto_ancla != Vector2.INF:
+			agregar_pared(_punto_ancla, pt)
+			_punto_ancla = Vector2.INF
+			_actualizar_preview()
+			return
+		if categoria == "PAREDES" and subherramienta == "rectangulo" and _punto_ancla != Vector2.INF:
+			agregar_rectangulo_paredes(_punto_ancla, pt)
+			_punto_ancla = Vector2.INF
+			_actualizar_preview()
+			return
+		if categoria == "HABITACIONES" and subherramienta in ["crear_rect", "crear_cuadrado", "extender_l"] and _punto_ancla != Vector2.INF:
+			var p_end := pt
+			if subherramienta == "crear_cuadrado":
+				var d := pt - _punto_ancla
+				var s := maxf(absf(d.x), absf(d.y))
+				p_end = _punto_ancla + Vector2(signf(d.x if d.x != 0 else 1.0) * s, signf(d.y if d.y != 0 else 1.0) * s)
+			crear_habitacion_rect(_punto_ancla, p_end)
+			_punto_ancla = Vector2.INF
+			_actualizar_preview()
+			return
+		if categoria == "SUELOS" and subherramienta == "rectangulo" and _punto_ancla != Vector2.INF:
+			var x0 := minf(_punto_ancla.x, pt.x)
+			var x1 := maxf(_punto_ancla.x, pt.x)
+			var z0 := minf(_punto_ancla.y, pt.y)
+			var z1 := maxf(_punto_ancla.y, pt.y)
+			if x1 - x0 >= 0.2 and z1 - z0 >= 0.2:
+				pintar_suelo_area(PackedVector2Array([Vector2(x0, z1), Vector2(x1, z1), Vector2(x1, z0), Vector2(x0, z0)]))
+			_punto_ancla = Vector2.INF
+			_actualizar_preview()
+			return
+
+	# Si fue clic corto, ejecutar la lógica clásica de dos clics / colocación.
+	_on_click_corto(pt, raw)
+
+
+func _on_click_corto(pt: Vector2, raw: Vector2) -> void:
 	var pl := Datos.obtener_planta(doc, nivel_activo)
 
 	match categoria:
+		"SELECCIONAR":
+			var hit_ab_s := _buscar_abertura_cercana(raw, pl, 0.70)
+			if not hit_ab_s.is_empty():
+				seleccion = {"tipo": "abertura", "id": hit_ab_s["id"]}
+			else:
+				var hit_p_s := _buscar_pared_cercana(raw, pl, 0.55)
+				if not hit_p_s.is_empty():
+					seleccion = {"tipo": "pared", "id": hit_p_s["pared"]["id"]}
+				else:
+					var hab_s := _buscar_habitacion_en(raw, pl)
+					if not hab_s.is_empty():
+						seleccion = {"tipo": "habitacion", "id": hab_s["id"]}
+					else:
+						seleccion.clear()
+			_actualizar_resaltado_seleccion()
+			_actualizar_handles()
+			seleccion_cambiada.emit(seleccion)
+			estado_cambiado.emit()
 		"PAREDES":
 			if subherramienta == "rectangulo":
-				if _punto_ancla == Vector2.INF:
-					_punto_ancla = pt
-				else:
+				if _punto_ancla != Vector2.INF and _punto_ancla.distance_to(pt) > 0.35:
 					agregar_rectangulo_paredes(_punto_ancla, pt)
 					_punto_ancla = Vector2.INF
+				else:
+					_punto_ancla = pt
 			elif subherramienta == "poligono":
 				_poligono_temp.append(pt)
 				_punto_ancla = pt
 			else:
-				if _punto_ancla == Vector2.INF:
-					_punto_ancla = pt
-				else:
+				if _punto_ancla != Vector2.INF and _punto_ancla.distance_to(pt) >= Topo.MIN_LONG_PARED:
 					agregar_pared(_punto_ancla, pt)
 					_punto_ancla = pt if subherramienta == "polilinea" else Vector2.INF
+				else:
+					_punto_ancla = pt
+		"HABITACIONES":
+			if subherramienta in ["crear_rect", "crear_cuadrado", "extender_l"]:
+				if _punto_ancla != Vector2.INF and _punto_ancla.distance_to(pt) > 0.5:
+					var p_end2 := pt
+					if subherramienta == "crear_cuadrado":
+						var d2 := pt - _punto_ancla
+						var s2 := maxf(absf(d2.x), absf(d2.y))
+						p_end2 = _punto_ancla + Vector2(signf(d2.x if d2.x != 0 else 1.0) * s2, signf(d2.y if d2.y != 0 else 1.0) * s2)
+					crear_habitacion_rect(_punto_ancla, p_end2)
+					_punto_ancla = Vector2.INF
+				else:
+					_punto_ancla = pt
+			elif subherramienta == "poligono":
+				_poligono_temp.append(pt)
+				_punto_ancla = pt
+			else: # modo editar
+				var hab := _buscar_habitacion_en(raw, pl)
+				if not hab.is_empty():
+					seleccion = {"tipo": "habitacion", "id": hab["id"]}
+					_actualizar_resaltado_seleccion()
+					_actualizar_handles()
+					seleccion_cambiada.emit(seleccion)
+					estado_cambiado.emit()
 		"PARCELA":
 			if subherramienta == "acceso":
 				fijar_acceso_principal(pt)
 			elif subherramienta == "acceso_vehicular":
 				fijar_acceso_vehicular(pt, true)
-			else:
+			elif subherramienta == "poligonal":
 				_poligono_temp.append(pt)
 				_punto_ancla = pt
 		"SUELOS":
-			if subherramienta == "relleno":
-				var h := _buscar_habitacion_en(pt, pl)
+			if subherramienta in ["habitacion", "relleno"]:
+				var h := _buscar_habitacion_en(raw, pl)
 				if not h.is_empty():
-					configurar_habitacion(str(h["id"]), "", "", mat_suelo_act)
+					pintar_suelo_habitacion(str(h["id"]), mat_suelo_act)
+			elif subherramienta == "area":
+				var pincel := PackedVector2Array()
+				for k in 12:
+					pincel.append(pt + Vector2.from_angle(TAU * float(k) / 12.0) * radio_pincel_suelo)
+				pintar_suelo_area(pincel, mat_suelo_act)
+			elif subherramienta == "restaurar":
+				var hr := _buscar_habitacion_en(raw, pl)
+				if not hr.is_empty():
+					restaurar_suelo_habitacion(str(hr["id"]))
+			elif subherramienta == "rectangulo":
+				if _punto_ancla != Vector2.INF and _punto_ancla.distance_to(pt) > 0.25:
+					var x0 := minf(_punto_ancla.x, pt.x)
+					var x1 := maxf(_punto_ancla.x, pt.x)
+					var z0 := minf(_punto_ancla.y, pt.y)
+					var z1 := maxf(_punto_ancla.y, pt.y)
+					pintar_suelo_area(PackedVector2Array([Vector2(x0, z1), Vector2(x1, z1), Vector2(x1, z0), Vector2(x0, z0)]))
+					_punto_ancla = Vector2.INF
+				else:
+					_punto_ancla = pt
 			else:
 				_poligono_temp.append(pt)
 				_punto_ancla = pt
-		"HABITACIONES":
-			var hab := _buscar_habitacion_en(pt, pl)
-			if not hab.is_empty():
-				seleccion = {"tipo": "habitacion", "id": hab["id"]}
-				configurar_habitacion(str(hab["id"]), categoria_hab_act)
-				seleccion_cambiada.emit(seleccion)
 		"PUERTAS", "VENTANAS":
-			var hit := _buscar_pared_cercana(pt, pl, 0.75)
+			# Seleccionar abertura existente si el clic cae encima; si no, insertar en pared usando proyección CRUDA (sin snap a esquina).
+			var hit_ab_e := _buscar_abertura_cercana(raw, pl, 0.55)
+			if not hit_ab_e.is_empty() and str(hit_ab_e.get("clase", "")) == ("puerta" if categoria == "PUERTAS" else "ventana"):
+				seleccion = {"tipo": "abertura", "id": hit_ab_e["id"]}
+				_actualizar_resaltado_seleccion()
+				_actualizar_handles()
+				seleccion_cambiada.emit(seleccion)
+				estado_cambiado.emit()
+				return
+			var hit := _buscar_pared_cercana(raw, pl, 0.90)
 			if not hit.is_empty():
 				var clase := "puerta" if categoria == "PUERTAS" else "ventana"
 				var sub := tipo_puerta_act if clase == "puerta" else tipo_ventana_act
-				agregar_abertura(str(hit["pared"]["id"]), clase, sub, float(hit["t"]))
+				var res_ab := agregar_abertura(str(hit["pared"]["id"]), clase, sub, float(hit["t"]))
+				if bool(res_ab.get("ok", false)):
+					seleccion = {"tipo": "abertura", "id": res_ab["id"]}
+					seleccion_cambiada.emit(seleccion)
 		"ESCALERAS":
 			agregar_escalera(tipo_escalera_act, pt, rotacion_actual)
 		"TECHOS":
@@ -1370,15 +2151,15 @@ func _on_click_izq(screen_pos: Vector2) -> void:
 			else:
 				agregar_elemento_exterior(tipo_ext_act, pt, rotacion_actual)
 		"PINTURA":
-			var hp := _buscar_pared_cercana(pt, pl, 0.75)
+			var hp := _buscar_pared_cercana(raw, pl, 0.80)
 			if not hp.is_empty():
 				pintar_pared(str(hp["pared"]["id"]), subherramienta != "interior", mat_pintura_act, color_pintura_act)
 		"DEMOLICION":
-			var hit_ab := _buscar_abertura_cercana(pt, pl, 0.65)
+			var hit_ab := _buscar_abertura_cercana(raw, pl, 0.65)
 			if not hit_ab.is_empty():
 				eliminar_elemento("abertura", str(hit_ab["id"]))
 				return
-			var hit_p := _buscar_pared_cercana(pt, pl, 0.55)
+			var hit_p := _buscar_pared_cercana(raw, pl, 0.55)
 			if not hit_p.is_empty():
 				eliminar_elemento("pared", str(hit_p["pared"]["id"]))
 				return
@@ -1395,10 +2176,10 @@ func _finalizar_poligono_temp() -> void:
 	match categoria:
 		"PARCELA":
 			establecer_poligono_parcela(poly)
-		"PAREDES":
+		"PAREDES", "HABITACIONES":
 			agregar_poligono_paredes(poly, nivel_activo, true)
 		"SUELOS":
-			agregar_suelo_poligono(poly)
+			pintar_suelo_area(poly)
 		"EXTERIOR":
 			agregar_superficie_exterior(poly)
 		"TECHOS":
@@ -1411,7 +2192,7 @@ func _cancelar_trazo() -> void:
 	_nodo_preview.mesh = ArrayMesh.new()
 
 
-func _buscar_pared_cercana(pt: Vector2, pl: Dictionary, max_dist := 0.75) -> Dictionary:
+func _buscar_pared_cercana(pt: Vector2, pl: Dictionary, max_dist := 0.85) -> Dictionary:
 	var mejor: Dictionary = {}
 	var mejor_d := max_dist
 	for m: Dictionary in pl.get("paredes", []):
@@ -1422,7 +2203,7 @@ func _buscar_pared_cercana(pt: Vector2, pl: Dictionary, max_dist := 0.75) -> Dic
 		if d < mejor_d:
 			mejor_d = d
 			var ab := b - a
-			var t := clampf((cp - a).dot(ab) / maxf(1e-5, ab.length_squared()), 0.05, 0.95)
+			var t := clampf((cp - a).dot(ab) / maxf(1e-5, ab.length_squared()), 0.03, 0.97)
 			mejor = {"pared": m, "t": t, "dist": d, "punto": cp}
 	return mejor
 
@@ -1451,7 +2232,7 @@ func _buscar_habitacion_en(pt: Vector2, pl: Dictionary) -> Dictionary:
 
 
 func _actualizar_preview() -> void:
-	if not activo or _hover_local == Vector2.INF:
+	if not activo or modo_vista_realista or _hover_local == Vector2.INF:
 		_nodo_preview.mesh = ArrayMesh.new()
 		return
 	var buf := Geo.BufferMalla.new()
@@ -1459,25 +2240,48 @@ func _actualizar_preview() -> void:
 	_hover_valido = true
 	_ultima_medida = ""
 
-	if categoria == "PAREDES" and _punto_ancla != Vector2.INF:
-		if subherramienta == "rectangulo":
-			var x0 := minf(_punto_ancla.x, _hover_local.x)
-			var x1 := maxf(_punto_ancla.x, _hover_local.x)
-			var z0 := minf(_punto_ancla.y, _hover_local.y)
-			var z1 := maxf(_punto_ancla.y, _hover_local.y)
-			var esq := [Vector2(x0, z1), Vector2(x1, z1), Vector2(x1, z0), Vector2(x0, z0)]
-			for i in 4:
-				buf.prisma_orientado(esq[i], esq[(i + 1) % 4], y_b, y_b + altura_muro_act, grosor_muro_act, Color.WHITE, Color.WHITE, Color.WHITE)
-			_ultima_medida = "%.2f × %.2f m (%.1f m²)" % [x1 - x0, z1 - z0, (x1 - x0) * (z1 - z0)]
-			_hover_valido = (x1 - x0 >= 0.5 and z1 - z0 >= 0.5)
-		else:
-			var l := _punto_ancla.distance_to(_hover_local)
-			buf.prisma_orientado(_punto_ancla, _hover_local, y_b, y_b + altura_muro_act, grosor_muro_act, Color.WHITE, Color.WHITE, Color.WHITE)
-			_ultima_medida = "Largo: %.2f m" % l
-			_hover_valido = l >= Topo.MIN_LONG_PARED
-	elif categoria in ["PUERTAS", "VENTANAS"]:
+	if (categoria == "PAREDES" and subherramienta == "rectangulo" and _punto_ancla != Vector2.INF) or (categoria == "HABITACIONES" and subherramienta in ["crear_rect", "crear_cuadrado", "extender_l"] and _punto_ancla != Vector2.INF):
+		var p_fin := _hover_local
+		if subherramienta == "crear_cuadrado":
+			var d := _hover_local - _punto_ancla
+			var s := maxf(absf(d.x), absf(d.y))
+			p_fin = _punto_ancla + Vector2(signf(d.x if d.x != 0 else 1.0) * s, signf(d.y if d.y != 0 else 1.0) * s)
+		var x0 := minf(_punto_ancla.x, p_fin.x)
+		var x1 := maxf(_punto_ancla.x, p_fin.x)
+		var z0 := minf(_punto_ancla.y, p_fin.y)
+		var z1 := maxf(_punto_ancla.y, p_fin.y)
+		var esq := [Vector2(x0, z1), Vector2(x1, z1), Vector2(x1, z0), Vector2(x0, z0)]
+		for i in 4:
+			buf.prisma_orientado(esq[i], esq[(i + 1) % 4], y_b, y_b + altura_muro_act, grosor_muro_act, Color.WHITE, Color.WHITE, Color.WHITE)
+		Geo.agregar_losa_poligonal(buf, PackedVector2Array(esq), y_b + 0.05, 0.0, Color.WHITE, [], false)
+		_ultima_medida = "%.2f × %.2f m (%.1f m²)" % [x1 - x0, z1 - z0, (x1 - x0) * (z1 - z0)]
+		_hover_valido = (x1 - x0 >= 0.5 and z1 - z0 >= 0.5)
+	elif categoria == "PAREDES" and _punto_ancla != Vector2.INF:
+		var l := _punto_ancla.distance_to(_hover_local)
+		buf.prisma_orientado(_punto_ancla, _hover_local, y_b, y_b + altura_muro_act, grosor_muro_act, Color.WHITE, Color.WHITE, Color.WHITE)
+		_ultima_medida = "Largo: %.2f m" % l
+		_hover_valido = l >= Topo.MIN_LONG_PARED
+	elif categoria == "SUELOS" and subherramienta == "rectangulo" and _punto_ancla != Vector2.INF:
+		var xs0 := minf(_punto_ancla.x, _hover_local.x)
+		var xs1 := maxf(_punto_ancla.x, _hover_local.x)
+		var zs0 := minf(_punto_ancla.y, _hover_local.y)
+		var zs1 := maxf(_punto_ancla.y, _hover_local.y)
+		Geo.agregar_losa_poligonal(buf, PackedVector2Array([Vector2(xs0, zs1), Vector2(xs1, zs1), Vector2(xs1, zs0), Vector2(xs0, zs0)]), y_b + 0.04, 0.0, Color.WHITE, [], false)
+		_ultima_medida = "Suelo %.2f × %.2f m" % [xs1 - xs0, zs1 - zs0]
+	elif categoria == "SUELOS" and subherramienta == "area":
+		var pincel := PackedVector2Array()
+		for k in 12:
+			pincel.append(_hover_local + Vector2.from_angle(TAU * float(k) / 12.0) * radio_pincel_suelo)
+		Geo.agregar_losa_poligonal(buf, pincel, y_b + 0.04, 0.0, Color.WHITE, [], false)
+		_ultima_medida = "Pincel Ø %.1f m" % (radio_pincel_suelo * 2.0)
+	elif categoria == "SUELOS" and subherramienta in ["habitacion", "relleno", "restaurar"]:
+		var hs := _buscar_habitacion_en(_hover_raw, Datos.obtener_planta(doc, nivel_activo))
+		if not hs.is_empty():
+			Geo.agregar_losa_poligonal(buf, hs["poligono"], y_b + 0.045, 0.0, Color.WHITE, [], false)
+			_ultima_medida = "%s (%.1f m²)" % [hs["nombre"], float(hs["area"])]
+	elif categoria in ["PUERTAS", "VENTANAS"] and _hover_raw != Vector2.INF:
 		var pl := Datos.obtener_planta(doc, nivel_activo)
-		var hit := _buscar_pared_cercana(_hover_local, pl, 0.9)
+		var hit := _buscar_pared_cercana(_hover_raw, pl, 1.0)
 		if not hit.is_empty():
 			var clase := "puerta" if categoria == "PUERTAS" else "ventana"
 			var cat_d: Dictionary = Datos.TIPOS_PUERTA if clase == "puerta" else Datos.TIPOS_VENTANA
@@ -1489,8 +2293,15 @@ func _actualizar_preview() -> void:
 			var cp: Vector2 = hit["punto"]
 			var m: Dictionary = hit["pared"]
 			var dir := ((m["b"] as Vector2) - (m["a"] as Vector2)).normalized()
+			var n2 := Vector2(-dir.y, dir.x) * (-1.0 if invertir_puerta_act else 1.0)
 			buf.prisma_orientado(cp - dir * float(def["ancho"]) * 0.5, cp + dir * float(def["ancho"]) * 0.5, y_b + sill, y_b + sill + float(def["alto"]), 0.28, Color.WHITE, Color.WHITE, Color.WHITE)
+			# Indicador direccional de apertura para puertas
+			if clase == "puerta":
+				var h_pos := cp - dir * (float(def["ancho"]) * 0.45)
+				buf.prisma_orientado(h_pos, h_pos + n2 * (float(def["ancho"]) * 0.8), y_b + 0.05, y_b + 0.14, 0.08, Color.WHITE, Color.WHITE, Color.WHITE)
 			_ultima_medida = "%s (%.2f×%.2f m)" % [def["nombre"], def["ancho"], def["alto"]]
+			if not _hover_valido:
+				_ultima_medida += " · " + str(val["error"])
 	elif categoria == "ESCALERAS":
 		buf.caja(Vector3(_hover_local.x, y_b + 0.6, _hover_local.y), Vector3(1.1, 1.2, 3.0), Color.WHITE, -rotacion_actual)
 		_ultima_medida = "Escalera " + tipo_escalera_act
@@ -1505,24 +2316,111 @@ func _actualizar_preview() -> void:
 			buf.prisma_orientado(p0, p1, y_b + 0.02, y_b + 0.22, 0.14, Color.WHITE, Color.WHITE, Color.WHITE)
 		_ultima_medida = "%d vértices (clic derecho cierra)" % _poligono_temp.size()
 	else:
-		buf.caja(Vector3(_hover_local.x, y_b + 0.08, _hover_local.y), Vector3(0.32, 0.16, 0.32), Color.WHITE)
+		buf.caja(Vector3(_hover_local.x, y_b + 0.08, _hover_local.y), Vector3(0.28, 0.14, 0.28), Color.WHITE)
 
 	_nodo_preview.mesh = buf.a_malla()
 	_nodo_preview.material_override = Materiales.material_preview_ok() if _hover_valido else Materiales.material_preview_err()
 
 
 func _actualizar_resaltado_seleccion() -> void:
-	if not activo or seleccion.is_empty():
+	if not activo or modo_vista_realista or seleccion.is_empty():
 		_nodo_seleccion.visible = false
 		return
 	var buf := Geo.BufferMalla.new()
-	if str(seleccion.get("tipo", "")) == "habitacion":
-		var info := Datos.buscar_habitacion(doc, str(seleccion["id"]))
+	var tipo := str(seleccion.get("tipo", ""))
+	var sid := str(seleccion.get("id", ""))
+	if tipo == "habitacion":
+		var info := Datos.buscar_habitacion(doc, sid)
 		if not info.is_empty():
 			var y_b := Datos.y_piso(doc, int(info["planta"]["nivel"])) + 0.04
 			Geo.agregar_losa_poligonal(buf, info["habitacion"]["poligono"], y_b, 0.04, Color.WHITE, [], false)
+	elif tipo == "pared":
+		var pi := Datos.buscar_pared(doc, sid)
+		if not pi.is_empty():
+			var m: Dictionary = pi["pared"]
+			var y_p := Datos.y_piso(doc, int(pi["planta"]["nivel"]))
+			buf.prisma_orientado(m["a"], m["b"], y_p, y_p + float(m["altura"]) + 0.04, float(m["grosor"]) + 0.08, Color.WHITE, Color.WHITE, Color.WHITE)
+	elif tipo == "abertura":
+		var ai := Datos.buscar_abertura(doc, sid)
+		if not ai.is_empty():
+			var ab: Dictionary = ai["abertura"]
+			var p_info := Datos.buscar_pared(doc, str(ab["pared_id"]))
+			if not p_info.is_empty():
+				var mp: Dictionary = p_info["pared"]
+				var dir := ((mp["b"] as Vector2) - (mp["a"] as Vector2)).normalized()
+				var cp := (mp["a"] as Vector2).lerp(mp["b"], float(ab["pos_t"]))
+				var y_a := Datos.y_piso(doc, int(ai["planta"]["nivel"])) + float(ab.get("antepecho", 0.0))
+				buf.prisma_orientado(cp - dir * float(ab["ancho"]) * 0.5, cp + dir * float(ab["ancho"]) * 0.5, y_a, y_a + float(ab["alto"]), float(mp["grosor"]) + 0.14, Color.WHITE, Color.WHITE, Color.WHITE)
 	_nodo_seleccion.mesh = buf.a_malla()
 	_nodo_seleccion.visible = not buf.vacio()
+
+
+func _actualizar_handles() -> void:
+	if not activo or modo_vista_realista:
+		_nodo_handles.visible = false
+		return
+	var buf := Geo.BufferMalla.new()
+	var y_h := Datos.y_piso(doc, nivel_activo) + 0.25
+	var tipo := str(seleccion.get("tipo", ""))
+	var sid := str(seleccion.get("id", ""))
+	if tipo == "pared":
+		var pi := Datos.buscar_pared(doc, sid)
+		if not pi.is_empty():
+			var m: Dictionary = pi["pared"]
+			var a: Vector2 = m["a"]
+			var b: Vector2 = m["b"]
+			var mid := (a + b) * 0.5
+			buf.caja(Vector3(a.x, y_h + float(m["altura"]) * 0.45, a.y), Vector3(0.32, 0.32, 0.32), Color.WHITE)
+			buf.caja(Vector3(b.x, y_h + float(m["altura"]) * 0.45, b.y), Vector3(0.32, 0.32, 0.32), Color.WHITE)
+			buf.caja(Vector3(mid.x, y_h + float(m["altura"]) * 0.5, mid.y), Vector3(0.42, 0.24, 0.42), Color.WHITE)
+	elif tipo == "habitacion":
+		var hi := Datos.buscar_habitacion(doc, sid)
+		if not hi.is_empty():
+			var box := Topo.aabb_poligono(hi["habitacion"]["poligono"])
+			var c := box.get_center()
+			for hp: Vector2 in [Vector2(c.x, box.position.y), Vector2(c.x, box.end.y), Vector2(box.position.x, c.y), Vector2(box.end.x, c.y)]:
+				buf.caja(Vector3(hp.x, y_h, hp.y), Vector3(0.42, 0.22, 0.42), Color.WHITE)
+	elif tipo == "abertura":
+		var ai := Datos.buscar_abertura(doc, sid)
+		if not ai.is_empty():
+			var p_info := Datos.buscar_pared(doc, str(ai["abertura"]["pared_id"]))
+			if not p_info.is_empty():
+				var mp: Dictionary = p_info["pared"]
+				var pos := (mp["a"] as Vector2).lerp(mp["b"], float(ai["abertura"]["pos_t"]))
+				buf.caja(Vector3(pos.x, y_h + 1.0, pos.y), Vector3(0.36, 0.36, 0.36), Color.WHITE)
+	elif categoria == "PARCELA" and subherramienta == "vertices":
+		for vp: Vector2 in doc.get("parcela", {}).get("poligono", PackedVector2Array()):
+			buf.caja(Vector3(vp.x, 0.35, vp.y), Vector3(0.55, 0.35, 0.55), Color.WHITE)
+	_nodo_handles.mesh = buf.a_malla()
+	_nodo_handles.visible = not buf.vacio()
+
+
+func obtener_instruccion_contextual() -> String:
+	match categoria:
+		"SELECCIONAR": return "Haz clic en una pared, puerta o habitación · Arrastra los manejadores amarillos para editar"
+		"PAREDES":
+			if subherramienta == "rectangulo": return "Haz clic y arrastra para crear un rectángulo de paredes · Escape para cancelar"
+			if subherramienta == "poligono": return "Marca vértices con clic izquierdo · Clic derecho para cerrar el perímetro"
+			return "Haz clic y arrastra (o dos clics) para trazar una pared · Escape para cancelar"
+		"HABITACIONES":
+			if subherramienta == "editar": return "Haz clic en una habitación y arrastra sus bordes amarillos para ampliarla o reducirla"
+			if subherramienta == "poligono": return "Dibuja los vértices de la habitación · Clic derecho para cerrar"
+			return "Haz clic y arrastra para crear una habitación completa con paredes y suelo"
+		"PUERTAS": return "Acerca el cursor a una pared y haz clic para colocar la puerta · R invierte la apertura"
+		"VENTANAS": return "Acerca el cursor a una pared y haz clic para colocar la ventana"
+		"SUELOS":
+			if subherramienta == "area": return "Haz clic dentro de una habitación para pintar el área con el pincel"
+			if subherramienta == "rectangulo": return "Haz clic y arrastra un rectángulo dentro de las habitaciones"
+			if subherramienta == "restaurar": return "Haz clic en una habitación para restaurar el suelo predeterminado"
+			if subherramienta == "poligono": return "Dibuja una región interior · Clic derecho para aplicar el acabado"
+			return "Haz clic en una habitación para cambiar su suelo sin superponer capas"
+		"ESCALERAS": return "Haz clic para colocar la escalera · R para rotar 45°"
+		"TECHOS": return "Haz clic para generar la cubierta por alas sobre las habitaciones"
+		"EXTERIOR": return "Coloca elementos de patio o dibuja superficies exteriores (clic derecho cierra)"
+		"PINTURA": return "Haz clic en una pared para pintar su acabado o elige una paleta chilena"
+		"DEMOLICION": return "Haz clic sobre una pared o abertura para eliminarla · Ctrl+Z para deshacer"
+		"PARCELA": return "Arrastra los vértices amarillos del área de trabajo o ajusta sus dimensiones"
+		_: return "Selecciona una herramienta para comenzar"
 
 
 func obtener_resumen_ui() -> Dictionary:
@@ -1540,5 +2438,7 @@ func obtener_resumen_ui() -> Dictionary:
 		"puede_rehacer": historial.puede_rehacer(),
 		"medida": _ultima_medida,
 		"mensaje": _mensaje_estado,
+		"nivel_mensaje": _nivel_mensaje,
+		"instruccion": obtener_instruccion_contextual(),
 		"valido": _hover_valido,
 	}

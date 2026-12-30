@@ -9,7 +9,7 @@ const VERSION := 1
 
 const CATEGORIAS_HABITACION := [
 	"dormitorio", "bano", "cocina", "living", "comedor",
-	"pasillo", "garaje", "oficina", "bodega", "lavanderia", "otro"
+	"pasillo", "garaje", "oficina", "bodega", "lavanderia", "patio_interior", "otro"
 ]
 
 const NOMBRES_CATEGORIA := {
@@ -23,6 +23,7 @@ const NOMBRES_CATEGORIA := {
 	"oficina": "Oficina",
 	"bodega": "Bodega",
 	"lavanderia": "Lavandería",
+	"patio_interior": "Patio interior",
 	"otro": "Otro",
 }
 
@@ -136,9 +137,20 @@ static func crear_planta(doc: Dictionary, nivel: int, altura_muro := 2.7, espeso
 		"doble_altura": PackedVector2Array(),
 		"paredes": [],
 		"aberturas": [],
-		"suelos": [],
+		"suelos": [], # Legacy 02E-C (migrado a acabados_suelo al cargar)
+		"acabados_suelo": [], # Partición estrictamente NO solapada de acabados interiores
 		"habitaciones": [],
 		"escaleras": [],
+	}
+
+
+static func crear_acabado_suelo(doc: Dictionary, poligono: PackedVector2Array, material := "madera", color := Color(0.56, 0.40, 0.26, 0.1), habitacion_id := "") -> Dictionary:
+	return {
+		"id": nuevo_id(doc, "af"),
+		"poligono": poligono,
+		"material": material,
+		"color": color,
+		"habitacion_id": habitacion_id,
 	}
 
 
@@ -464,6 +476,14 @@ static func desde_json_dict(datos: Dictionary) -> Dictionary:
 		doc["exterior"] = {"superficies": [], "elementos": [], "puntos_conexion_cierres": []}
 	if not doc.has("metadatos"):
 		doc["metadatos"] = {"autor": "jugador", "finalizada": false}
+	# Garantizar compatibilidad con documentos 02E-C (acabados_suelo + migración suave de suelos legacy)
+	for pl_var: Variant in doc.get("plantas", []):
+		if pl_var is Dictionary:
+			var pl: Dictionary = pl_var
+			if not pl.has("acabados_suelo"):
+				pl["acabados_suelo"] = []
+			if not pl.has("suelos"):
+				pl["suelos"] = []
 	return doc
 
 

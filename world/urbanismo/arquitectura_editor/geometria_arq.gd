@@ -275,35 +275,50 @@ static func _construir_cimientos(buf: BufferMalla, doc: Dictionary, altura_fn: C
 	if poli_par.size() < 3:
 		return
 
-	# Calcular la altura mínima del terreno bajo la vivienda y parcela para que nada flote.
+	# Calcular la huella REAL de la vivienda (NUNCA convex_hull, evitando rellenar entrantes o patios).
 	var min_y_local := -alt_cim
 	var max_y_local := 0.0
-	var hull := PackedVector2Array()
+	var huella: Array[PackedVector2Array] = []
 	var p0 := Datos.obtener_planta(doc, 0)
 	if not p0.is_empty():
-		hull = Topo.envolvente_planta(p0)
+		huella = Topo.huella_real_planta(p0, false)
 
-	var muestras := hull if hull.size() >= 3 else poli_par
-	for v: Vector2 in muestras:
-		if altura_fn.is_valid():
-			var wm := Datos.local_a_mundo_2d(doc, v)
-			var ty := float(altura_fn.call(wm.x, wm.y)) - cota_base
-			min_y_local = minf(min_y_local, ty - 0.65)
-			max_y_local = maxf(max_y_local, ty)
+	if not huella.is_empty():
+		for poly_h: PackedVector2Array in huella:
+			for v: Vector2 in poly_h:
+				if altura_fn.is_valid():
+					var wm := Datos.local_a_mundo_2d(doc, v)
+					var ty := float(altura_fn.call(wm.x, wm.y)) - cota_base
+					min_y_local = minf(min_y_local, ty - 0.65)
+					max_y_local = maxf(max_y_local, ty)
+	else:
+		for v2: Vector2 in poli_par:
+			if altura_fn.is_valid():
+				var wm2 := Datos.local_a_mundo_2d(doc, v2)
+				var ty2 := float(altura_fn.call(wm2.x, wm2.y)) - cota_base
+				min_y_local = minf(min_y_local, ty2 - 0.65)
+				max_y_local = maxf(max_y_local, ty2)
 
-	# Plataforma de cimentación bajo la huella de la vivienda (nivelada a Y = 0.0).
+	# Plataforma de cimentación estrictamente bajo la huella real de las habitaciones.
 	var col_cim := Materiales.COLOR_CIMIENTO
 	var col_zoc := Materiales.COLOR_ZOCALO_BASE
-	if hull.size() >= 3:
+	if not huella.is_empty():
 		var prof := maxf(alt_cim, -min_y_local)
-		agregar_losa_poligonal(buf, hull, -0.01, prof, col_zoc, [], true)
-		# Pilares de refuerzo en desniveles fuertes (> 0.9 m).
-		if -min_y_local > 0.9:
-			for v: Vector2 in hull:
-				var p_h := maxf(0.5, -min_y_local + 0.35)
-				buf.caja(Vector3(v.x, -p_h * 0.5, v.y), Vector3(0.32, p_h, 0.32), col_cim)
+		for poly_h2: PackedVector2Array in huella:
+			agregar_losa_poligonal(buf, poly_h2, -0.014, prof, col_zoc, [], true)
+			# Moldura / botaguas discreto en la coronación del zócalo.
+			for j in poly_h2.size():
+				var za := poly_h2[j]
+				var zb := poly_h2[(j + 1) % poly_h2.size()]
+				buf.prisma_orientado(za, zb, -0.06, 0.02, 0.24, col_cim, col_cim, col_cim.darkened(0.1))
+			# Pilares de refuerzo en desniveles fuertes (> 0.9 m).
+			if -min_y_local > 0.9:
+				for v3: Vector2 in poly_h2:
+					var p_h := maxf(0.5, -min_y_local + 0.35)
+					buf.caja(Vector3(v3.x, -p_h * 0.5, v3.y), Vector3(0.32, p_h, 0.32), col_cim)
 
 	# Escalones de acceso principal si la entrada queda elevada respecto al terreno.
+	var hull := huella[0] if not huella.is_empty() else PackedVector2Array()
 	if par.has("acceso_principal") and altura_fn.is_valid():
 		var ap: Vector2 = par["acceso_principal"]
 		var ap_w := Datos.local_a_mundo_2d(doc, ap)
@@ -510,8 +525,16 @@ static func _construir_abertura_en_s(buf: BufferMalla, ab: Dictionary, p_centro_
 				buf.caja(c_s - Vector3.UP * (h_p * 0.5 - 0.045), Vector3(w_p, 0.09, 0.05), col_marco, rot_p + ang_s)
 			else:
 				buf.caja(c_s, Vector3(w_p, h_p, 0.055), col_hoja, rot_p + ang_s)
-			var man_pos := c_s + Basis(Vector3.UP, rot_p + ang_s) * Vector3(-side_h * (w_p * 0.35), -0.05, 0.045)
-			buf.caja(man_pos, Vector3(0.08, 0.032, 0.045), Color(0.80, 0.72, 0.45, Materiales.TIPO_METAL), rot_p + ang_s)
+				# Tablero en relieve para mejor lectura visual
+				buf.caja(c_s + Basis(Vector3.UP, rot_p + ang_s) * Vector3(0.0, 0.38, 0.0), Vector3(maxf(0.18, w_p - 0.22), h_p * 0.32, 0.072), col_hoja.lightened(0.06), rot_p + ang_s)
+				buf.caja(c_s + Basis(Vector3.UP, rot_p + ang_s) * Vector3(0.0, -0.34, 0.0), Vector3(maxf(0.18, w_p - 0.22), h_p * 0.32, 0.072), col_hoja.lightened(0.06), rot_p + ang_s)
+			# Manillas en ambas caras de la hoja
+			for lado_m: float in [-1.0, 1.0]:
+				var man_pos := c_s + Basis(Vector3.UP, rot_p + ang_s) * Vector3(-side_h * (w_p * 0.35), -0.05, 0.048 * lado_m)
+				buf.caja(man_pos, Vector3(0.09, 0.032, 0.042), Color(0.82, 0.73, 0.44, Materiales.TIPO_METAL), rot_p + ang_s)
+		# Umbral bajo toda puerta (evita apariencia flotante)
+		if not es_garaje:
+			buf.caja(p_base + Vector3.UP * 0.015, Vector3(ancho, 0.03, grosor + 0.08), Materiales.COLOR_CIMIENTO, rot_p)
 
 
 # --- Escaleras (recta, en L, en U) ---
@@ -636,7 +659,7 @@ static func _construir_techo(buf: BufferMalla, doc: Dictionary, techo: Dictionar
 	if pl.is_empty():
 		return
 	var poli: PackedVector2Array = techo.get("poligono", PackedVector2Array())
-	if bool(techo.get("automatico", true)) or poli.size() < 3:
+	if poli.size() < 3:
 		poli = Topo.envolvente_planta(pl)
 	if poli.size() < 3:
 		return
@@ -757,6 +780,13 @@ static func _construir_techo(buf: BufferMalla, doc: Dictionary, techo: Dictionar
 	# Tapacanes
 	buf.quad(a0, a1, a1 + Vector3.DOWN * 0.12, a0 + Vector3.DOWN * 0.12, col_remate)
 	buf.quad(a2, a3, a3 + Vector3.DOWN * 0.12, a2 + Vector3.DOWN * 0.12, col_remate)
+	# Canaletas y bajadas de agua discretas
+	var col_canal := Color(0.26, 0.28, 0.30, Materiales.TIPO_METAL)
+	_barra_3d(buf, a0 + Vector3.DOWN * 0.09, a1 + Vector3.DOWN * 0.09, 0.09, col_canal)
+	_barra_3d(buf, a2 + Vector3.DOWN * 0.09, a3 + Vector3.DOWN * 0.09, 0.09, col_canal)
+	if nivel_base == 0:
+		for baj_p: Vector3 in [to_p.call(-hw, -0.09, -hd), to_p.call(hw, -0.09, hd)]:
+			_barra_3d(buf, baj_p, Vector3(baj_p.x, 0.0, baj_p.z), 0.075, col_canal)
 	# Hastiales (cierran completamente el triángulo sobre los muros extremos)
 	var h0: Vector3 = to_p.call(-hw, 0.0, -hd)
 	var h1: Vector3 = to_p.call(-hw, 0.0, hd)
@@ -806,23 +836,39 @@ static func _construir_exterior(buf: BufferMalla, doc: Dictionary) -> void:
 			"jardinera":
 				var col_p := Materiales.color_exterior("adoquines")
 				buf.caja(Vector3(c.x, y_suelo + h * 0.5, c.y), Vector3(w, h, l), col_p, -rot)
-				buf.caja(Vector3(c.x, y_suelo + h + 0.04, c.y), Vector3(maxf(0.2, w - 0.16), 0.12, maxf(0.2, l - 0.16)), Materiales.color_exterior("tierra"), -rot)
-				var n_arb := maxi(2, int(w / 0.7))
+				buf.caja(Vector3(c.x, y_suelo + h + 0.03, c.y), Vector3(w + 0.08, 0.06, l + 0.08), col_p.lightened(0.1), -rot)
+				buf.caja(Vector3(c.x, y_suelo + h + 0.02, c.y), Vector3(maxf(0.2, w - 0.16), 0.08, maxf(0.2, l - 0.16)), Materiales.color_exterior("tierra"), -rot)
+				var n_arb := maxi(2, int(w / 0.62))
 				for k in n_arb:
-					var ox := -w * 0.35 + (w * 0.7) * (float(k) / float(maxi(1, n_arb - 1)))
+					var ox := -w * 0.36 + (w * 0.72) * (float(k) / float(maxi(1, n_arb - 1)))
 					var ap := c + Vector2(ox, 0.0).rotated(rot)
-					buf.caja(Vector3(ap.x, y_suelo + h + 0.24, ap.y), Vector3(0.36, 0.34, 0.36), Materiales.COLOR_VEGETACION, -rot + float(k) * 0.3)
+					var alt_a := 0.32 + 0.10 * float(k % 2)
+					buf.caja(Vector3(ap.x, y_suelo + h + alt_a * 0.5 + 0.04, ap.y), Vector3(0.36, alt_a, 0.36), Materiales.COLOR_VEGETACION, -rot + float(k) * 0.45)
+					buf.caja(Vector3(ap.x, y_suelo + h + alt_a * 0.75 + 0.08, ap.y), Vector3(0.24, alt_a * 0.55, 0.24), Materiales.COLOR_VEGETACION.lightened(0.12), -rot + float(k) * 0.9)
 			"cobertizo", "porche":
 				var alt_p := maxf(2.2, h)
 				var col_mad := Materiales.color_muro("madera")
+				var col_basa := Materiales.COLOR_CIMIENTO
 				var col_t := Materiales.color_techo("zinc")
-				buf.caja(Vector3(c.x, y_suelo + 0.07, c.y), Vector3(w, 0.14, l), col, -rot)
+				buf.caja(Vector3(c.x, y_suelo + 0.08, c.y), Vector3(w, 0.16, l), col, -rot)
 				for sx: float in [-w * 0.45, w * 0.45]:
 					for sz: float in [-l * 0.45, l * 0.45]:
 						var pp := c + Vector2(sx, sz).rotated(rot)
-						buf.caja(Vector3(pp.x, y_suelo + alt_p * 0.5, pp.y), Vector3(0.14, alt_p, 0.14), col_mad, -rot)
-				# Cubierta inclinada
-				buf.caja(Vector3(c.x, y_suelo + alt_p + 0.07, c.y), Vector3(w + 0.3, 0.12, l + 0.3), col_t, -rot)
+						# Basa de hormigón + pilar de madera
+						buf.caja(Vector3(pp.x, y_suelo + 0.22, pp.y), Vector3(0.24, 0.18, 0.24), col_basa, -rot)
+						buf.caja(Vector3(pp.x, y_suelo + 0.16 + (alt_p - 0.16) * 0.5, pp.y), Vector3(0.14, alt_p - 0.16, 0.14), col_mad, -rot)
+				# Vigas superiores de amarre
+				for sz_v: float in [-l * 0.45, l * 0.45]:
+					var pv := c + Vector2(0.0, sz_v).rotated(rot)
+					buf.caja(Vector3(pv.x, y_suelo + alt_p - 0.04, pv.y), Vector3(w + 0.16, 0.16, 0.14), col_mad.darkened(0.12), -rot)
+				for sx_v: float in [-w * 0.45, w * 0.45]:
+					var pvx := c + Vector2(sx_v, 0.0).rotated(rot)
+					buf.caja(Vector3(pvx.x, y_suelo + alt_p - 0.04, pvx.y), Vector3(0.14, 0.16, l + 0.16), col_mad.darkened(0.12), -rot)
+				# Cubierta de zinc con alero
+				buf.caja(Vector3(c.x, y_suelo + alt_p + 0.08, c.y), Vector3(w + 0.36, 0.11, l + 0.36), col_t, -rot)
+				# Remate frontal
+				var pf := c + Vector2(0.0, (l + 0.36) * 0.5).rotated(rot)
+				buf.caja(Vector3(pf.x, y_suelo + alt_p + 0.05, pf.y), Vector3(w + 0.36, 0.14, 0.06), col_t.darkened(0.24), -rot)
 
 
 # --- API principal de construcción de nodos 3D ---
@@ -856,29 +902,9 @@ static func construir_planta_malla(doc: Dictionary, nivel: int, modo_paredes := 
 		if da.size() >= 3:
 			huecos.append(da)
 
-	# Suelos manuales.
-	var habs_con_suelo: Dictionary = {}
-	for s: Dictionary in pl.get("suelos", []):
-		var poli_s: PackedVector2Array = s.get("poligono", PackedVector2Array())
-		if poli_s.size() < 3:
-			continue
-		var mat_s := str(s.get("material", "hormigon"))
-		var col_s: Color = Materiales.aplicar_alfa_suelo(mat_s, s.get("color", Materiales.color_suelo(mat_s)))
-		agregar_losa_poligonal(buf, poli_s, y_base + 0.01, espesor_losa, col_s, huecos, true)
-		var hid := str(s.get("habitacion_id", ""))
-		if not hid.is_empty():
-			habs_con_suelo[hid] = true
-
-	# Relleno automático de suelo en habitaciones sin suelo manual explícito.
-	for h: Dictionary in pl.get("habitaciones", []):
-		if habs_con_suelo.has(str(h.get("id", ""))):
-			continue
-		var poli_h: PackedVector2Array = h.get("poligono", PackedVector2Array())
-		if poli_h.size() < 3:
-			continue
-		var mat_h := str(h.get("material_suelo", "hormigon"))
-		var col_h: Color = Materiales.aplicar_alfa_suelo(mat_h, h.get("color_suelo", Materiales.color_suelo(mat_h)))
-		agregar_losa_poligonal(buf, poli_h, y_base + 0.005, espesor_losa, col_h, huecos, true)
+	# (A) Losa estructural única por habitación interior (excluye patios interiores).
+	# (B) Acabados interiores NO solapados en `acabados_suelo` a cota uniforme y_base + 0.004.
+	_construir_suelos_y_acabados(buf, pl, y_base, espesor_losa, huecos)
 
 	# Agrupar aberturas por pared_id.
 	var ab_por_pared: Dictionary = {}
@@ -929,22 +955,7 @@ static func construir_vivienda_combinada(doc: Dictionary, altura_fn := Callable(
 			var da: PackedVector2Array = pl.get("doble_altura", PackedVector2Array())
 			if da.size() >= 3:
 				huecos.append(da)
-		var habs_con_suelo: Dictionary = {}
-		for s: Dictionary in pl.get("suelos", []):
-			var poli_s: PackedVector2Array = s.get("poligono", PackedVector2Array())
-			if poli_s.size() >= 3:
-				var mat_s := str(s.get("material", "hormigon"))
-				var col_s: Color = Materiales.aplicar_alfa_suelo(mat_s, s.get("color", Materiales.color_suelo(mat_s)))
-				agregar_losa_poligonal(buf, poli_s, y_base + 0.01, espesor_losa, col_s, huecos, true)
-				if not str(s.get("habitacion_id", "")).is_empty():
-					habs_con_suelo[str(s["habitacion_id"])] = true
-		for h: Dictionary in pl.get("habitaciones", []):
-			if not habs_con_suelo.has(str(h.get("id", ""))):
-				var poli_h: PackedVector2Array = h.get("poligono", PackedVector2Array())
-				if poli_h.size() >= 3:
-					var mat_h := str(h.get("material_suelo", "hormigon"))
-					var col_h: Color = Materiales.aplicar_alfa_suelo(mat_h, h.get("color_suelo", Materiales.color_suelo(mat_h)))
-					agregar_losa_poligonal(buf, poli_h, y_base + 0.005, espesor_losa, col_h, huecos, true)
+		_construir_suelos_y_acabados(buf, pl, y_base, espesor_losa, huecos)
 
 		var ab_por_pared: Dictionary = {}
 		for ab: Dictionary in pl.get("aberturas", []):
@@ -965,25 +976,101 @@ static func construir_vivienda_combinada(doc: Dictionary, altura_fn := Callable(
 	return {"mesh": buf.a_malla(), "colisiones": colisiones}
 
 
+## Construye (A) losa estructural y (B) capa uniforme NO solapada de acabados interiores.
+static func _construir_suelos_y_acabados(buf: BufferMalla, pl: Dictionary, y_base: float, espesor_losa: float, huecos: Array) -> void:
+	var huella := Topo.huella_real_planta(pl, false)
+	# (A) Losa estructural única por huella real de la planta.
+	var col_losa := Materiales.COLOR_CIMIENTO
+	for poly_l: PackedVector2Array in huella:
+		agregar_losa_poligonal(buf, poly_l, y_base - 0.008, espesor_losa, col_losa, huecos, true)
+
+	# (B) Acabados interiores a cota estrictamente uniforme (cero superposición, cero offsets acumulativos).
+	var acabados: Array = pl.get("acabados_suelo", [])
+	if not acabados.is_empty():
+		for ac: Dictionary in acabados:
+			var pa: PackedVector2Array = ac.get("poligono", PackedVector2Array())
+			if pa.size() < 3:
+				continue
+			var mat_a := str(ac.get("material", "hormigon"))
+			var col_a: Color = Materiales.aplicar_alfa_suelo(mat_a, ac.get("color", Materiales.color_suelo(mat_a)))
+			agregar_losa_poligonal(buf, pa, y_base + 0.004, 0.0, col_a, huecos, false)
+	else:
+		# Respaldo determinista si aún no se invocó sincronización.
+		for h: Dictionary in pl.get("habitaciones", []):
+			if not Topo.es_habitacion_interior(h):
+				continue
+			var ph: PackedVector2Array = h.get("poligono", PackedVector2Array())
+			if ph.size() < 3:
+				continue
+			var mat_h := str(h.get("material_suelo", "hormigon"))
+			var col_h: Color = Materiales.aplicar_alfa_suelo(mat_h, h.get("color_suelo", Materiales.color_suelo(mat_h)))
+			agregar_losa_poligonal(buf, ph, y_base + 0.004, 0.0, col_h, huecos, false)
+
+
+## Capa de visualización técnica: contornos de habitaciones, vértices y aristas de triangulación.
+static func construir_debug_geometria(doc: Dictionary, nivel: int) -> ArrayMesh:
+	var mesh := ArrayMesh.new()
+	var pl := Datos.obtener_planta(doc, nivel)
+	if pl.is_empty():
+		return mesh
+	var y_d := Datos.y_piso(doc, nivel) + 0.06
+	var pts := PackedVector3Array()
+	var cols := PackedColorArray()
+	for h: Dictionary in pl.get("habitaciones", []):
+		var p: PackedVector2Array = h.get("poligono", PackedVector2Array())
+		if p.size() < 3:
+			continue
+		var col_b := Color(0.25, 0.95, 1.0, 0.95) if Topo.es_habitacion_interior(h) else Color(1.0, 0.55, 0.2, 0.95)
+		for i in p.size():
+			var a := p[i]
+			var b := p[(i + 1) % p.size()]
+			pts.append(Vector3(a.x, y_d, a.y))
+			pts.append(Vector3(b.x, y_d, b.y))
+			cols.append(col_b)
+			cols.append(col_b)
+		var tris := Geometry2D.triangulate_polygon(p)
+		var j := 0
+		var col_t := Color(1.0, 0.85, 0.22, 0.55)
+		while j + 2 < tris.size():
+			var t0 := p[tris[j]]
+			var t1 := p[tris[j + 1]]
+			var t2 := p[tris[j + 2]]
+			for e: Array in [[t0, t1], [t1, t2], [t2, t0]]:
+				pts.append(Vector3((e[0] as Vector2).x, y_d - 0.01, (e[0] as Vector2).y))
+				pts.append(Vector3((e[1] as Vector2).x, y_d - 0.01, (e[1] as Vector2).y))
+				cols.append(col_t)
+				cols.append(col_t)
+			j += 3
+	if pts.is_empty():
+		return mesh
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = pts
+	arrays[Mesh.ARRAY_COLOR] = cols
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_LINES, arrays)
+	return mesh
+
+
 ## LOD1 exterior simplificado (oculta interiores para gran cantidad de viviendas lejanas).
 static func construir_lod_exterior(doc: Dictionary) -> ArrayMesh:
 	var buf := BufferMalla.new()
 	for pl: Dictionary in doc.get("plantas", []):
 		var nivel := int(pl.get("nivel", 0))
-		var hull := Topo.envolvente_planta(pl)
-		if hull.size() < 3:
+		var huella := Topo.huella_real_planta(pl, false)
+		if huella.is_empty():
 			continue
 		var y_base := Datos.y_piso(doc, nivel)
 		var alt := float(pl.get("altura_muro", 2.7))
 		var col_ext := Color(0.76, 0.72, 0.64, Materiales.TIPO_ESTUCO)
 		if not pl.get("paredes", []).is_empty():
 			col_ext = pl["paredes"][0].get("color_ext", col_ext)
-		for i in hull.size():
-			var a := hull[i]
-			var b := hull[(i + 1) % hull.size()]
-			var d := (b - a).normalized()
-			var n2 := Vector2(d.y, -d.x)
-			buf.quad(Vector3(a.x, y_base, a.y), Vector3(b.x, y_base, b.y), Vector3(b.x, y_base + alt, b.y), Vector3(a.x, y_base + alt, a.y), col_ext, Vector3(n2.x, 0, n2.y))
+		for hull: PackedVector2Array in huella:
+			for i in hull.size():
+				var a := hull[i]
+				var b := hull[(i + 1) % hull.size()]
+				var d := (b - a).normalized()
+				var n2 := Vector2(d.y, -d.x)
+				buf.quad(Vector3(a.x, y_base, a.y), Vector3(b.x, y_base, b.y), Vector3(b.x, y_base + alt, b.y), Vector3(a.x, y_base + alt, a.y), col_ext, Vector3(n2.x, 0, n2.y))
 	for t: Dictionary in doc.get("techumbres", []):
 		_construir_techo(buf, doc, t)
 	return buf.a_malla()

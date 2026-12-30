@@ -67,7 +67,7 @@ static func guardar_plano(doc: Dictionary, nombre: String, miniatura_img: Image 
 
 	var meta := calcular_metadatos_plano(copia)
 	var plano_id := _clave_segura(nombre)
-	var ruta_json := ruta_override if not ruta_override.is_empty() else DIR_PLANOS.path_join(plano_id + ".plano.json")
+	var ruta_json := ruta_override if not ruta_override.is_empty() else Persistencia.dir_planos().path_join(plano_id + ".plano.json")
 	var ruta_png := ruta_json.replace(".plano.json", ".png")
 	if miniatura_img != null and not miniatura_img.is_empty():
 		miniatura_img.save_png(ProjectSettings.globalize_path(ruta_png))
@@ -117,13 +117,14 @@ static func cargar_plano(ruta: String) -> Dictionary:
 	}
 
 
-static func listar_planos(dir := DIR_PLANOS) -> Array[Dictionary]:
+static func listar_planos(dir := "") -> Array[Dictionary]:
 	Persistencia.asegurar_directorios()
+	var objetivo := dir if not dir.is_empty() else Persistencia.dir_planos()
 	var out: Array[Dictionary] = []
-	for n: String in DirAccess.get_files_at(dir):
+	for n: String in DirAccess.get_files_at(objetivo):
 		if not n.ends_with(".plano.json"):
 			continue
-		var ruta := dir.path_join(n)
+		var ruta := objetivo.path_join(n)
 		var res := cargar_plano(ruta)
 		if bool(res["ok"]):
 			var meta: Dictionary = res["metadatos"]

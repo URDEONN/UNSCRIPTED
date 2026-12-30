@@ -13,7 +13,7 @@ const Datos = preload("res://world/urbanismo/arquitectura_editor/datos_arq.gd")
 const TOL_VERTICE := 0.04
 const TOL_COLINEAL := 0.03
 const MIN_LONG_PARED := 0.25
-const MARGEN_ABERTURA := 0.14
+const MARGEN_ABERTURA := 0.22
 
 
 # --- Polígonos y parcelas ---
@@ -599,6 +599,17 @@ static func recalcular_habitaciones(doc: Dictionary, planta: Dictionary) -> void
 			if actual == he_start:
 				break
 		if valido and ciclo_pts.size() >= 3 and actual == he_start:
+			# Filtrar ciclos con vértices repetidos (artefactos de vértices de corte / figuras en 8).
+			var vistos_v := {}
+			var simple := true
+			for vp: Vector2 in ciclo_pts:
+				var kv := _clave_v(vp)
+				if vistos_v.has(kv):
+					simple = false
+					break
+				vistos_v[kv] = true
+			if not simple:
+				continue
 			var s_area := area_con_signo(ciclo_pts)
 			# Descartar la cara exterior (en este ordenamiento, las caras interiores tienen s_area > 0).
 			if s_area > 0.35:
@@ -675,7 +686,256 @@ static func recalcular_habitaciones(doc: Dictionary, planta: Dictionary) -> void
 		})
 
 	planta["habitaciones"] = nuevas_habs
+	_sincronizar_acabados_con_habitaciones(doc, planta)
 	_actualizar_conectividad_planta(planta)
+
+
+## Devuelve true si la habitación es interior (excluye patios interiores marcados).
+static func es_habitacion_interior(h: Dictionary) -> bool:
+	return str(h.get("categoria", "otro")) != "patio_interior"
+
+
+## Devuelve la unión exacta de las habitaciones interiores reales de una planta
+## (NUNCA usa convex_hull, evitando rellenar entrantes L/U/T/H o patios).
+static func huella_real_planta(planta: Dictionary, incluir_patios := false) -> Array[PackedVector2Array]:
+	var poligonos: Array[PackedVector2Array] = []
+	for h: Dictionary in planta.get("habitaciones", []):
+		if not incluir_patios and not es_habitacion_interior(h):
+			continue
+		var p: PackedVector2Array = h.get("poligono", PackedVector2Array())
+		if p.size() >= 3 and area_poligono(p) > 0.15:
+			poligonos.append(asegurar_ccw(p))
+	if poligonos.is_empty():
+		return []
+	var unidos := _unir_poligonos(poligonos)
+	return unidos
+
+
+static func _unir_poligonos(lista: Array[PackedVector2Array]) -> Array[PackedVector2Array]:
+	if lista.is_empty():
+		return []
+	var acc: Array[PackedVector2Array] = []
+	for p_in: PackedVector2Array in lista:
+		var actual := asegurar_ccw(p_in)
+		var fusionado := true
+		while fusionado:
+			fusionado = false
+			var restantes: Array[PackedVector2Array] = []
+			for otro: PackedVector2Array in acc:
+				var merged := Geometry2D.merge_polygons(actual, otro)
+				if merged.size() == 1:
+					actual = asegurar_ccw(merged[0])
+					fusionado = true
+				else:
+					restantes.append(otro)
+			acc = restantes
+		acc.append(actual)
+	return acc
+
+
+## Sincroniza la partición de acabados interiores (`pl["acabados_suelo"]`) con las
+## habitaciones actuales garantizando: 0 superficies fuera de habitaciones y 0 solapes.
+static func _sincronizar_acabados_con_habitaciones(doc: Dictionary, planta: Dictionary) -> void:
+	if not planta.has("acabados_suelo"):
+		planta["acabados_suelo"] = []
+	# Migración transparente de suelos legacy (02E-C) la primera vez.
+	var legacy: Array = planta.get("suelos", [])
+	if not legacy.is_empty() and (planta["acabados_suelo"] as Array).is_empty():
+		for ls: Dictionary in legacy:
+			var lp: PackedVector2Array = ls.get("poligono", PackedVector2Array())
+			if lp.size() >= 3:
+				pintar_acabado_suelo(doc, planta, lp, str(ls.get("material", "hormigon")), ls.get("color", Color(0.60, 0.58, 0.54, 0.7)), false)
+		planta["suelos"] = []
+
+	var validos := huella_real_planta(planta, false)
+	if validos.is_empty():
+		planta["acabados_suelo"] = []
+		return
+
+	# Recortar todos los acabados existentes estrictamente dentro de las habitaciones actuales.
+	var recortados: Array = []
+	for ac: Dictionary in planta["acabados_suelo"]:
+		var p_ac: PackedVector2Array = ac.get("poligono", PackedVector2Array())
+		if p_ac.size() < 3:
+			continue
+		for hv: PackedVector2Array in validos:
+			var inter := Geometry2D.intersect_polygons(p_ac, hv)
+			for ip: PackedVector2Array in inter:
+				if ip.size() >= 3 and area_poligono(ip) >= 0.02:
+					var copia_ac := ac.duplicate()
+					copia_ac["poligono"] = asegurar_ccw(ip)
+					recortados.append(copia_ac)
+
+	# Eliminar solapes internos y asegurar cobertura para habitaciones recién creadas.
+	var final_ac: Array = []
+	for item: Dictionary in recortados:
+		var p_it: PackedVector2Array = item["poligono"]
+		var resto := [p_it]
+		for prev: Dictionary in final_ac:
+			var sig_r: Array = []
+			for rp: PackedVector2Array in resto:
+				for cp: PackedVector2Array in Geometry2D.clip_polygons(rp, prev["poligono"]):
+					if cp.size() >= 3 and area_poligono(cp) >= 0.02:
+						sig_r.append(asegurar_ccw(cp))
+			resto = sig_r
+			if resto.is_empty():
+				break
+		for rp2: PackedVector2Array in resto:
+			final_ac.append(Datos.crear_acabado_suelo(doc, rp2, str(item["material"]), item["color"], str(item.get("habitacion_id", ""))))
+
+	# Rellenar zonas interiores descubiertas con el material por defecto de su habitación.
+	for h: Dictionary in planta.get("habitaciones", []):
+		if not es_habitacion_interior(h):
+			continue
+		var ph: PackedVector2Array = h.get("poligono", PackedVector2Array())
+		if ph.size() < 3:
+			continue
+		var sin_cubrir := [asegurar_ccw(ph)]
+		for ex: Dictionary in final_ac:
+			var next_u: Array = []
+			for sp: PackedVector2Array in sin_cubrir:
+				for cp2: PackedVector2Array in Geometry2D.clip_polygons(sp, ex["poligono"]):
+					if cp2.size() >= 3 and area_poligono(cp2) >= 0.02:
+						next_u.append(asegurar_ccw(cp2))
+			sin_cubrir = next_u
+			if sin_cubrir.is_empty():
+				break
+		for rem: PackedVector2Array in sin_cubrir:
+			final_ac.append(Datos.crear_acabado_suelo(doc, rem, str(h.get("material_suelo", "hormigon")), h.get("color_suelo", Color(0.60, 0.58, 0.54, 0.7)), str(h.get("id", ""))))
+
+	planta["acabados_suelo"] = _compactar_acabados_suelo(doc, final_ac)
+
+
+## Pinta un área de acabado de suelo recortándola al interior válido y restándola
+## de los acabados previos para garantizar CERO superposición y CERO acumulación.
+static func pintar_acabado_suelo(doc: Dictionary, planta: Dictionary, poli_area: PackedVector2Array, material: String, color: Color, validar_interior := true) -> int:
+	if poli_area.size() < 3:
+		return 0
+	if not planta.has("acabados_suelo"):
+		planta["acabados_suelo"] = []
+
+	var piezas_nuevas: Array[PackedVector2Array] = []
+	if validar_interior:
+		var validos := huella_real_planta(planta, false)
+		for hv: PackedVector2Array in validos:
+			for ip: PackedVector2Array in Geometry2D.intersect_polygons(asegurar_ccw(poli_area), hv):
+				if ip.size() >= 3 and area_poligono(ip) >= 0.02:
+					piezas_nuevas.append(asegurar_ccw(ip))
+		if piezas_nuevas.is_empty():
+			return 0
+	else:
+		piezas_nuevas.append(asegurar_ccw(poli_area))
+
+	# Restar las nuevas piezas de todos los acabados existentes.
+	var sobrevivientes: Array = []
+	for ex: Dictionary in planta["acabados_suelo"]:
+		var restos: Array = [asegurar_ccw(ex["poligono"])]
+		for pn: PackedVector2Array in piezas_nuevas:
+			var sig: Array = []
+			for r: PackedVector2Array in restos:
+				for cp: PackedVector2Array in Geometry2D.clip_polygons(r, pn):
+					if cp.size() >= 3 and area_poligono(cp) >= 0.02:
+						sig.append(asegurar_ccw(cp))
+			restos = sig
+			if restos.is_empty():
+				break
+		for r2: PackedVector2Array in restos:
+			sobrevivientes.append({
+				"id": str(ex.get("id", Datos.nuevo_id(doc, "af"))),
+				"poligono": r2,
+				"material": str(ex.get("material", "hormigon")),
+				"color": ex.get("color", Color(0.60, 0.58, 0.54, 0.7)),
+				"habitacion_id": str(ex.get("habitacion_id", "")),
+			})
+
+	for pn2: PackedVector2Array in piezas_nuevas:
+		sobrevivientes.append(Datos.crear_acabado_suelo(doc, pn2, material, color, ""))
+
+	planta["acabados_suelo"] = _compactar_acabados_suelo(doc, sobrevivientes)
+	return piezas_nuevas.size()
+
+
+## Fusiona parches adyacentes con el mismo material para evitar fragmentación tras
+## decenas de operaciones de pintura.
+static func _compactar_acabados_suelo(doc: Dictionary, lista: Array) -> Array:
+	var por_mat: Dictionary = {}
+	for ac: Dictionary in lista:
+		var mat := str(ac.get("material", "hormigon"))
+		var col: Color = ac.get("color", Color(0.60, 0.58, 0.54, 0.7))
+		var clave := "%s|%.2f,%.2f,%.2f" % [mat, col.r, col.g, col.b]
+		if not por_mat.has(clave):
+			por_mat[clave] = {"material": mat, "color": col, "hid": str(ac.get("habitacion_id", "")), "polis": []}
+		var p: PackedVector2Array = ac.get("poligono", PackedVector2Array())
+		if p.size() >= 3 and area_poligono(p) >= 0.02:
+			(por_mat[clave]["polis"] as Array).append(asegurar_ccw(p))
+
+	var out: Array = []
+	for clave: String in por_mat:
+		var grp: Dictionary = por_mat[clave]
+		var arr_p: Array[PackedVector2Array] = []
+		for pv: PackedVector2Array in grp["polis"]:
+			arr_p.append(pv)
+		var unidos := _unir_poligonos(arr_p)
+		for up: PackedVector2Array in unidos:
+			out.append(Datos.crear_acabado_suelo(doc, up, str(grp["material"]), grp["color"], str(grp["hid"])))
+	return out
+
+
+## Descompone una planta en alas rectangulares limpias (L, T, U o compuestas)
+## usando las habitaciones reales, evitando cubrir patios o espacios exteriores.
+static func descomponer_en_alas(planta: Dictionary) -> Array[PackedVector2Array]:
+	var habs: Array = planta.get("habitaciones", [])
+	var rects: Array[Rect2] = []
+	for h: Dictionary in habs:
+		if not es_habitacion_interior(h):
+			continue
+		var p: PackedVector2Array = h.get("poligono", PackedVector2Array())
+		if p.size() < 3:
+			continue
+		var box := aabb_poligono(p)
+		if box.size.x >= 0.5 and box.size.y >= 0.5:
+			# Si la habitación en sí es muy cóncava (ej. en L), usar su polígono real directo.
+			var ratio := area_poligono(p) / maxf(0.01, box.size.x * box.size.y)
+			if ratio < 0.85:
+				var res_directo: Array[PackedVector2Array] = []
+				for h2: Dictionary in habs:
+					if es_habitacion_interior(h2):
+						res_directo.append(asegurar_ccw(h2["poligono"]))
+				return res_directo
+			rects.append(box)
+
+	if rects.is_empty():
+		var env := envolvente_planta(planta)
+		return [env] if env.size() >= 3 else []
+
+	# Agrupar rectángulos que forman una banda rectangular mayor sin huecos (merge greedy).
+	var cambiado := true
+	while cambiado:
+		cambiado = false
+		var n := rects.size()
+		for i in n:
+			for j in range(i + 1, n):
+				var a := rects[i]
+				var b := rects[j]
+				var comparte_y := absf(a.position.y - b.position.y) < 0.15 and absf(a.end.y - b.end.y) < 0.15 and (absf(a.end.x - b.position.x) < 0.25 or absf(b.end.x - a.position.x) < 0.25 or a.intersects(b))
+				var comparte_x := absf(a.position.x - b.position.x) < 0.15 and absf(a.end.x - b.end.x) < 0.15 and (absf(a.end.y - b.position.y) < 0.25 or absf(b.end.y - a.position.y) < 0.25 or a.intersects(b))
+				if comparte_y or comparte_x:
+					rects[i] = a.merge(b)
+					rects.remove_at(j)
+					cambiado = true
+					break
+			if cambiado:
+				break
+
+	var out: Array[PackedVector2Array] = []
+	for r: Rect2 in rects:
+		out.append(asegurar_ccw(PackedVector2Array([
+			r.position,
+			Vector2(r.end.x, r.position.y),
+			r.end,
+			Vector2(r.position.x, r.end.y),
+		])))
+	return out
 
 
 static func _dedup_strings(arr: Array[String]) -> Array[String]:

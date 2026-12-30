@@ -1,8 +1,9 @@
 extends RefCounted
-## Persistencia independiente versionada del constructor arquitectónico 02E-C.
+## Persistencia independiente versionada del constructor arquitectónico 02E.1-C.
 ##
-## Ruta temporal aislada: `user://02e_arquitectura/` (no modifica la persistencia central).
-## Guarda únicamente datos estructurados JSON (nunca mallas completas).
+## Ruta del jugador: `user://02e_arquitectura/` (nunca toca la persistencia central).
+## Las pruebas automatizadas pueden redirigir `dir_base_override = "user://02e_arquitectura_tests"`
+## para no leer ni sobrescribir jamás los planos personales del usuario.
 
 const Datos = preload("res://world/urbanismo/arquitectura_editor/datos_arq.gd")
 
@@ -10,9 +11,23 @@ const DIR_BASE := "user://02e_arquitectura"
 const DIR_ESCENAS := "user://02e_arquitectura/escenas"
 const DIR_PLANOS := "user://02e_arquitectura/planos"
 
+static var dir_base_override := ""
+
+
+static func dir_base() -> String:
+	return dir_base_override if not dir_base_override.is_empty() else DIR_BASE
+
+
+static func dir_escenas() -> String:
+	return dir_base().path_join("escenas")
+
+
+static func dir_planos() -> String:
+	return dir_base().path_join("planos")
+
 
 static func asegurar_directorios() -> void:
-	for d: String in [DIR_BASE, DIR_ESCENAS, DIR_PLANOS]:
+	for d: String in [dir_base(), dir_escenas(), dir_planos()]:
 		DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(d))
 
 
@@ -36,7 +51,7 @@ static func guardar_documento(doc: Dictionary, nombre_archivo := "", ruta_overri
 	var archivo := nombre_archivo if not nombre_archivo.is_empty() else (_nombre_seguro(str(doc.get("id", "vivienda"))) + ".json")
 	if not archivo.ends_with(".json"):
 		archivo += ".json"
-	var ruta := ruta_override if not ruta_override.is_empty() else DIR_ESCENAS.path_join(archivo)
+	var ruta := ruta_override if not ruta_override.is_empty() else dir_escenas().path_join(archivo)
 	var payload := {
 		"formato": "unscripted_arq_02e",
 		"version": Datos.VERSION,
@@ -85,7 +100,7 @@ static func guardar_estado_completo(docs: Array, archivo := "estado_editor.json"
 		"version": Datos.VERSION,
 		"viviendas": lista,
 	}
-	var ruta := DIR_ESCENAS.path_join(archivo)
+	var ruta := dir_escenas().path_join(archivo)
 	var f := FileAccess.open(ruta, FileAccess.WRITE)
 	if f == null:
 		return {"ok": false, "error": "No se pudo guardar estado", "ruta": ruta}
@@ -95,7 +110,7 @@ static func guardar_estado_completo(docs: Array, archivo := "estado_editor.json"
 
 
 static func cargar_estado_completo(archivo := "estado_editor.json") -> Dictionary:
-	var ruta := DIR_ESCENAS.path_join(archivo)
+	var ruta := dir_escenas().path_join(archivo)
 	if not FileAccess.file_exists(ruta):
 		return {"ok": false, "error": "No existe estado guardado", "viviendas": []}
 	var f := FileAccess.open(ruta, FileAccess.READ)
@@ -114,11 +129,20 @@ static func cargar_estado_completo(archivo := "estado_editor.json") -> Dictionar
 	return {"ok": true, "viviendas": out, "ruta": ruta}
 
 
-static func listar_archivos(dir := DIR_ESCENAS) -> Array[String]:
+static func guardar_viviendas_mundo(docs: Array, archivo := "mundo_viviendas.json") -> Dictionary:
+	return guardar_estado_completo(docs, archivo)
+
+
+static func cargar_viviendas_mundo(archivo := "mundo_viviendas.json") -> Dictionary:
+	return cargar_estado_completo(archivo)
+
+
+static func listar_archivos(dir := "") -> Array[String]:
 	asegurar_directorios()
+	var objetivo := dir if not dir.is_empty() else dir_escenas()
 	var out: Array[String] = []
-	for n: String in DirAccess.get_files_at(dir):
+	for n: String in DirAccess.get_files_at(objetivo):
 		if n.ends_with(".json"):
-			out.append(dir.path_join(n))
+			out.append(objetivo.path_join(n))
 	out.sort()
 	return out
