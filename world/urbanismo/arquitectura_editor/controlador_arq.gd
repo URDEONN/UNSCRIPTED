@@ -30,6 +30,7 @@ const Geo = preload("res://world/urbanismo/arquitectura_editor/geometria_arq.gd"
 const Historial = preload("res://world/urbanismo/arquitectura_editor/historial_arq.gd")
 const Persistencia = preload("res://world/urbanismo/arquitectura_editor/persistencia_arq.gd")
 const Adaptador = preload("res://world/urbanismo/arquitectura_editor/adaptador_mundo.gd")
+const TerrenoMod = preload("res://world/urbanismo/arquitectura_editor/terreno_mod_arq.gd")
 
 signal estado_cambiado()
 signal construccion_confirmada(datos: Dictionary)
@@ -41,6 +42,12 @@ const UMBRAL_ARRASTRE_PX := 6.0
 
 var adaptador := Adaptador.new()
 var historial := Historial.new()
+var terreno_mod: RefCounted = null
+var _terreno_visual: Node3D = null
+var _bosque_ref: Node3D = null
+var _obras_ref: RefCounted = null
+var _ciudad_ref: RefCounted = null
+var _nodo_preview_terreno := MeshInstance3D.new()
 
 var activo := false
 var doc: Dictionary = {}
@@ -191,6 +198,27 @@ func _init() -> void:
 
 func activar(contexto: Dictionary) -> void:
 	adaptador.configurar(contexto)
+	if contexto.has("terreno_mod") and contexto["terreno_mod"] != null:
+		terreno_mod = contexto["terreno_mod"]
+	if contexto.has("terreno_visual") and contexto["terreno_visual"] is Node3D:
+		_terreno_visual = contexto["terreno_visual"]
+	if contexto.has("bosque") and contexto["bosque"] is Node3D:
+		_bosque_ref = contexto["bosque"]
+	if contexto.has("obras") and contexto["obras"] != null:
+		_obras_ref = contexto["obras"]
+	if contexto.has("ciudad") and contexto["ciudad"] != null:
+		_ciudad_ref = contexto["ciudad"]
+	if _nodo_preview_terreno.get_parent() == null:
+		var mat_pt := StandardMaterial3D.new()
+		mat_pt.vertex_color_use_as_albedo = true
+		mat_pt.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat_pt.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat_pt.cull_mode = BaseMaterial3D.CULL_DISABLED
+		mat_pt.no_depth_test = true
+		mat_pt.render_priority = 3
+		_nodo_preview_terreno.material_override = mat_pt
+		_nodo_preview_terreno.visible = false
+		add_child(_nodo_preview_terreno)
 	if adaptador.mundo != null and get_parent() != adaptador.mundo:
 		if get_parent() != null:
 			get_parent().remove_child(self)
@@ -218,6 +246,7 @@ func desactivar() -> void:
 	_nodo_grid.visible = false
 	_nodo_borde.visible = false
 	_nodo_preview.visible = false
+	_nodo_preview_terreno.visible = false
 	_nodo_seleccion.visible = false
 	_nodo_handles.visible = false
 	_nodo_debug.visible = false
@@ -449,6 +478,91 @@ func fijar_cota_base(cota: float, altura_cimiento := -1.0) -> void:
 		doc["parcela"]["altura_cimiento"] = altura_cimiento
 	reconstruir_todo()
 	estado_cambiado.emit()
+
+
+## Devuelve el polígono global XZ para nivelación (huella real de planta 0 o parcela si aún está vacía).
+func obtener_huella_global_para_terreno(usar_parcela := false) -> PackedVector2Array:
+	var poli_local := PackedVector2Array()
+	if not usar_parcela:
+		var p0 := Datos.obtener_planta(doc, 0)
+		if not p0.is_empty():
+			var hs := Topo.huella_real_planta(p0, false)
+			if not hs.is_empty():
+				poli_local = hs[0]
+	if poli_local.size() < 3:
+		poli_local = doc["parcela"]["poligono"]
+	var out := PackedVector2Array()
+	for v: Vector2 in poli_local:
+		out.append(Datos.local_a_mundo_2d(doc, v))
+	return out
+
+
+## Analiza desnivel y muestra previsualización no destructiva de excavación/relleno.
+func previsualizar_nivelacion(modo: String, cota_custom := INF, margen := 1.5) -> Dictionary:
+	if modo == "cancelar":
+		_nodo_preview_terreno.visible = false
+		return {"ok": true, "cancelado": true}
+	var usar_par := (modo == "parcela")
+	var poli := obtener_huella_global_para_terreno(usar_par)
+	var m_eff := 0.0 if usar_par else maxf(0.0, margen)
+	var analisis := TerrenoMod.analizar_zona(adaptador.terreno, _ciudad_ref, poli, cota_custom, str(doc.get("id", "")), m_eff)
+	if bool(analisis.get("ok", false)):
+		var cota_obj := float(analisis["cota_objetivo"])
+		_nodo_preview_terreno.mesh = TerrenoMod.construir_preview_nivelacion(analisis, cota_obj)
+		_nodo_preview_terreno.visible = true
+	return analisis
+
+
+## Aplica la estrategia elegida de implantación:
+##   "cimientos" | "aplanar" | "radier" | "parcela" | "cancelar"
+func preparar_terreno_vivienda(modo: String, cota_custom := INF, margen := 1.5, talud := 2.8) -> Dictionary:
+	_nodo_preview_terreno.visible = false
+	if modo == "cancelar":
+		return {"ok": false, "cancelado": true}
+	var usar_par := (modo == "parcela")
+	var poli := obtener_huella_global_para_terreno(usar_par)
+	var m_eff := 0.0 if usar_par else maxf(0.0, margen)
+	var analisis := TerrenoMod.analizar_zona(adaptador.terreno, _ciudad_ref, poli, cota_custom, str(doc.get("id", "")), m_eff)
+	if not bool(analisis.get("ok", false)):
+		return analisis
+	historial.registrar(doc, "preparar_terreno")
+	var cota_obj := float(analisis["cota_objetivo"])
+	var c_max := float(analisis["cota_max"])
+	var c_min := float(analisis["cota_min"])
+
+	if modo == "cimientos":
+		# Elevar piso 0 por encima del vértice más alto de la huella (+0.16 m margen) para que
+		# el terreno jamás traspase el suelo interior ni en pendientes del 30%.
+		var cota_segura := c_max + 0.16 if not is_finite(cota_custom) else maxf(cota_custom, c_max + 0.12)
+		doc["parcela"]["modo_nivelacion"] = "cimientos"
+		doc["parcela"]["radier_activo"] = false
+		doc["parcela"]["cota_base"] = cota_segura
+		doc["parcela"]["origen_mundo"].y = cota_segura
+		doc["parcela"]["altura_cimiento"] = maxf(0.35, cota_segura - c_min + 0.25)
+		reconstruir_todo()
+		estado_cambiado.emit()
+		return {"ok": true, "modo": modo, "cota_base": cota_segura, "analisis": analisis}
+
+	if terreno_mod == null:
+		terreno_mod = TerrenoMod.new()
+	var herr := "radier" if modo == "radier" else "aplanar"
+	var modo_sel := "parcela" if usar_par else "huella_margen"
+	var op := TerrenoMod.crear_operacion(herr, modo_sel, poli, cota_obj, m_eff, talud, 1.0, true, str(doc.get("id", "")))
+	var res_op: Dictionary = terreno_mod.call("aplicar_operacion", op, adaptador.terreno, _terreno_visual, _bosque_ref, _obras_ref, _ciudad_ref, true)
+	if not bool(res_op.get("ok", false)):
+		return res_op
+	var cota_piso := cota_obj + (0.14 if modo == "radier" else 0.08)
+	doc["parcela"]["modo_nivelacion"] = modo
+	doc["parcela"]["radier_activo"] = (modo == "radier")
+	doc["parcela"]["radier_margen"] = maxf(0.4, m_eff)
+	doc["parcela"]["cota_base"] = cota_piso
+	doc["parcela"]["origen_mundo"].y = cota_piso
+	var op_ids: Array = doc["parcela"].get("terreno_op_ids", [])
+	op_ids.append(str(res_op["id"]))
+	doc["parcela"]["terreno_op_ids"] = op_ids
+	reconstruir_todo()
+	estado_cambiado.emit()
+	return {"ok": true, "modo": modo, "cota_base": cota_piso, "op_id": res_op["id"], "analisis": analisis, "tiempo_ms": res_op.get("tiempo_ms", 0.0)}
 
 
 func fijar_acceso_principal(pos_local: Vector2) -> void:

@@ -265,7 +265,48 @@ static func agregar_losa_poligonal(buf: BufferMalla, poli_base: PackedVector2Arr
 				)
 
 
-# --- Cimientos adaptados al terreno real ---
+# --- Radier de hormigón y cimientos adaptados al terreno real ---
+
+## Construye una plataforma de hormigón con grosor visible, bordillo biselado y
+## faldón lateral de contención que desciende hasta el terreno más bajo bajo la huella.
+static func construir_radier(buf: BufferMalla, doc: Dictionary, altura_fn: Callable) -> void:
+	var par: Dictionary = doc.get("parcela", {})
+	var cota_base := float(par.get("cota_base", 0.0))
+	var grosor := maxf(0.18, float(par.get("radier_grosor", 0.28)))
+	var margen := maxf(0.25, float(par.get("radier_margen", 1.2)))
+	var p0 := Datos.obtener_planta(doc, 0)
+	var base_huellas: Array[PackedVector2Array] = []
+	if not p0.is_empty():
+		base_huellas = Topo.huella_real_planta(p0, false)
+	if base_huellas.is_empty():
+		var poli_p: PackedVector2Array = par.get("poligono", PackedVector2Array())
+		if poli_p.size() < 3:
+			return
+		base_huellas.append(poli_p)
+
+	var col_rad := Color(0.58, 0.57, 0.55, Materiales.TIPO_HORMIGON)
+	var col_borde := Color(0.46, 0.45, 0.44, Materiales.TIPO_HORMIGON)
+	var col_faldon := Color(0.38, 0.37, 0.36, Materiales.TIPO_HORMIGON)
+
+	for bh: PackedVector2Array in base_huellas:
+		var offs := Geometry2D.offset_polygon(bh, margen, Geometry2D.JOIN_MITER)
+		var poli: PackedVector2Array = offs[0] if (not offs.is_empty() and offs[0].size() >= 3) else bh
+		var min_y_local := -grosor - 0.55
+		if altura_fn.is_valid():
+			for v: Vector2 in poli:
+				var wm := Datos.local_a_mundo_2d(doc, v)
+				min_y_local = minf(min_y_local, float(altura_fn.call(wm.x, wm.y)) - cota_base - 0.85)
+		var y_sup := -0.02
+		var prof := maxf(grosor, y_sup - min_y_local)
+		# Losa principal + faldón de contención perimetral hasta terreno firme.
+		agregar_losa_poligonal(buf, poli, y_sup, prof, col_faldon, [], true)
+		# Tapa superior de hormigón fino con bordillo de terminación.
+		agregar_losa_poligonal(buf, poli, y_sup + 0.004, 0.04, col_rad, [], true)
+		for j in poli.size():
+			var pa := poli[j]
+			var pb := poli[(j + 1) % poli.size()]
+			buf.prisma_orientado(pa, pb, y_sup - grosor, y_sup + 0.015, 0.14, col_borde, col_borde, col_borde.darkened(0.12))
+
 
 static func _construir_cimientos(buf: BufferMalla, doc: Dictionary, altura_fn: Callable) -> void:
 	var par: Dictionary = doc.get("parcela", {})
@@ -298,6 +339,10 @@ static func _construir_cimientos(buf: BufferMalla, doc: Dictionary, altura_fn: C
 				var ty2 := float(altura_fn.call(wm2.x, wm2.y)) - cota_base
 				min_y_local = minf(min_y_local, ty2 - 0.65)
 				max_y_local = maxf(max_y_local, ty2)
+
+	# Radier de hormigón opcional con grosor visible y faldón de contención lateral.
+	if bool(par.get("radier_activo", false)):
+		construir_radier(buf, doc, altura_fn)
 
 	# Plataforma de cimentación estrictamente bajo la huella real de las habitaciones.
 	var col_cim := Materiales.COLOR_CIMIENTO

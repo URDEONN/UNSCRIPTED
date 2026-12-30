@@ -125,6 +125,12 @@ static func crear_parcela_rect(doc_id: String, origen_mundo: Vector3, giro: floa
 		"tiene_acceso_vehicular": false,
 		"parcela_mundo_id": -1,
 		"nivelar_terreno": true,
+		"modo_nivelacion": "cimientos", # "cimientos"|"aplanar"|"radier"|"parcela"
+		"radier_activo": false,
+		"radier_grosor": 0.28,
+		"radier_margen": 1.2,
+		"radier_material": "hormigon",
+		"terreno_op_ids": [],
 	}
 
 
@@ -476,7 +482,22 @@ static func desde_json_dict(datos: Dictionary) -> Dictionary:
 		doc["exterior"] = {"superficies": [], "elementos": [], "puntos_conexion_cierres": []}
 	if not doc.has("metadatos"):
 		doc["metadatos"] = {"autor": "jugador", "finalizada": false}
-	# Garantizar compatibilidad con documentos 02E-C (acabados_suelo + migración suave de suelos legacy)
+	# Garantizar compatibilidad con documentos 02E-C / 02E.1-C
+	var par_d: Variant = doc.get("parcela", null)
+	if par_d is Dictionary:
+		var pd: Dictionary = par_d
+		if not pd.has("modo_nivelacion"):
+			pd["modo_nivelacion"] = "cimientos"
+		if not pd.has("radier_activo"):
+			pd["radier_activo"] = false
+		if not pd.has("radier_grosor"):
+			pd["radier_grosor"] = 0.28
+		if not pd.has("radier_margen"):
+			pd["radier_margen"] = 1.2
+		if not pd.has("radier_material"):
+			pd["radier_material"] = "hormigon"
+		if not pd.has("terreno_op_ids"):
+			pd["terreno_op_ids"] = []
 	for pl_var: Variant in doc.get("plantas", []):
 		if pl_var is Dictionary:
 			var pl: Dictionary = pl_var
