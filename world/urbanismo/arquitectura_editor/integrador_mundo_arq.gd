@@ -572,7 +572,7 @@ func _confirmar_preparacion_terreno(modo_niv: String) -> void:
 	if not _solar_elegido.is_empty():
 		controlador.vincular_parcela_mundo(_solar_elegido)
 	else:
-		var ori := _pos_libre_elegida if _pos_libre_elegida != Vector3.INF else juego.camara.foco
+		var ori: Vector3 = _pos_libre_elegida if _pos_libre_elegida != Vector3.INF else juego.camara.foco
 		ori.y = juego.mapa.altura(ori.x, ori.z)
 		controlador.nueva_parcela_rect(ori, 18.0, 20.0, 0.0, "Mi vivienda")
 	controlador.preparar_terreno_vivienda(modo_niv)
@@ -741,13 +741,13 @@ func procesar_evento(event: InputEvent) -> bool:
 			var pt3 := controlador.adaptador.proyectar_raton_a_plano(event.position, 0.0)
 			if pt3 == Vector3.INF:
 				return false
-			var h_pt := juego.mapa.altura(pt3.x, pt3.z)
+			var h_pt: float = float(juego.mapa.altura(pt3.x, pt3.z))
 			if _herr_terra == "igualar" and not is_finite(_cota_igualar):
 				_cota_igualar = h_pt
 				_lbl_terra.text = "Cota tomada: %.2f m · Haz clic para igualar otras zonas" % _cota_igualar
 				return true
 			var poli_t := TerrenoMod.crear_poligono_circulo(Vector2(pt3.x, pt3.z), _radio_terra, 16)
-			var c_obj := _cota_igualar if (_herr_terra == "igualar" and is_finite(_cota_igualar)) else h_pt
+			var c_obj: float = _cota_igualar if (_herr_terra == "igualar" and is_finite(_cota_igualar)) else h_pt
 			var op := TerrenoMod.crear_operacion(_herr_terra, "circulo", poli_t, c_obj, 0.0, 2.5, _intensidad_terra, false, "")
 			terreno_mod.aplicar_operacion(op, juego.mapa, juego.terreno, juego.bosque, editor_ui.obras, editor_ui.ciudad, true)
 			return true

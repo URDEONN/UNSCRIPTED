@@ -10,6 +10,8 @@ const Geo = preload("res://rendering/geometria.gd")
 const Vivero = preload("res://world/vegetation/vivero.gd")
 const RedElectrica = preload("res://simulation/infrastructure/red_electrica.gd")
 const RedElectricaVisual = preload("res://world/urbanismo/red_electrica_visual.gd")
+const IntegradorArq = preload("res://world/urbanismo/arquitectura_editor/integrador_mundo_arq.gd")
+const CatMiniArq = preload("res://ui/02e_arquitectura/catalogo_miniaturas_arq.gd")
 const MODOS := ["Elegir","Vías","Parcelas","Casas","Comercio","Servicios","Demoler","Tala","Tráfico","Urbano","Suelo"]
 const TALA := 7
 const TRAFICO := 8
@@ -53,6 +55,7 @@ var _btn_confirmar_borrado: Button = null
 var red_electrica := RedElectrica.new()
 var _energia_revision := -1
 var red_electrica_vis := RedElectricaVisual.new()
+var integrador_arq := IntegradorArq.new()
 var _subestaciones_locales: Array[Dictionary] = []
 var _nodos_sub_locales: Dictionary = {}
 var _sig_sub_local := 900001
@@ -268,6 +271,8 @@ func montar(rural: Node) -> void:
 	resized.connect(centrar)
 	get_viewport().size_changed.connect(centrar)
 	reiniciar()
+	add_child(integrador_arq)
+	integrador_arq.montar(juego, self)
 	hide()
 
 func adaptar() -> void:
@@ -324,6 +329,8 @@ func reiniciar(preparada: Ciudad = null,anteriores: Obras = null) -> void:
 	_trazos_pendientes_legacy.clear()
 	_ultimo_pintado_p = Vector2.INF
 	_sel_mesh_clave = ""
+	if integrador_arq != null and integrador_arq.is_inside_tree():
+		integrador_arq.reiniciar_mundo()
 	_sel_mesh_cache = null
 	_dem_hover_clave = ""
 	_dem_hover_mesh = null
@@ -393,6 +400,8 @@ func reconstruir() -> void:
 		if o.clase!="via":
 			cambio(o,true)
 	refrescar_capas_urbanas()
+	if integrador_arq != null and integrador_arq.is_inside_tree():
+		integrador_arq.sincronizar_desde_ciudad()
 
 func _firma_vias_capas() -> String:
 	var n_v := ciudad.vias.size()
@@ -860,6 +869,23 @@ func elegir(i: int) -> void:
 			b.descripcion = "%s · %s · %d m² · %d planta(s) · %d puestos · %d × %d m" % [info[0], info[5], area_m, info[2], info[4], info[1].x, info[1].y]
 			if not ciudad.MODELOS.has(codigo):
 				b.descripcion += " (adaptador local · integración pendiente en ciudad.gd)"
+		if i == 3:
+			var b_pers := Ficha.new()
+			b_pers.ajustes = juego.preferencias
+			panel.add_child(b_pers)
+			b_pers.preparar(CatMiniArq.icono_casa_personalizada(), "Casa propia", "arq_casa_personalizada")
+			b_pers.descripcion = "Abre el Builder V3: elige terreno, nivela o crea radier y diseña tu propia vivienda."
+			b_pers.pressed.connect(func() -> void: integrador_arq.abrir_casa_personalizada())
+			b_pers.mouse_entered.connect(_describir.bind(b_pers, true))
+			b_pers.mouse_exited.connect(_describir.bind(b_pers, false))
+			var b_plan := Ficha.new()
+			b_plan.ajustes = juego.preferencias
+			panel.add_child(b_plan)
+			b_plan.preparar(CatMiniArq.icono_mis_planos(), "Mis planos", "arq_mis_planos")
+			b_plan.descripcion = "Explora tus viviendas guardadas con miniatura, rótalas y colócalas sobre el terreno."
+			b_plan.pressed.connect(func() -> void: integrador_arq.abrir_mis_planos())
+			b_plan.mouse_entered.connect(_describir.bind(b_plan, true))
+			b_plan.mouse_exited.connect(_describir.bind(b_plan, false))
 	elif i==SUELO:
 		extra_clave = "pav_" + tipo_suelo
 		for forma_b: Array in [["redondo","Redondo"],["cuadrado","Cuadrado"],["poligono","Polígono"],["relleno","Relleno"]]:
@@ -894,6 +920,9 @@ func elegir(i: int) -> void:
 				_elegir_extra(pk))
 			b.descripcion = "Arrastra sobre el terreno para quitar pavimento" if pv=="quitar" else "Pinta %s · R / Mayús+R girar cuadrado ±15° · G ajustar a parcelas/edificios"%str(NOMBRES_EXTRA.get(pk,pv)).to_lower()
 		_elegir_extra(extra_clave)
+		var bt_tf := boton(subbarra, "Terraformar", func() -> void: integrador_arq.activar_terraformacion("aplanar"))
+		bt_tf.custom_minimum_size.y = 32
+		bt_tf.add_theme_font_size_override("font_size", 14)
 	elif i==TRAFICO:
 		var g_items: Array = GRUPOS_TRAFICO[sub_trafico][1]
 		extra_clave = str(g_items[0])
@@ -1756,6 +1785,8 @@ func historia(rehacer: bool) -> void:
 		elegir(0)
 
 func entrada(e: InputEvent) -> bool:
+	if integrador_arq != null and integrador_arq.esta_activo_en_mundo():
+		return integrador_arq.procesar_evento(e)
 	if e is InputEventKey and e.pressed and not e.echo and e.keycode==KEY_B:
 		abrir()
 		return true
@@ -1824,6 +1855,8 @@ func entrada(e: InputEvent) -> bool:
 				return true
 			var p := punto(e.position)
 			if p.is_finite():
+				if modo == 0 and integrador_arq != null and integrador_arq.intentar_seleccionar_en_mundo(p):
+					return true
 				if modo==SUELO:
 					pintando_suelo = true
 					_ultimo_pintado_p = Vector2.INF

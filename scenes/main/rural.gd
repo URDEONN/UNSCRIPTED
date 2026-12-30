@@ -304,6 +304,8 @@ func plantar() -> void:
 		if not bosque.exclusion.is_empty():
 			for pos: Vector2i in bosque.regiones:
 				bosque.restaurar_region(pos)
+		if editor.is_inside_tree() and editor.obras != null and not editor.obras.capa_terraformacion.is_empty():
+			editor.obras.refrescar()
 
 
 func iluminar() -> void:
