@@ -62,7 +62,14 @@ void fragment(){
 		ROUGHNESS=.24;
 		float fres=1.-abs(dot(NORMAL,VIEW));
 		valor+=.34*fres+.10*sin(2.4*local.y+veta);
-		if(noche>0.01 && edificio_energizado){
+		if(uv_arq.x >= -6.1 && uv_arq.x < -5.4){
+			// Agua residencial. Se mantiene opaca para no transparentar el terreno.
+			float onda=sin(local.x*9.+local.z*6.+TIME*.65)+sin(local.z*12.-TIME*.55);
+			valor+=medio*(.08*onda+.24*smoothstep(1.5,2.,onda))+.24*fres;
+			ROUGHNESS=.14;
+		}else if(uv_arq.x >= -4.1 && uv_arq.x < -3.4){
+			if(edificio_energizado) EMISSION=vec3(1.,.69,.34)*noche*1.45;
+		}else if(noche>0.01 && edificio_energizado){
 			vec2 win_id;
 			vec2 win_uv;
 			if(uv_arq.x>=0.0){

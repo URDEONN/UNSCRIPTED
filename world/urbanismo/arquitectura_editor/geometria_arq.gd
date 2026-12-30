@@ -14,6 +14,7 @@ extends RefCounted
 const Materiales = preload("res://world/urbanismo/arquitectura_editor/materiales_arq.gd")
 const Datos = preload("res://world/urbanismo/arquitectura_editor/datos_arq.gd")
 const Topo = preload("res://world/urbanismo/arquitectura_editor/topologia_arq.gd")
+const Cercos = preload("res://world/urbanismo/arquitectura_editor/cercos_arq.gd")
 
 const UV_SOLIDO := Vector2(-2.0, 0.0)
 
@@ -1293,6 +1294,25 @@ static func _construir_techo(buf: BufferMalla, doc: Dictionary, techo: Dictionar
 
 # --- Patios y elementos exteriores (sin cierres perimetrales) ---
 
+## Dos anillos desfasados y polos producen una copa facetada con luz por cara.
+static func _follaje(buf: BufferMalla, centro: Vector3, tam: Vector3, col: Color, giro: float) -> void:
+	var r := tam * 0.5
+	var abajo := centro - Vector3.UP * r.y
+	var arriba := centro + Vector3.UP * r.y
+	var inf := PackedVector3Array()
+	var sup := PackedVector3Array()
+	for i in 6:
+		var ang := giro + TAU * float(i) / 6.0
+		var factor := 0.88 + 0.11 * sin(ang * 4.0)
+		inf.append(centro + Vector3(cos(ang) * factor, -0.38, sin(ang) * factor) * r)
+		sup.append(centro + Vector3(cos(ang+0.4) * 0.85, 0.42 + 0.1 * factor, sin(ang+0.4) * 0.85) * r)
+	for i in 6:
+		buf.tri(abajo, inf[i], inf[i-1], col.darkened(0.13))
+		buf.tri(inf[i-1], inf[i], sup[i-1], col)
+		buf.tri(sup[i-1], inf[i], sup[i], col.lightened(0.025))
+		buf.tri(sup[i-1], sup[i], arriba, col.lightened(0.06))
+
+
 static func _construir_elemento_exterior_malla(buf: BufferMalla, tipo: String, c: Vector2, y_suelo: float, rot: float, w: float, l: float, h: float, col: Color, colisiones: Array = []) -> void:
 	match tipo:
 		"sendero", "entrada_vehicular", "estacionamiento":
@@ -1304,20 +1324,24 @@ static func _construir_elemento_exterior_malla(buf: BufferMalla, tipo: String, c
 					buf.caja(Vector3(pl_e.x, y_suelo + h + 0.012, pl_e.y), Vector3(0.09, 0.02, l * 0.88), col_lin, -rot)
 		"terraza":
 			var alt_t := maxf(0.14, h)
-			buf.caja(Vector3(c.x, y_suelo + alt_t * 0.5 + 0.04, c.y), Vector3(w, alt_t, l), col, -rot)
+			buf.caja(Vector3(c.x, y_suelo + alt_t * 0.5, c.y), Vector3(w, alt_t, l), col.darkened(0.16), -rot)
+			var tablas := clampi(roundi(l / 0.22), 2, 28)
+			for i in tablas:
+				var tabla := c + Vector2(0, l * ((float(i) + 0.5) / tablas - 0.5)).rotated(rot)
+				buf.caja(Vector3(tabla.x, y_suelo + alt_t + 0.018, tabla.y), Vector3(w + 0.035, 0.04, l / tablas - 0.009), col.darkened(0.04 * (i % 3)), -rot)
 			colisiones.append({"centro": Vector3(c.x, y_suelo + alt_t * 0.5 + 0.04, c.y), "tam": Vector3(w, alt_t, l), "rot_y": -rot})
 		"jardinera":
 			var col_p := Materiales.color_exterior("adoquines")
 			buf.caja(Vector3(c.x, y_suelo + h * 0.5, c.y), Vector3(w, h, l), col_p, -rot)
 			buf.caja(Vector3(c.x, y_suelo + h + 0.03, c.y), Vector3(w + 0.08, 0.06, l + 0.08), col_p.lightened(0.1), -rot)
-			buf.caja(Vector3(c.x, y_suelo + h + 0.02, c.y), Vector3(maxf(0.2, w - 0.16), 0.08, maxf(0.2, l - 0.16)), Materiales.color_exterior("tierra"), -rot)
+			buf.caja(Vector3(c.x, y_suelo + h + 0.032, c.y), Vector3(maxf(0.2, w - 0.16), 0.08, maxf(0.2, l - 0.16)), Materiales.color_exterior("tierra"), -rot)
 			var n_arb := maxi(2, int(w / 0.62))
 			for k in n_arb:
 				var ox := -w * 0.36 + (w * 0.72) * (float(k) / float(maxi(1, n_arb - 1)))
 				var ap := c + Vector2(ox, 0.0).rotated(rot)
 				var alt_a := 0.32 + 0.10 * float(k % 2)
-				buf.caja(Vector3(ap.x, y_suelo + h + alt_a * 0.5 + 0.04, ap.y), Vector3(0.36, alt_a, 0.36), Materiales.COLOR_VEGETACION, -rot + float(k) * 0.45)
-				buf.caja(Vector3(ap.x, y_suelo + h + alt_a * 0.75 + 0.08, ap.y), Vector3(0.24, alt_a * 0.55, 0.24), Materiales.COLOR_VEGETACION.lightened(0.12), -rot + float(k) * 0.9)
+				_follaje(buf, Vector3(ap.x, y_suelo + h + alt_a * 0.5 + 0.04, ap.y), Vector3(0.36, alt_a, 0.36), Materiales.COLOR_VEGETACION, -rot + float(k) * 0.45)
+				_follaje(buf, Vector3(ap.x, y_suelo + h + alt_a * 0.75 + 0.08, ap.y), Vector3(0.24, alt_a * 0.55, 0.24), Materiales.COLOR_VEGETACION.lightened(0.12), -rot + float(k) * 0.9)
 			colisiones.append({"centro": Vector3(c.x, y_suelo + h * 0.5, c.y), "tam": Vector3(w + 0.06, h + 0.25, l + 0.06), "rot_y": -rot})
 		"cobertizo", "porche":
 			var alt_p := maxf(2.2, h)
@@ -1357,15 +1381,20 @@ static func _construir_elemento_exterior_malla(buf: BufferMalla, tipo: String, c
 			# Parrilla de ladrillo + cámara de brasas + campana y chimenea + mesón lateral
 			var p_parr := c + Vector2(-w * 0.20, -l * 0.24).rotated(rot)
 			buf.caja(Vector3(p_parr.x, y_suelo + 0.54, p_parr.y), Vector3(w * 0.44, 0.76, 0.74), col_lad_q, -rot)
-			buf.caja(Vector3(p_parr.x, y_suelo + 1.12, p_parr.y - 0.28 * sin(rot)), Vector3(w * 0.44, 0.54, 0.14), col_lad_q.darkened(0.08), -rot)
+			var respaldo := p_parr + Vector2(0, -0.28).rotated(rot)
+			buf.caja(Vector3(respaldo.x, y_suelo + 1.12, respaldo.y), Vector3(w * 0.44, 0.54, 0.14), col_lad_q.darkened(0.08), -rot)
 			buf.caja(Vector3(p_parr.x, y_suelo + 0.94, p_parr.y), Vector3(w * 0.36, 0.05, 0.58), col_met_q, -rot)
 			buf.caja(Vector3(p_parr.x, y_suelo + 1.66, p_parr.y), Vector3(w * 0.42, 0.48, 0.68), col_met_q, -rot)
-			buf.caja(Vector3(p_parr.x, y_suelo + alt_q + 0.28, p_parr.y), Vector3(0.30, 1.15, 0.30), col_met_q, -rot)
+			for i in 9:
+				var barra := p_parr + Vector2((i - 4) * w * 0.04, 0).rotated(rot)
+				buf.caja(Vector3(barra.x, y_suelo + 0.98, barra.y), Vector3(0.025, 0.035, 0.56), col_met_q.lightened(0.28), -rot)
+			buf.caja(Vector3(p_parr.x, y_suelo + (alt_q + 2.72) * 0.5, p_parr.y), Vector3(0.30, alt_q - 0.98, 0.30), col_met_q, -rot)
 			buf.caja(Vector3(p_parr.x, y_suelo + alt_q + 0.88, p_parr.y), Vector3(0.42, 0.07, 0.42), col_met_q.lightened(0.1), -rot)
 			var p_meson := c + Vector2(w * 0.24, -l * 0.24).rotated(rot)
 			buf.caja(Vector3(p_meson.x, y_suelo + 0.52, p_meson.y), Vector3(w * 0.36, 0.72, 0.66), col_lad_q.lightened(0.06), -rot)
 			buf.caja(Vector3(p_meson.x, y_suelo + 0.91, p_meson.y), Vector3(w * 0.38, 0.07, 0.72), Materiales.COLOR_CIMIENTO.lightened(0.16), -rot)
-			colisiones.append({"centro": Vector3(p_parr.x, y_suelo + 1.0, p_parr.y), "tam": Vector3(w * 0.85, 1.9, 0.78), "rot_y": -rot})
+			var cava := c + Vector2(0, -l * 0.24).rotated(rot)
+			colisiones.append({"centro": Vector3(cava.x, y_suelo + 1.0, cava.y), "tam": Vector3(w * 0.85, 1.9, 0.78), "rot_y": -rot})
 		"piscina":
 			var col_borde := Color(0.84, 0.81, 0.74, Materiales.TIPO_PIEDRA)
 			var col_vaso := Color(0.12, 0.44, 0.62, Materiales.TIPO_PINTURA)
@@ -1375,7 +1404,11 @@ static func _construir_elemento_exterior_malla(buf: BufferMalla, tipo: String, c
 			var alt_b := maxf(0.22, h)
 			# Vaso interior y lámina de agua
 			buf.caja(Vector3(c.x, y_suelo + 0.05, c.y), Vector3(maxf(0.8, w - esp_b * 1.4), 0.10, maxf(0.8, l - esp_b * 1.4)), col_vaso, -rot)
-			buf.caja(Vector3(c.x, y_suelo + alt_b - 0.05, c.y), Vector3(maxf(0.8, w - esp_b * 1.9), 0.06, maxf(0.8, l - esp_b * 1.9)), col_agua, -rot)
+			var eje := Basis(Vector3.UP, -rot)
+			var cx := eje * Vector3.RIGHT * (w * 0.5 - esp_b + 0.01)
+			var cz := eje * Vector3.BACK * (l * 0.5 - esp_b + 0.01)
+			var agua := Vector3(c.x, y_suelo + alt_b - 0.048, c.y)
+			buf.quad(agua - cx - cz, agua + cx - cz, agua + cx + cz, agua - cx + cz, col_agua, Vector3.UP, Vector2(-6,0))
 			# 4 bordes perimetrales atérmicos
 			for sz_p: float in [-(l - esp_b) * 0.5, (l - esp_b) * 0.5]:
 				var pbz := c + Vector2(0.0, sz_p).rotated(rot)
@@ -1384,11 +1417,15 @@ static func _construir_elemento_exterior_malla(buf: BufferMalla, tipo: String, c
 				var pbx := c + Vector2(sx_p, 0.0).rotated(rot)
 				buf.caja(Vector3(pbx.x, y_suelo + alt_b * 0.5, pbx.y), Vector3(esp_b, alt_b, maxf(0.4, l - esp_b * 2.0)), col_borde, -rot)
 			# Escalerilla cromada en esquina
-			for dy_esc: float in [-0.22, 0.22]:
-				var p_esc := c + Vector2(w * 0.36, (l - esp_b) * 0.5 + dy_esc * 0.15).rotated(rot)
-				buf.caja(Vector3(p_esc.x + dy_esc * cos(rot), y_suelo + alt_b + 0.26, p_esc.y + dy_esc * sin(rot)), Vector3(0.05, 0.52, 0.05), col_inox, -rot)
-			var p_bar := c + Vector2(w * 0.36, (l - esp_b) * 0.5).rotated(rot)
-			buf.caja(Vector3(p_bar.x, y_suelo + alt_b + 0.50, p_bar.y), Vector3(0.50, 0.05, 0.18), col_inox, -rot)
+			var base := agua + eje * Vector3(w * 0.32, 0, l * 0.5 - esp_b * 0.5)
+			for dx: float in [-0.22, 0.22]:
+				var origen := base + eje * Vector3.RIGHT * dx
+				var inicio := origen + Vector3.UP * 0.56
+				var fin := inicio + eje * Vector3.FORWARD * 0.38
+				_barra_3d(buf, origen, inicio, 0.045, col_inox)
+				_barra_3d(buf, inicio, fin, 0.045, col_inox)
+				_barra_3d(buf, fin, fin + Vector3.DOWN * 0.64, 0.045, col_inox)
+			buf.caja(base + eje * Vector3(0, 0.10, -0.38), Vector3(0.48, 0.035, 0.12), col_inox, -rot)
 			colisiones.append({"centro": Vector3(c.x, y_suelo + 0.5, c.y), "tam": Vector3(w, 1.0, l), "rot_y": -rot})
 		"arbol_nativo", "arbol_frutal":
 			var es_frutal := (tipo == "arbol_frutal")
@@ -1400,6 +1437,9 @@ static func _construir_elemento_exterior_malla(buf: BufferMalla, tipo: String, c
 			buf.caja(Vector3(c.x, y_suelo + 0.09, c.y), Vector3(0.64, 0.13, 0.64), Materiales.color_exterior("tierra"), -rot)
 			var h_tr := alt_a * 0.44
 			buf.caja(Vector3(c.x, y_suelo + h_tr * 0.5 + 0.08, c.y), Vector3(0.24 if not es_frutal else 0.18, h_tr, 0.24 if not es_frutal else 0.18), col_tronco, -rot)
+			for i in 4:
+				var extremo := c + Vector2.from_angle(rot + i * 2.4) * w * 0.22
+				_barra_3d(buf, Vector3(c.x, y_suelo + h_tr * 0.65, c.y), Vector3(extremo.x, y_suelo + alt_a * 0.55, extremo.y), 0.095, col_tronco)
 			# Copa multicapa orgánica
 			var r_copa := maxf(0.85, w * 0.46)
 			var capas := [
@@ -1411,7 +1451,7 @@ static func _construir_elemento_exterior_malla(buf: BufferMalla, tipo: String, c
 			for cp_i: Array in capas:
 				var off_c: Vector3 = cp_i[0]
 				var p_cp := c + Vector2(off_c.x, off_c.z).rotated(rot)
-				buf.caja(Vector3(p_cp.x, y_suelo + off_c.y, p_cp.y), cp_i[1], cp_i[2], -rot + float(cp_i[3]))
+				_follaje(buf, Vector3(p_cp.x, y_suelo + off_c.y, p_cp.y), cp_i[1], cp_i[2], -rot + float(cp_i[3]))
 			if es_frutal:
 				var col_fruta := Color(0.95, 0.68, 0.14, Materiales.TIPO_PINTURA)
 				for fi in 8:
@@ -1428,8 +1468,8 @@ static func _construir_elemento_exterior_malla(buf: BufferMalla, tipo: String, c
 				var ox_b := -w * 0.32 + (w * 0.64) * (float(bi) / float(maxi(1, n_bl - 1)))
 				var pb_a := c + Vector2(ox_b, 0.0).rotated(rot)
 				var hb_a := h * (0.82 + 0.18 * float((bi + 1) % 2))
-				buf.caja(Vector3(pb_a.x, y_suelo + hb_a * 0.48, pb_a.y), Vector3(0.68, hb_a * 0.86, l * 0.88), col_arb, -rot + float(bi) * 0.35)
-				buf.caja(Vector3(pb_a.x, y_suelo + hb_a * 0.78, pb_a.y), Vector3(0.46, hb_a * 0.42, l * 0.62), col_arb.lightened(0.10), -rot + float(bi) * 0.75)
+				_follaje(buf, Vector3(pb_a.x, y_suelo + hb_a * 0.48, pb_a.y), Vector3(0.68, hb_a * 0.86, l * 0.88), col_arb, -rot + float(bi) * 0.35)
+				_follaje(buf, Vector3(pb_a.x, y_suelo + hb_a * 0.78, pb_a.y), Vector3(0.46, hb_a * 0.42, l * 0.62), col_arb.lightened(0.10), -rot + float(bi) * 0.75)
 				buf.caja(Vector3(pb_a.x, y_suelo + hb_a * 0.96, pb_a.y), Vector3(0.12, 0.10, 0.12), col_flor, -rot)
 			colisiones.append({"centro": Vector3(c.x, y_suelo + h * 0.5, c.y), "tam": Vector3(w, h, l), "rot_y": -rot})
 		"maceta":
@@ -1439,8 +1479,8 @@ static func _construir_elemento_exterior_malla(buf: BufferMalla, tipo: String, c
 			buf.caja(Vector3(c.x, y_suelo + h_mac * 0.72, c.y), Vector3(w * 0.88, h_mac * 0.44, l * 0.88), col_greda, -rot)
 			buf.caja(Vector3(c.x, y_suelo + h_mac, c.y), Vector3(w, 0.08, l), col_greda.lightened(0.08), -rot)
 			buf.caja(Vector3(c.x, y_suelo + h_mac + 0.03, c.y), Vector3(w * 0.80, 0.05, l * 0.80), Materiales.color_exterior("tierra"), -rot)
-			buf.caja(Vector3(c.x, y_suelo + h_mac + h * 0.24, c.y), Vector3(w * 0.74, h * 0.42, l * 0.74), Materiales.COLOR_VEGETACION, -rot + 0.35)
-			buf.caja(Vector3(c.x, y_suelo + h_mac + h * 0.42, c.y), Vector3(w * 0.48, h * 0.28, l * 0.48), Materiales.COLOR_VEGETACION.lightened(0.14), -rot + 0.8)
+			_follaje(buf, Vector3(c.x, y_suelo + h_mac + h * 0.24, c.y), Vector3(w * 0.74, h * 0.42, l * 0.74), Materiales.COLOR_VEGETACION, -rot + 0.35)
+			_follaje(buf, Vector3(c.x, y_suelo + h_mac + h * 0.42, c.y), Vector3(w * 0.48, h * 0.28, l * 0.48), Materiales.COLOR_VEGETACION.lightened(0.14), -rot + 0.8)
 			colisiones.append({"centro": Vector3(c.x, y_suelo + h * 0.5, c.y), "tam": Vector3(w, h, l), "rot_y": -rot})
 		"banca":
 			var col_fierro := Color(0.18, 0.20, 0.22, Materiales.TIPO_METAL)
@@ -1466,16 +1506,18 @@ static func _construir_elemento_exterior_malla(buf: BufferMalla, tipo: String, c
 			buf.caja(Vector3(c.x, y_suelo + 0.12, c.y), Vector3(w * 0.72, 0.24, l * 0.72), Materiales.COLOR_ZOCALO_BASE, -rot)
 			buf.caja(Vector3(c.x, y_suelo + 0.24 + (h - 0.64) * 0.5, c.y), Vector3(0.09, maxf(0.8, h - 0.64), 0.09), col_poste, -rot)
 			buf.caja(Vector3(c.x, y_suelo + h - 0.38, c.y), Vector3(0.32, 0.05, 0.32), col_poste, -rot)
-			# Luminaria con UV de ventana para emisión nocturna automática
+			# Banda UV reservada al farol, independiente del horario de habitaciones.
 			var cy_l := y_suelo + h - 0.21
-			var r_l := 0.13
-			for cara_l: Array in [
-				[Vector3(c.x - r_l, cy_l - 0.14, c.y + r_l), Vector3(c.x + r_l, cy_l - 0.14, c.y + r_l), Vector3(c.x + r_l, cy_l + 0.14, c.y + r_l), Vector3(c.x - r_l, cy_l + 0.14, c.y + r_l), Vector3.BACK],
-				[Vector3(c.x + r_l, cy_l - 0.14, c.y - r_l), Vector3(c.x - r_l, cy_l - 0.14, c.y - r_l), Vector3(c.x - r_l, cy_l + 0.14, c.y - r_l), Vector3(c.x + r_l, cy_l + 0.14, c.y - r_l), Vector3.FORWARD],
-				[Vector3(c.x + r_l, cy_l - 0.14, c.y + r_l), Vector3(c.x + r_l, cy_l - 0.14, c.y - r_l), Vector3(c.x + r_l, cy_l + 0.14, c.y - r_l), Vector3(c.x + r_l, cy_l + 0.14, c.y + r_l), Vector3.RIGHT],
-				[Vector3(c.x - r_l, cy_l - 0.14, c.y - r_l), Vector3(c.x - r_l, cy_l - 0.14, c.y + r_l), Vector3(c.x - r_l, cy_l + 0.14, c.y + r_l), Vector3(c.x - r_l, cy_l + 0.14, c.y - r_l), Vector3.LEFT],
-			]:
-				buf.quad(cara_l[0], cara_l[1], cara_l[2], cara_l[3], col_luz_f, cara_l[4], Vector2(3.0, 1.0), true)
+			var centro := Vector3(c.x, cy_l, c.y)
+			var eje := Basis(Vector3.UP, -rot)
+			for i in 4:
+				var normal := eje * Vector3.BACK
+				var lado := eje * Vector3.RIGHT * 0.13
+				var frente := centro + normal * 0.13
+				var up := Vector3.UP * 0.15
+				buf.quad(frente-lado-up, frente+lado-up, frente+lado+up, frente-lado+up, col_luz_f, normal, Vector2(-4,0))
+				buf.caja(frente+lado, Vector3(0.024,0.31,0.024), col_poste, -rot)
+				eje = eje.rotated(Vector3.UP, PI * 0.5)
 			buf.caja(Vector3(c.x, y_suelo + h - 0.03, c.y), Vector3(0.38, 0.07, 0.38), col_poste, -rot)
 			colisiones.append({"centro": Vector3(c.x, y_suelo + h * 0.5, c.y), "tam": Vector3(0.36, h, 0.36), "rot_y": -rot})
 		"buzon":
@@ -1510,7 +1552,7 @@ static func _construir_elemento_exterior_malla(buf: BufferMalla, tipo: String, c
 				_barra_3d(buf, Vector3(a_c.x, y_suelo + h - 0.05, a_c.y), Vector3(b_c.x, y_suelo + h - 0.05, b_c.y), 0.018, col_cuerda)
 
 
-static func _construir_exterior(buf: BufferMalla, doc: Dictionary, colisiones: Array = []) -> void:
+static func _construir_exterior(buf: BufferMalla, doc: Dictionary, colisiones: Array = [], altura_fn := Callable()) -> void:
 	var ext: Dictionary = doc.get("exterior", {})
 	var idx_capa := 0
 	for sup: Dictionary in ext.get("superficies", []):
@@ -1535,6 +1577,9 @@ static func _construir_exterior(buf: BufferMalla, doc: Dictionary, colisiones: A
 		var mat_k := str(el.get("material", "madera"))
 		var col_ov: Color = el.get("color", Color(-1, -1, -1, -1))
 		var col := Materiales.color_exterior(mat_k, col_ov)
+		if altura_fn.is_valid():
+			var mundo := Datos.local_a_mundo_2d(doc, c)
+			y_suelo = float(altura_fn.call(mundo.x, mundo.y)) - float(doc.parcela.cota_base)
 		_construir_elemento_exterior_malla(buf, tipo, c, y_suelo, rot, w, l, h, col, colisiones)
 
 
@@ -1554,7 +1599,8 @@ static func construir_planta_malla(doc: Dictionary, nivel: int, modo_paredes := 
 	# Cimientos en planta 0.
 	if nivel == 0:
 		_construir_cimientos(buf, doc, altura_fn)
-		_construir_exterior(buf, doc, colisiones)
+		_construir_exterior(buf, doc, colisiones, altura_fn)
+		Cercos.agregar(buf, colisiones, doc, altura_fn)
 
 	# Recolectar huecos de escaleras que llegan desde el piso inferior + doble altura.
 	var huecos: Array = []
@@ -1605,7 +1651,8 @@ static func construir_vivienda_combinada(doc: Dictionary, altura_fn := Callable(
 	var colisiones: Array = []
 	var win_idx_ref := [0]
 	_construir_cimientos(buf, doc, altura_fn)
-	_construir_exterior(buf, doc, colisiones)
+	_construir_exterior(buf, doc, colisiones, altura_fn)
+	Cercos.agregar(buf, colisiones, doc, altura_fn)
 
 	var plantas: Array = doc.get("plantas", [])
 	for pl: Dictionary in plantas:
