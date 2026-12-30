@@ -54,6 +54,8 @@ var controles_cruce := {}
 var senales := {}
 var mobiliario := {}
 var pavimentos := {}
+var viviendas_personalizadas := {} # doc_id (String) -> Dictionary (RegistroUrbanoArq)
+var terreno_mods: Array = []
 const TIPOS_PAVIMENTO := ["asfalto","hormigon","adoquin","maicillo","tierra","cesped"]
 const PASO_PAVIMENTO := 1.0
 var siguiente_extra := 1
@@ -1087,6 +1089,23 @@ func _encuentros(a: Dictionary,b: Dictionary) -> PackedVector2Array:
 			q = cb.get_closest_point(ca.get_closest_point(q))
 		puntos.append(q)
 	return puntos
+
+func registrar_vivienda_personalizada(reg: Dictionary) -> void:
+	var doc_id := str(reg.get("id", ""))
+	if doc_id.is_empty():
+		return
+	viviendas_personalizadas[doc_id] = reg
+	revision += 1
+
+func quitar_vivienda_personalizada(doc_id: String) -> bool:
+	if not viviendas_personalizadas.has(doc_id):
+		return false
+	viviendas_personalizadas.erase(doc_id)
+	revision += 1
+	return true
+
+func consultar_viviendas_personalizadas() -> Array:
+	return viviendas_personalizadas.values()
 
 func avanzar(dt: float) -> void:
 	reloj += dt

@@ -204,6 +204,15 @@ func _indexar() -> void:
 		for huella: Dictionary in descriptor.get("huella_solida",[]):
 			var p := CatEdif.local_a_mundo_2d(o,huella.centro)
 			_agregar(p,Vector2.from_angle(float(o.giro)),huella.tam*.5,float(huella.alto),o,int(huella.get("etapa_minima",3)))
+	if "viviendas_personalizadas" in ciudad:
+		for viv: Dictionary in ciudad.viviendas_personalizadas.values():
+			for c: Dictionary in viv.get("cajas_colision", []):
+				var cen_c: Vector2 = c["centro"]
+				var eje_c: Vector2 = c["eje"]
+				var mit_c: Vector2 = c["mitad"]
+				var base_c := float(c.get("base", mapa.altura(cen_c.x, cen_c.y)))
+				var alto_c := float(c.get("alto", 2.7))
+				_agregar(cen_c, eje_c, mit_c, alto_c, {"cota": base_c, "etapa": 5}, 1)
 	for o: Dictionary in ciudad.mobiliario.values():
 		var tipo := str(o.tipo)
 		var id := str(o.get("modelo_d3",""))
