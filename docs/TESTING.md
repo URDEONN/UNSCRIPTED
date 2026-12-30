@@ -1,5 +1,9 @@
 # Validación y regresión
 
+## Sprint 02E.3 · Constructor arquitectónico
+
+Con Godot 4.8 disponible, ejecutar `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\Probar-02E3.ps1 -Opcion 2` para el barrio. Omitir `-Opcion 2` abre el menú. Las pruebas de conducción registraron 87 comprobaciones sin fallos y se probaron diez restauraciones del barrio en Linux. Las capturas se generan localmente con la opción 10, Git y Python 3.11.
+
 ## Sprint 02D · integración general
 
 El lanzador con el argumento Validar corre las suites integradas. El informe incluye pruebas de guardado, evidencias gráficas y la comparación con 02C. [Informe de integración](INTEGRACION_02D.md).

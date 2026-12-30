@@ -1,0 +1,45 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>UNSCRIPTED · Arquitectura 02E.3</title>
+<style>
+*{box-sizing:border-box}body{background:linear-gradient(135deg,#262b31,#121416) fixed;color:#eee;font:16px system-ui;margin:4vw}
+header,nav,footer{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header{justify-content:space-between}
+small,p{color:#c3cad0}h1{font-size:clamp(24px,4vw,48px);margin:10px 0}nav{position:sticky;top:0;padding:12px 0;background:#1c2024db;backdrop-filter:blur(16px);z-index:1}
+button,dialog{font:inherit;color:inherit;background:#30363c;border:1px solid #ffffff17;border-radius:12px;padding:9px 14px;cursor:pointer}
+button:hover,button[aria-pressed=true]{background:#ebbf79;color:#191b1d}main{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(320px,100%),1fr));gap:18px;margin-top:22px}
+main button{padding:0;overflow:hidden;text-align:left}img{width:100%;display:block}b,span{display:block;padding:10px 15px}span{font-size:14px;opacity:.84;padding-top:0}
+dialog{width:min(1300px,95vw);color:white;cursor:auto}dialog::backdrop{background:#000c}section{position:relative}section img{max-height:70vh;object-fit:contain}#prev{position:absolute;inset:0}input{flex:1;accent-color:#ebbf79}footer{margin:12px 0}
+</style>
+<header><small>UNSCRIPTED　 /　 02E.3</small><small>ARCHIVO LOCAL　 ·　 GODOT 4.8</small></header>
+<h1>Vivienda y espacio exterior</h1><p>Selecciona una vista para ampliarla. Arrastra el control para comparar los cambios sobre 5dab916.</p>
+<nav></nav><main></main>
+<dialog><header><strong></strong><button onclick="this.closest('dialog').close()">Cerrar ×</button></header>
+<section><img id="actual" alt="Versión actual"><img id="prev" alt="Base de Antigravity"></section>
+<footer>Antes<input type="range" aria-label="Comparar" oninput="comparar()">Después</footer><small id="info"></small></dialog>
+<script>
+const datos=/*FICHAS*/[], q=s=>document.querySelector(s), visor=q('dialog')
+function comparar(){q('#prev').style.clipPath='inset(0 '+(100-q('input').value)+'% 0 0)'}
+function ver(f){
+ q('strong').textContent=f.nombre
+ q('#actual').src='despues/'+f.archivo
+ q('#prev').style.display=q('footer').style.display=f.antes?'':'none'
+ if(f.antes) q('#prev').src='antes/'+f.archivo
+ q('input').value=50;comparar()
+ q('#info').textContent=f.tipo+' / '+f.id+' · '+f.material+(f.triangulos?' · LOD 0 · '+(f.original?f.original+' → ':'')+f.triangulos+' triángulos':' · LOD de juego')+' · Captura real · Revisión visual'
+ visor.showModal()
+}
+for(const cat of ['Todo',...new Set(datos.map(f=>f.tipo))]){
+ const btn=document.createElement('button');btn.textContent=cat;q('nav').append(btn)
+ btn.onclick=()=>{
+ document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-pressed',b===btn))
+ q('main').replaceChildren()
+ datos.filter(f=>cat==='Todo'||f.tipo===cat).forEach(f=>{
+ const card=document.createElement('button')
+ card.innerHTML='<img loading="lazy"><b></b><span></span>'
+ card.firstChild.src='despues/'+f.archivo;card.querySelector('b').textContent=f.nombre
+ card.lastChild.textContent=f.tipo+' · '+(f.antes?'Comparar':'Ampliar')
+ card.onclick=()=>ver(f);q('main').append(card)
+ })
+ }
+}
+q('nav button').click()
+</script></html>

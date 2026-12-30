@@ -1,5 +1,9 @@
 # Continuidad
 
+## Sprint 02E.3 · Constructor arquitectónico
+
+Versión de prueba sobre `5dab916`. Incluye barrio aislado de diez viviendas, cercos editables, entrepisos, techos V5 y ajustes del constructor. La regeneración completa de la galería ampliada se interrumpió. Queda comprobar Windows y el rendimiento en el equipo objetivo.
+
 ## Sprint 02D · integración general
 
 Viviendas V3, vehículos V2, ambiente y conducción reunidos en la rama local de integración. [Informe de integración](INTEGRACION_02D.md).

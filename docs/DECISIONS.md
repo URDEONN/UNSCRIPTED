@@ -1,5 +1,9 @@
 # Registro de decisiones
 
+## Sprint 02E.3 · Constructor arquitectónico
+
+El documento V2 incorpora cercos y admite lectura de V1. La conducción usa cajas por tramo y apoyos a cota de terreno, con subpasos adaptativos. El barrio emplea el controlador normal y guarda en `user://02e3/`.
+
 ## Sprint 02D · integración general
 
 Se preservan los tres historiales. La colisión de cercos sigue el avance de obra y los cristales usan el mismo campo de nubes que las carrocerías. [Informe de integración](INTEGRACION_02D.md).
