@@ -412,7 +412,7 @@ static func _construir_cimientos(buf: BufferMalla, doc: Dictionary, altura_fn: C
 
 # --- Paredes con aberturas reales, puertas y ventanas ---
 
-static func _construir_pared(buf: BufferMalla, colisiones: Array, pared: Dictionary, aberturas_pared: Array, y_base: float, modo_paredes: String, win_idx_ref: Array) -> void:
+static func _construir_pared(buf: BufferMalla, colisiones: Array, pared: Dictionary, aberturas_pared: Array, y_base: float, modo_paredes: String, win_idx_ref: Array, habitaciones: Array = []) -> void:
 	if modo_paredes == "ocultas":
 		return
 	var a: Vector2 = pared["a"]
@@ -432,6 +432,24 @@ static func _construir_pared(buf: BufferMalla, colisiones: Array, pared: Diction
 	# Pequeña extensión en extremos (mitad del grosor) para cerrar esquinas en 90°/L/T sin huecos.
 	var ext_a := a - dir * (grosor * 0.48)
 	var ext_b := b + dir * (grosor * 0.48)
+
+	# Una pared puede trazarse en ambos sentidos. Localizar el lado interior
+	# sin cambiar a/b ni pos_t, que son referencias persistentes de los vanos.
+	var signo := 1.0
+	if bool(pared.get("es_exterior", true)):
+		var muestra := a.lerp(b, 0.5) + n2 * 0.025
+		for hab: Dictionary in habitaciones:
+			if Topo.es_habitacion_interior(hab) and Geometry2D.is_point_in_polygon(muestra, hab["poligono"]):
+				signo = -1.0
+				col_ext = col_int
+				col_int = pared["color_ext"]
+				break
+		if modo_paredes == "completas":
+			var despl := n2 * signo * (0.5 * grosor + 0.016)
+			var cornisa := col_canto.lightened(0.08)
+			buf.prisma_orientado(ext_a + despl, ext_b + despl, y_base + altura_vis - 0.12, y_base + altura_vis, 0.06, cornisa, cornisa, col_canto)
+	else:
+		col_ext = col_int
 
 	if aberturas_pared.is_empty():
 		buf.prisma_orientado(ext_a, ext_b, y_base, y_base + altura_vis, grosor, col_ext, col_int, col_canto)
@@ -475,9 +493,14 @@ static func _construir_pared(buf: BufferMalla, colisiones: Array, pared: Diction
 		if altura_real > top_ab + 0.02:
 			colisiones.append({"a": a + dir * s0, "b": a + dir * s1, "y0": y_base + top_ab, "y1": y_base + altura_real, "grosor": grosor})
 
+		# El vidrio y las hojas cerradas también ocupan el vano.
+		if str(ab.get("clase", "")) == "ventana" or not bool(ab.get("abierta", false)):
+			colisiones.append({"a": a + dir * s0, "b": a + dir * s1, "y0": y_base + sill, "y1": y_base + top_ab, "grosor": 0.08})
+
 		# Detalle 3D de marco, hoja/vidrio (usando longitud real).
 		if modo_paredes != "recortadas" or str(ab.get("clase", "")) == "puerta":
 			var ab_copia: Dictionary = ab.duplicate()
+			ab_copia["_signo_exterior"] = signo
 			_construir_abertura_en_s(buf, ab_copia, a + dir * ((s0 + s1) * 0.5), dir, n2, y_base, grosor, minf(s1 - s0, w), minf(h, altura_vis - sill) if modo_paredes == "recortadas" else h, sill, int(win_idx_ref[0]))
 			win_idx_ref[0] = int(win_idx_ref[0]) + 1
 
@@ -496,7 +519,10 @@ static func _construir_abertura_en_s(buf: BufferMalla, ab: Dictionary, p_centro_
 	var subtipo := str(ab.get("subtipo", "mediana"))
 	var col_marco: Color = ab.get("color_marco", Color(0.88, 0.86, 0.80, Materiales.TIPO_METAL))
 	var col_hoja: Color = ab.get("color_hoja", Color(0.32, 0.21, 0.14, Materiales.TIPO_MADERA))
+	if subtipo in ["metalica", "garaje"]:
+		col_hoja = Color(0.31, 0.36, 0.38, Materiales.TIPO_METAL)
 	var col_vidrio := Materiales.COLOR_VIDRIO
+	var fuera := Vector3(n2.x, 0, n2.y) * float(ab.get("_signo_exterior", 1.0))
 	var abierta := bool(ab.get("abierta", false))
 	var invertir := bool(ab.get("invertir_lado", false))
 	var rot_p := atan2(n2.x, n2.y)
@@ -523,8 +549,21 @@ static func _construir_abertura_en_s(buf: BufferMalla, ab: Dictionary, p_centro_
 		var g3 := g0 + Vector3.UP * h_v
 		buf.quad(g0 + n3 * 0.015, g1 + n3 * 0.015, g2 + n3 * 0.015, g3 + n3 * 0.015, col_vidrio, n3, uv_base, true)
 		buf.quad(g1 - n3 * 0.015, g0 - n3 * 0.015, g3 - n3 * 0.015, g2 - n3 * 0.015, col_vidrio, -n3, uv_base, true)
-		if subtipo in ["grande", "ventanal", "corredera", "mediana"] and w_v > 0.95:
-			buf.caja(p_base + Vector3.UP * (alto * 0.5), Vector3(0.04, h_v, 0.06), col_marco, rot_p)
+		var centro := p_base + Vector3.UP * (alto * 0.5)
+		var paneles := 3 if subtipo == "ventanal" else (2 if w_v > 0.95 else 1)
+		for k in range(1, paneles):
+			buf.caja(centro + d3 * w_v * (float(k) / paneles - 0.5), Vector3(0.042, h_v, 0.072), col_marco, rot_p)
+		if subtipo in ["grande", "vertical", "bano"]:
+			buf.caja(centro + Vector3.UP * (h_v * 0.24), Vector3(w_v, 0.042, 0.063), col_marco, rot_p)
+		if subtipo == "protegida":
+			var reja := centro + fuera * (marco_g * 0.5 + 0.012)
+			var divisiones := maxi(2, ceili(ancho / 0.16))
+			for k in range(1, divisiones):
+				buf.caja(reja + d3 * ancho * (float(k) / divisiones - 0.5), Vector3(0.022, alto, 0.025), Materiales.COLOR_BARANDA, rot_p)
+			for lado: float in [-1.0, 1.0]:
+				buf.caja(reja + Vector3.UP * (lado * h_v * 0.32), Vector3(ancho, 0.032, 0.04), Materiales.COLOR_BARANDA, rot_p)
+		# Botaguas con sombra sobre la carpintería.
+		buf.caja(p_base + Vector3.UP * alto + fuera * (marco_g * 0.5), Vector3(ancho + 0.14, 0.052, 0.18), col_marco.darkened(0.12), rot_p)
 	else:
 		var w_p := ancho - marco_e * 2.0
 		var h_p := alto - marco_e
@@ -532,7 +571,7 @@ static func _construir_abertura_en_s(buf: BufferMalla, ab: Dictionary, p_centro_
 		var es_doble := subtipo in ["doble", "corredera"]
 		var es_garaje := subtipo == "garaje"
 		if es_garaje:
-			var lev := h_p * 0.70 if abierta else 0.0
+			var lev := h_p - 0.15 if abierta else 0.0
 			var c_gar := p_base + Vector3.UP * (h_p * 0.5 + lev * 0.5)
 			buf.caja(c_gar, Vector3(w_p, maxf(0.15, h_p - lev), 0.065), col_hoja, rot_p)
 			for k in range(1, 4):
@@ -546,13 +585,17 @@ static func _construir_abertura_en_s(buf: BufferMalla, ab: Dictionary, p_centro_
 				var slide := 0.0
 				if abierta:
 					if subtipo == "corredera":
-						slide = -side * hw * 0.58
+						slide = -hw + 0.06 if side > 0 else 0.0
 					else:
 						ang_off = side * (1.20 if not invertir else -1.20)
 				var c_leaf: Vector3 = p_base + d3 * (float(side) * hw * 0.5 + slide) + Vector3.UP * (h_p * 0.5)
+				if subtipo == "corredera":
+					c_leaf += n3 * (0.032 * float(side))
 				if absf(ang_off) > 0.01:
 					var hinge: Vector3 = p_base + d3 * (float(side) * w_p * 0.5) + Vector3.UP * (h_p * 0.5)
 					c_leaf = hinge + Basis(Vector3.UP, rot_p + ang_off) * Vector3(-float(side) * hw * 0.5, 0.0, 0.0)
+				var mango := Basis(Vector3.UP, rot_p + ang_off) * Vector3(-float(side) * (hw * 0.5 - 0.085), -0.025, float(side) * 0.045)
+				buf.caja(c_leaf + mango, Vector3(0.028, 0.26, 0.052), Materiales.COLOR_BARANDA, rot_p + ang_off)
 				if es_vidrio:
 					var uv_v := Vector2(float((win_idx + 3) % 16), float(((win_idx + 3) / 16) % 16))
 					var bx := Basis(Vector3.UP, rot_p + ang_off)
@@ -586,9 +629,14 @@ static func _construir_abertura_en_s(buf: BufferMalla, ab: Dictionary, p_centro_
 				buf.caja(c_s - Vector3.UP * (h_p * 0.5 - 0.045), Vector3(w_p, 0.09, 0.05), col_marco, rot_p + ang_s)
 			else:
 				buf.caja(c_s, Vector3(w_p, h_p, 0.055), col_hoja, rot_p + ang_s)
-				# Tablero en relieve para mejor lectura visual
-				buf.caja(c_s + Basis(Vector3.UP, rot_p + ang_s) * Vector3(0.0, 0.38, 0.0), Vector3(maxf(0.18, w_p - 0.22), h_p * 0.32, 0.072), col_hoja.lightened(0.06), rot_p + ang_s)
-				buf.caja(c_s + Basis(Vector3.UP, rot_p + ang_s) * Vector3(0.0, -0.34, 0.0), Vector3(maxf(0.18, w_p - 0.22), h_p * 0.32, 0.072), col_hoja.lightened(0.06), rot_p + ang_s)
+				if subtipo == "principal":
+					for lado: float in [-1.0, 1.0]:
+						buf.caja(c_s + Vector3.UP * lado * (h_p * 0.235), Vector3(w_p * 0.74, h_p * 0.34, 0.072), col_hoja.lightened(0.06), rot_p + ang_s)
+				elif subtipo in ["moderna", "metalica"]:
+					for k in range(1, 6):
+						buf.caja(c_s + Vector3.UP * h_p * (float(k) / 6.0 - 0.5), Vector3(w_p * 0.98, 0.014, 0.061), col_hoja.darkened(0.42), rot_p + ang_s)
+					if subtipo == "moderna":
+						buf.caja(c_s + Basis(Vector3.UP, rot_p + ang_s) * Vector3(side_h * w_p * 0.29, 0, 0), Vector3(0.14, h_p * 0.91, 0.068), Materiales.COLOR_BARANDA, rot_p + ang_s)
 			# Manillas en ambas caras de la hoja
 			for lado_m: float in [-1.0, 1.0]:
 				var man_pos := c_s + Basis(Vector3.UP, rot_p + ang_s) * Vector3(-side_h * (w_p * 0.35), -0.05, 0.048 * lado_m)
@@ -1399,7 +1447,7 @@ static func construir_planta_malla(doc: Dictionary, nivel: int, modo_paredes := 
 
 	for m: Dictionary in pl.get("paredes", []):
 		var mid := str(m.get("id", ""))
-		_construir_pared(buf, colisiones, m, ab_por_pared.get(mid, []), y_base, modo_paredes, win_idx_ref)
+		_construir_pared(buf, colisiones, m, ab_por_pared.get(mid, []), y_base, modo_paredes, win_idx_ref, pl.get("habitaciones", []))
 
 	# Escaleras que parten desde esta planta.
 	for esc: Dictionary in pl.get("escaleras", []):
@@ -1449,7 +1497,7 @@ static func construir_vivienda_combinada(doc: Dictionary, altura_fn := Callable(
 			ab_por_pared[pid].append(ab)
 
 		for m: Dictionary in pl.get("paredes", []):
-			_construir_pared(buf, colisiones, m, ab_por_pared.get(str(m.get("id", "")), []), y_base, "completas", win_idx_ref)
+			_construir_pared(buf, colisiones, m, ab_por_pared.get(str(m.get("id", "")), []), y_base, "completas", win_idx_ref, pl.get("habitaciones", []))
 		for esc: Dictionary in pl.get("escaleras", []):
 			_construir_escalera(buf, doc, esc, y_base)
 

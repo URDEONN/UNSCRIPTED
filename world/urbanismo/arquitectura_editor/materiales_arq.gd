@@ -26,6 +26,13 @@ const MATERIALES_MURO := {
 	"madera": {"nombre": "Madera", "color": Color(0.58, 0.44, 0.30, TIPO_MADERA)},
 	"siding": {"nombre": "Siding", "color": Color(0.72, 0.74, 0.71, TIPO_MADERA)},
 	"pintura_lisa": {"nombre": "Pintura lisa", "color": Color(0.85, 0.83, 0.77, TIPO_PINTURA)},
+	"estuco_blanco": {"nombre": "Estuco blanco", "color": Color(0.91, 0.90, 0.86, TIPO_ESTUCO)},
+	"estuco_gris": {"nombre": "Estuco gris", "color": Color(0.58, 0.60, 0.61, TIPO_ESTUCO)},
+	"estuco_crema": {"nombre": "Estuco crema", "color": Color(0.85, 0.78, 0.65, TIPO_ESTUCO)},
+	"hormigon_envejecido": {"nombre": "Hormigón envejecido", "color": Color(0.49, 0.48, 0.42, TIPO_HORMIGON)},
+	"ladrillo_pintado": {"nombre": "Ladrillo pintado", "color": Color(0.83, 0.82, 0.77, TIPO_LADRILLO)},
+	"madera_barnizada": {"nombre": "Madera barnizada", "color": Color(0.46, 0.26, 0.15, TIPO_MADERA)},
+	"metal_pintado": {"nombre": "Metal pintado", "color": Color(0.22, 0.29, 0.32, TIPO_METAL)},
 	"piedra": {"nombre": "Piedra", "color": Color(0.50, 0.47, 0.42, TIPO_PIEDRA)},
 }
 
@@ -53,6 +60,7 @@ const MATERIALES_EXTERIOR := {
 # Materiales de techumbre
 const MATERIALES_TECHO := {
 	"zinc": {"nombre": "Zinc", "color": Color(0.38, 0.41, 0.43, TIPO_ZINC)},
+	"zinc_pintado": {"nombre": "Zinc pintado", "color": Color(0.26, 0.37, 0.40, TIPO_ZINC)},
 	"teja": {"nombre": "Teja", "color": Color(0.54, 0.30, 0.22, TIPO_TEJA)},
 	"teja_asfaltica": {"nombre": "Teja asfáltica", "color": Color(0.28, 0.27, 0.26, TIPO_TEJA)},
 	"hormigon": {"nombre": "Hormigón", "color": Color(0.62, 0.60, 0.56, TIPO_HORMIGON)},
