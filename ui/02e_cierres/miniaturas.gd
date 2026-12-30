@@ -1,23 +1,34 @@
 extends RefCounted
 ## Miniaturas procedurales del catálogo 02E: renderiza cada elemento con la
 ## geometría real (Cierres.malla) en un SubViewport y devuelve ImageTexture.
-## Se generan una sola vez y se cachean por clave+semilla de estilo.
+## Se generan una sola vez y se cachean por clave. El encuadre es automático
+## según la caja delimitadora de cada malla (02E.1-B).
 
 const Cierres = preload("res://world/urbanismo/cierres/cierres_modulares.gd")
 const Catalogo = preload("res://world/urbanismo/cierres/catalogo.gd")
 const Geo = preload("res://rendering/geometria.gd")
 
+const ANCHO := 192
+const ALTO := 128
+
 static var _cache := {}
 
 
-## Genera las 27 miniaturas. `material` es opcional (Estilo de la UI).
+## Genera las miniaturas. `material` es opcional (no se usa: material propio
+## no sombreado para que el modelo se lea en cualquier tema).
 ## Devuelve {clave: ImageTexture}. Requiere árbol de escenas activo.
 static func generar(items: Array, material: Material = null) -> Dictionary:
 	var out := {}
 	if items.is_empty():
 		return out
+	var arbol := Engine.get_main_loop() as SceneTree
+	if arbol == null or arbol.root == null:
+		return out
+	# El renderizador headless no produce imágenes de Viewport.
+	if DisplayServer.get_name() == "headless":
+		return out
 	var vp := SubViewport.new()
-	vp.size = Vector2i(144, 96)
+	vp.size = Vector2i(ANCHO, ALTO)
 	vp.transparent_bg = true
 	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	vp.own_world_3d = true
@@ -25,25 +36,25 @@ static func generar(items: Array, material: Material = null) -> Dictionary:
 	vp.add_child(raiz)
 	var cam := Camera3D.new()
 	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
-	cam.size = 7.0
-	cam.position = Vector3(4.2, 3.4, 4.2)
-	cam.rotation_degrees = Vector3(-38, 45, 0)
 	raiz.add_child(cam)
-	cam.make_current()
-	# Luz simple para materiales con sombreado.
+	# Iluminación uniforme: direccional + ambiente para que nada quede negro.
 	var sol := DirectionalLight3D.new()
 	sol.rotation_degrees = Vector3(-50, -30, 0)
-	sol.light_energy = 1.2
+	sol.light_energy = 0.9
+	sol.shadow_enabled = false
 	raiz.add_child(sol)
+	var relleno := DirectionalLight3D.new()
+	relleno.rotation_degrees = Vector3(-20, 140, 0)
+	relleno.light_energy = 0.45
+	relleno.shadow_enabled = false
+	raiz.add_child(relleno)
 	var mundo := Node.new()
 	mundo.add_child(vp)
-	# El SubViewport debe estar en el árbol para renderizar.
-	var arbol := Engine.get_main_loop() as SceneTree
-	var padre: Node = arbol.root if arbol != null else null
-	padre.add_child(mundo)
+	arbol.root.add_child(mundo)
 	var mat := StandardMaterial3D.new()
 	mat.vertex_color_use_as_albedo = true
-	mat.roughness = 0.9
+	mat.roughness = 0.85
+	mat.metallic = 0.0
 	for it: Dictionary in items:
 		var clave := str(it.get("clave", ""))
 		if _cache.has(clave):
@@ -61,18 +72,34 @@ static func generar(items: Array, material: Material = null) -> Dictionary:
 			var ops: Dictionary = (it.get("opciones", {}) as Dictionary).duplicate(true)
 			ops["semilla"] = 7
 			Cierres.trazar(g, pts, estilo, ops)
+		var mesh := g.malla()
+		if mesh == null or mesh.get_surface_count() == 0:
+			continue
 		var mi := MeshInstance3D.new()
-		mi.mesh = g.malla()
+		mi.mesh = mesh
 		mi.material_override = mat
 		raiz.add_child(mi)
+		# Encuadre automático: la cámara ortográfica abarca la AABB del modelo.
+		var aabb := mesh.get_aabb()
+		var centro := aabb.get_center()
+		var diag := maxf(aabb.size.x, aabb.size.z) * 1.15 + 0.6
+		var alto := maxf(aabb.size.y, 0.8) * 1.2 + 0.4
+		cam.size = maxf(diag, alto * float(ANCHO) / float(ALTO))
+		cam.position = centro + Vector3(diag * 0.62, diag * 0.78, diag * 0.62)
+		cam.look_at(centro, Vector3.UP)
+		cam.make_current()
 		# Esperar dos frames para que el viewport rasterice.
-		await Engine.get_main_loop().process_frame
-		await Engine.get_main_loop().process_frame
-		var img := vp.get_texture().get_image()
-		if img:
-			var tex := ImageTexture.create_from_image(img)
-			out[clave] = tex
-			_cache[clave] = tex
+		await arbol.process_frame
+		await arbol.process_frame
+		var tex_vp := vp.get_texture()
+		if tex_vp == null:
+			continue
+		var img := tex_vp.get_image()
+		if img == null or img.is_empty():
+			continue
+		var tex := ImageTexture.create_from_image(img)
+		out[clave] = tex
+		_cache[clave] = tex
 	for c: Node in raiz.get_children():
 		if c is MeshInstance3D:
 			c.queue_free()
