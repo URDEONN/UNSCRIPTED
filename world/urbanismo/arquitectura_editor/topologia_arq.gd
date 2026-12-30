@@ -1025,7 +1025,10 @@ static func descomponer_en_alas(planta: Dictionary) -> Array[PackedVector2Array]
 		if not habs.is_empty():
 			return []
 		var env := envolvente_planta(planta)
-		return [env] if env.size() >= 3 else []
+		var contornos: Array[PackedVector2Array] = []
+		if env.size() >= 3:
+			contornos.append(env)
+		return contornos
 
 	# Agrupar rectángulos que forman una banda rectangular mayor sin huecos (merge greedy).
 	var cambiado := true

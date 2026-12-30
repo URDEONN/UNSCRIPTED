@@ -30,6 +30,16 @@ func _ejecutar() -> void:
 	c.agregar_planta()
 	c.agregar_rectangulo_paredes(Vector2(-5, -4), Vector2(1, 4))
 	c.generar_techo_automatico()
+	var previo := c.doc.duplicate(true)
+	c.categoria = "TECHOS"
+	c.subherramienta = "auto"
+	c._hover_local = Vector2(2,3)
+	c._actualizar_preview()
+	var primera := c._nodo_preview.mesh
+	c._hover_local = Vector2(-2,-3)
+	c._actualizar_preview()
+	_check(primera == c._nodo_preview.mesh and c.doc == previo, "Caché sin modificar el documento")
+	_check(primera.get_faces() == c._nodo_techos.mesh.get_faces(), "Previsualización multinivel coincide con cubierta")
 	var n: int = c.doc.techumbres.size()
 	c.agregar_pared(Vector2(-5, 0), Vector2(1, 0))
 	_check(n >= 2 and c.doc.techumbres.size() == n, "Se perdió una cubierta inferior")

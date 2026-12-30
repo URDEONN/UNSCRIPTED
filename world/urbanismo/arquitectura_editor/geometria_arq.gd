@@ -402,36 +402,39 @@ static func _construir_cimientos(buf: BufferMalla, doc: Dictionary, altura_fn: C
 					var p_h := maxf(0.5, -min_y_local + 0.35)
 					buf.caja(Vector3(v3.x, -p_h * 0.5, v3.y), Vector3(0.32, p_h, 0.32), col_cim)
 
-	# Escalones de acceso principal si la entrada queda elevada respecto al terreno.
-	var hull := huella[0] if not huella.is_empty() else PackedVector2Array()
-	if par.has("acceso_principal") and altura_fn.is_valid():
-		var ap: Vector2 = par["acceso_principal"]
-		var ap_w := Datos.local_a_mundo_2d(doc, ap)
-		var ty_ap := float(altura_fn.call(ap_w.x, ap_w.y)) - cota_base
-		var desnivel := -ty_ap
-		if desnivel > 0.20:
-			var n_esc := clampi(ceili(desnivel / 0.17), 2, 14)
-			var paso_y := desnivel / float(n_esc)
-			var paso_z := 0.32
-			var f_idx := clampi(int(par.get("frente_indice", 0)), 0, poli_par.size() - 1)
-			var fa := poli_par[f_idx]
-			var fb := poli_par[(f_idx + 1) % poli_par.size()]
-			var dir_f := (fb - fa).normalized()
-			var fuera := Vector2(dir_f.y, -dir_f.x)
-			if fuera.dot(ap - Topo.centroide_poligono(poli_par)) < 0.0:
-				fuera = -fuera
-			var rot_e := atan2(fuera.x, fuera.y)
-			for s in n_esc:
-				var cy := -paso_y * (float(s) + 0.5)
-				var h_s := desnivel - float(s) * paso_y
-				var centro_e := ap + fuera * (0.20 + float(s) * paso_z)
-				buf.caja(Vector3(centro_e.x, cy - h_s * 0.5 + paso_y * 0.5, centro_e.y), Vector3(1.5, h_s, paso_z + 0.04), col_cim, rot_e)
-		elif desnivel < -0.15 and hull.size() >= 3:
-			# Pequeño zócalo de contención si la ladera sube detrás.
-			var c_h := Topo.centroide_poligono(hull)
-			var p_dim := Topo.dimensiones_poligono(hull)
-			var wall_y := minf(1.2, max_y_local + 0.25)
-			buf.caja(Vector3(c_h.x, wall_y * 0.5 - 0.15, c_h.y - p_dim.y * 0.5 - 0.18), Vector3(p_dim.x + 0.36, wall_y, 0.22), col_zoc)
+	# El acceso de parcela marca la calle. Los escalones nacen en el vano.
+	if not altura_fn.is_valid():
+		return
+	for ab: Dictionary in p0.get("aberturas", []):
+		if ab.clase != "puerta" or ab.subtipo == "garaje":
+			continue
+		var info := Datos.buscar_pared(doc, ab.pared_id)
+		if info.is_empty() or not info.pared.es_exterior:
+			continue
+		var m: Dictionary = info.pared
+		var puerta: Vector2 = m.a.lerp(m.b, ab.pos_t)
+		var normal: Vector2 = m.a.direction_to(m.b).orthogonal()
+		for contorno: PackedVector2Array in huella:
+			if Geometry2D.is_point_in_polygon(puerta + normal * 0.04, contorno):
+				normal = -normal
+				break
+		var pie: Vector2 = puerta + normal * (m.grosor * 0.5 + 0.15)
+		var mundo := Datos.local_a_mundo_2d(doc, pie)
+		var desnivel := cota_base - float(altura_fn.call(mundo.x, mundo.y))
+		if desnivel < 0.18:
+			continue
+		var cantidad := clampi(ceili(desnivel / 0.17), 1, 14)
+		for i in cantidad:
+			var centro := pie + normal * (0.31 * i)
+			if not Geometry2D.is_point_in_polygon(centro, poli_par):
+				break
+			mundo = Datos.local_a_mundo_2d(doc, centro)
+			var inferior := float(altura_fn.call(mundo.x,mundo.y)) - cota_base - 0.09
+			var superior := -desnivel * float(i) / cantidad
+			if inferior >= superior:
+				break
+			buf.caja(Vector3(centro.x, (superior+inferior)*0.5, centro.y),
+				Vector3(ab.ancho + 0.30, superior-inferior, 0.32), col_cim, atan2(normal.x,normal.y))
 
 
 # --- Paredes con aberturas reales, puertas y ventanas ---
@@ -1575,6 +1578,41 @@ static func _construir_elemento_exterior_malla(buf: BufferMalla, tipo: String, c
 				_barra_3d(buf, Vector3(a_c.x, y_suelo + h - 0.05, a_c.y), Vector3(b_c.x, y_suelo + h - 0.05, b_c.y), 0.018, col_cuerda)
 
 
+## Franjas cortas con altura por vértice para que la calzada de acceso no
+## atraviese una ladera. Las líneas se proyectan sobre el mismo relieve.
+static func _pavimento(buf: BufferMalla, doc: Dictionary, altura_fn: Callable, c: Vector2, rot: float, w: float, l: float, h: float, color: Color, marcas: bool) -> void:
+	var nx := clampi(ceili(w / 0.8), 1, 48)
+	var nz := clampi(ceili(l / 0.8), 1, 48)
+	var anterior := PackedVector3Array()
+	for j in nz + 1:
+		var fila := PackedVector3Array()
+		for i in nx + 1:
+			var p := c + Vector2(w*(float(i)/nx-0.5), l*(float(j)/nz-0.5)).rotated(rot)
+			var m := Datos.local_a_mundo_2d(doc,p)
+			var y := float(altura_fn.call(m.x,m.y)) - float(doc.parcela.cota_base) + h
+			fila.append(Vector3(p.x,y,p.y))
+		if j > 0:
+			for i in nx:
+				buf.quad(anterior[i], anterior[i+1], fila[i+1], fila[i], color)
+			if marcas:
+				for fract: float in [0.06,0.94]:
+					var k := floori(fract*nx)
+					var p1 := anterior[k].lerp(anterior[k+1],fract*nx-k)
+					var p2 := fila[k].lerp(fila[k+1],fract*nx-k)
+					var dx := Vector3(cos(rot),0,sin(rot))*0.045
+					p1.y += 0.012
+					p2.y += 0.012
+					buf.quad(p1-dx,p1+dx,p2+dx,p2-dx,Color(0.95,0.80,0.22,Materiales.TIPO_PINTURA))
+		var fondo := Vector3.DOWN * (h+0.10)
+		if j==0 or j==nz:
+			for i in nx:
+				buf.quad(fila[i],fila[i+1],fila[i+1]+fondo,fila[i]+fondo,color.darkened(0.12))
+		if j>0:
+			for i: int in [0,nx]:
+				buf.quad(anterior[i],fila[i],fila[i]+fondo,anterior[i]+fondo,color.darkened(0.12))
+		anterior = fila
+
+
 static func _construir_exterior(buf: BufferMalla, doc: Dictionary, colisiones: Array = [], altura_fn := Callable()) -> void:
 	var ext: Dictionary = doc.get("exterior", {})
 	var idx_capa := 0
@@ -1601,6 +1639,9 @@ static func _construir_exterior(buf: BufferMalla, doc: Dictionary, colisiones: A
 		var col_ov: Color = el.get("color", Color(-1, -1, -1, -1))
 		var col := Materiales.color_exterior(mat_k, col_ov)
 		if altura_fn.is_valid():
+			if tipo in ["sendero","entrada_vehicular","estacionamiento"]:
+				_pavimento(buf,doc,altura_fn,c,rot,w,l,h,col,tipo=="estacionamiento")
+				continue
 			var mundo := Datos.local_a_mundo_2d(doc, c)
 			y_suelo = float(altura_fn.call(mundo.x, mundo.y)) - float(doc.parcela.cota_base)
 		_construir_elemento_exterior_malla(buf, tipo, c, y_suelo, rot, w, l, h, col, colisiones)
@@ -1662,9 +1703,42 @@ static func construir_planta_malla(doc: Dictionary, nivel: int, modo_paredes := 
 	return {"mesh": buf.a_malla(), "colisiones": colisiones}
 
 
+## Los datos conservan alas editables. Fusionar en la malla las contiguas
+## automáticas de igual acabado evita dos aleros atravesando la unión.
+static func _alas_visibles(doc: Dictionary) -> Array:
+	var alas: Array = doc.get("techumbres", []).duplicate()
+	var i := 0
+	while i < alas.size():
+		var t: Dictionary = alas[i]
+		if not t.get("automatico", false) or t.tipo == "aleron_independiente":
+			i += 1
+			continue
+		var j := i + 1
+		while j < alas.size():
+			var u: Dictionary = alas[j]
+			j += 1
+			if not u.get("automatico", false) or t.nivel_base != u.nivel_base or t.tipo != u.tipo:
+				continue
+			if t.material != u.material or t.color != u.color or t.alero != u.alero or t.pendiente_deg != u.pendiente_deg:
+				continue
+			if t.get("orientacion_base", t.orientacion) != u.get("orientacion_base", u.orientacion):
+				continue
+			var union := Geometry2D.merge_polygons(t.poligono,u.poligono)
+			# Dos contornos pueden representar un patio. No rellenarlo.
+			if union.size() != 1:
+				continue
+			t = t.duplicate()
+			t.poligono = union[0]
+			alas[i] = t
+			alas.remove_at(j-1)
+			j = i+1
+		i += 1
+	return alas
+
+
 static func construir_techos_malla(doc: Dictionary) -> ArrayMesh:
 	var buf := BufferMalla.new()
-	for t: Dictionary in doc.get("techumbres", []):
+	for t: Dictionary in _alas_visibles(doc):
 		_construir_techo(buf, doc, t)
 	return buf.a_malla()
 
@@ -1706,10 +1780,12 @@ static func construir_vivienda_combinada(doc: Dictionary, altura_fn := Callable(
 		for m: Dictionary in pl.get("paredes", []):
 			_construir_pared(buf, colisiones, m, ab_por_pared.get(str(m.get("id", "")), []), y_base, "completas", win_idx_ref, pl.get("habitaciones", []))
 		for esc: Dictionary in pl.get("escaleras", []):
+			var inicio_escalera := buf.indices.size()
 			_construir_escalera(buf, doc, esc, y_base)
+			_colision_de_caras(buf, inicio_escalera, colisiones)
 
 	if incluir_techos:
-		for t: Dictionary in doc.get("techumbres", []):
+		for t: Dictionary in _alas_visibles(doc):
 			_construir_techo(buf, doc, t)
 
 	return {"mesh": buf.a_malla(), "colisiones": colisiones}
@@ -1740,6 +1816,7 @@ static func _construir_suelos_y_acabados(buf: BufferMalla, pl: Dictionary, y_bas
 		var col_cielo := Color(0.91, 0.90, 0.86, Materiales.TIPO_PINTURA)
 		var esp_real := maxf(0.18, espesor_losa)
 		for poly_e: PackedVector2Array in union_entrepiso:
+			var inicio_losa := buf.indices.size()
 			agregar_losa_poligonal(buf, poly_e, y_base - 0.006, esp_real, col_losa, huecos, true, col_friso, col_cielo)
 			for i_f in poly_e.size():
 				var pa_f := poly_e[i_f]
@@ -1756,14 +1833,7 @@ static func _construir_suelos_y_acabados(buf: BufferMalla, pl: Dictionary, y_bas
 					col_friso,
 					nf
 				)
-			if huecos.is_empty():
-				var box_l := Topo.aabb_poligono(poly_e)
-				if box_l.size.x > 0.3 and box_l.size.y > 0.3:
-					colisiones.append({
-						"centro": Vector3(box_l.get_center().x, y_base - esp_real * 0.5, box_l.get_center().y),
-						"tam": Vector3(box_l.size.x, esp_real, box_l.size.y),
-						"rot_y": 0.0,
-					})
+			_colision_de_caras(buf, inicio_losa, colisiones)
 	else:
 		var huella := Topo.huella_real_planta(pl, false)
 		for poly_l: PackedVector2Array in huella:
@@ -1794,7 +1864,7 @@ static func _construir_suelos_y_acabados(buf: BufferMalla, pl: Dictionary, y_bas
 
 ## Construye la malla sólida y las guías sobre la coronación de muros para Techumbres V3.
 ## `guias` se renderiza con `no_depth_test = true` para que nunca quede tapada por paredes.
-static func construir_preview_techo_v3(doc: Dictionary, poli_local: PackedVector2Array, tipo: String, pendiente_deg: float, alero: float, orientacion: float, nivel_base: int, valido := true) -> Dictionary:
+static func construir_preview_techo_v3(doc: Dictionary, poli_local: PackedVector2Array, tipo: String, pendiente_deg: float, alero: float, orientacion: float, nivel_base: int, valido := true, solido := true) -> Dictionary:
 	var buf_s := BufferMalla.new()
 	var pts := PackedVector3Array()
 	var cols := PackedColorArray()
@@ -1836,7 +1906,8 @@ static func construir_preview_techo_v3(doc: Dictionary, poli_local: PackedVector
 			"alero": alero,
 			"orientacion": orientacion,
 		}
-		_construir_techo(buf_s, doc, t_tmp)
+		if solido:
+			_construir_techo(buf_s, doc, t_tmp)
 		# Cerrar visualmente el contorno superior
 		var a0 := poli_local[poli_local.size() - 1]
 		var b0 := poli_local[0]
@@ -1926,7 +1997,7 @@ static func construir_lod_exterior(doc: Dictionary) -> ArrayMesh:
 				var d := (b - a).normalized()
 				var n2 := Vector2(d.y, -d.x)
 				buf.quad(Vector3(a.x, y_base, a.y), Vector3(b.x, y_base, b.y), Vector3(b.x, y_base + alt, b.y), Vector3(a.x, y_base + alt, a.y), col_ext, Vector3(n2.x, 0, n2.y))
-	for t: Dictionary in doc.get("techumbres", []):
+	for t: Dictionary in _alas_visibles(doc):
 		_construir_techo(buf, doc, t)
 	return buf.a_malla()
 
@@ -1992,10 +2063,28 @@ static func construir_grid_mesh(doc: Dictionary, paso := 1.0, y_nivel := 0.03) -
 
 
 ## Crea un CollisionShape3D / StaticBody3D simplificado por tramos sólidos (respetando vanos).
+static func _colision_de_caras(buf: BufferMalla, inicio: int, colisiones: Array) -> void:
+	# Reutiliza los triángulos ya recortados para respetar vacíos y patios.
+	var caras := PackedVector3Array()
+	caras.resize(buf.indices.size() - inicio)
+	for i in caras.size():
+		caras[i] = buf.puntos[buf.indices[inicio + i]]
+	if not caras.is_empty():
+		colisiones.append({"caras": caras})
+
+
 static func sincronizar_colisiones(cuerpo: StaticBody3D, colisiones: Array) -> void:
 	for ch: Node in cuerpo.get_children():
 		ch.queue_free()
 	for seg: Dictionary in colisiones:
+		if seg.has("caras"):
+			var malla := ConcavePolygonShape3D.new()
+			malla.set_faces(seg.caras)
+			malla.backface_collision = true
+			var forma := CollisionShape3D.new()
+			forma.shape = malla
+			cuerpo.add_child(forma)
+			continue
 		if seg.has("centro"):
 			var tam_c: Vector3 = seg["tam"]
 			if tam_c.x < 0.05 or tam_c.y < 0.05 or tam_c.z < 0.05:

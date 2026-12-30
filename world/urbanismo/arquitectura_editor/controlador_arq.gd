@@ -113,6 +113,7 @@ var _poligono_temp := PackedVector2Array()
 var _hover_local := Vector2.INF
 var _hover_raw := Vector2.INF
 var _hover_valido := true
+var _cache_cubierta := {}
 var _mensaje_estado := ""
 var _nivel_mensaje := "info"
 var _ultima_medida := ""
@@ -1412,7 +1413,9 @@ func generar_techo_automatico(tipo := "", material := "", color := Color(-1, -1,
 	return _generar_cubierta(tipo, material, color, pendiente_deg, alero, orientacion, nivel_base, true)
 
 
-func _generar_cubierta(tipo: String, material: String, color: Color, pendiente_deg: float, alero: float, orientacion: float, nivel_base: int, registrar: bool) -> Dictionary:
+func _generar_cubierta(tipo: String, material: String, color: Color, pendiente_deg: float, alero: float, orientacion: float, nivel_base: int, registrar: bool, simular := false) -> Dictionary:
+	# Crear IDs sobre una copia superficial deja intacta la secuencia real.
+	var destino := doc.duplicate() if simular else doc
 	if registrar:
 		historial.registrar(doc, "techo_automatico")
 	var t_tipo := tipo_techo_act if tipo.is_empty() else tipo
@@ -1441,7 +1444,7 @@ func _generar_cubierta(tipo: String, material: String, color: Color, pendiente_d
 		var ori_ala := orientacion
 		if absf(orientacion) < 0.01 and dim_ala.y > dim_ala.x * 1.15:
 			ori_ala = PI * 0.5
-		var nuevo_t := Datos.crear_techo(doc, n_base, t_tipo, ala, true, t_mat, t_col, t_pend, t_alero, ori_ala)
+		var nuevo_t := Datos.crear_techo(destino, n_base, t_tipo, ala, true, t_mat, t_col, t_pend, t_alero, ori_ala)
 		nuevo_t["multinivel"] = auto_multinivel
 		nuevo_t["orientacion_base"] = orientacion
 		manuales.append(nuevo_t)
@@ -1457,12 +1460,15 @@ func _generar_cubierta(tipo: String, material: String, color: Color, pendiente_d
 			for ala_desc: PackedVector2Array in _descontar_manuales(Topo.alas_descubiertas_planta_inferior(pl_i, pl_s), n_inf):
 				var tipo_inf := "plano" if t_tipo == "plano" else "aleron_independiente"
 				var ori_inf := _orientacion_aleron_hacia_muro(ala_desc, pl_s)
-				var t_inf := Datos.crear_techo(doc, n_inf, tipo_inf, ala_desc, true, t_mat, t_col, minf(t_pend, 18.0), maxf(0.28, t_alero * 0.75), ori_inf)
+				var t_inf := Datos.crear_techo(destino, n_inf, tipo_inf, ala_desc, true, t_mat, t_col, minf(t_pend, 18.0), maxf(0.28, t_alero * 0.75), ori_inf)
 				manuales.append(t_inf)
 				total_sec += 1
 				if primer_id.is_empty():
 					primer_id = str(t_inf["id"])
 					primer_t = t_inf
+	if simular:
+		destino.techumbres = manuales.filter(func(t: Dictionary) -> bool: return t.automatico)
+		return destino
 	doc["techumbres"] = manuales
 	if not registrar:
 		reconstruir_techos()
@@ -1878,6 +1884,7 @@ func reconstruir_todo() -> void:
 
 
 func reconstruir_planta(nivel: int) -> void:
+	_cache_cubierta.clear()
 	if doc.is_empty():
 		return
 	var res := Geo.construir_planta_malla(doc, nivel, modo_paredes if nivel == nivel_activo else "completas", adaptador.callable_altura())
@@ -1905,6 +1912,7 @@ func reconstruir_planta(nivel: int) -> void:
 
 
 func reconstruir_techos() -> void:
+	_cache_cubierta.clear()
 	_nodo_techos.mesh = Geo.construir_techos_malla(doc)
 	_actualizar_visibilidad_plantas()
 
@@ -2404,7 +2412,7 @@ func _mouse_a_local_crudo(screen_pos: Vector2) -> Vector2:
 	if categoria == "TECHOS":
 		var pl_t := Datos.obtener_planta(doc, nivel_activo)
 		y_nivel += float(pl_t.get("altura_muro", 2.7))
-	elif categoria in ["EXTERIOR", "CIMIENTOS", "TERRENO"]:
+	elif categoria in ["EXTERIOR", "CERCOS", "CIMIENTOS", "TERRENO"]:
 		var p_t := adaptador.proyectar_raton_a_plano(screen_pos, cota_b)
 		if p_t == Vector3.INF:
 			return Vector2.INF
@@ -2964,22 +2972,30 @@ func _generar_preview() -> void:
 		var poli_prev := _poligono_temp.duplicate()
 		if subherramienta == "manual":
 			poli_prev.append(_hover_local)
-			var pr := Geo.construir_preview_techo_v3(doc, poli_prev, tipo_techo_act, pendiente_techo_act, alero_techo_act, rotacion_actual, nivel_activo, true)
+			_hover_valido = poli_prev.size() < 3 or _techo_manual_valido(poli_prev, nivel_activo)
+			var pr := Geo.construir_preview_techo_v3(doc, poli_prev, tipo_techo_act, pendiente_techo_act, alero_techo_act, rotacion_actual, nivel_activo, _hover_valido)
 			_nodo_preview.mesh = pr["solido"]
-			_nodo_preview.material_override = Materiales.material_preview_ok()
+			_nodo_preview.material_override = Materiales.material_preview_ok() if _hover_valido else Materiales.material_preview_err()
 			_nodo_guias_overlay.mesh = pr["guias"]
 			_nodo_guias_overlay.visible = true
 			_ultima_medida = "Techo manual · %d vértices · %.0f° (clic derecho cierra)" % [_poligono_temp.size(), pendiente_techo_act]
 			return
-		var alas_p: Array[PackedVector2Array] = Topo.descomponer_en_alas(pl_act)
-		if not alas_p.is_empty():
-			var pr_a := Geo.construir_preview_techo_v3(doc, alas_p[0], tipo_techo_act, pendiente_techo_act, alero_techo_act, rotacion_actual, nivel_activo, true)
-			_nodo_preview.mesh = pr_a["solido"]
-			_nodo_preview.material_override = Materiales.material_preview_ok()
-			_nodo_guias_overlay.mesh = pr_a["guias"]
-			_nodo_guias_overlay.visible = true
-			_ultima_medida = "Techo %s (%d ala(s)) · %.0f° · alero %.2f m" % [tipo_techo_act, alas_p.size(), pendiente_techo_act, alero_techo_act]
-			return
+		var clave := [tipo_techo_act,mat_techo_act,color_techo_act,pendiente_techo_act,alero_techo_act,rotacion_actual,nivel_activo]
+		if _cache_cubierta.get("clave") != clave:
+			var sim := _generar_cubierta(tipo_techo_act,mat_techo_act,color_techo_act,pendiente_techo_act,alero_techo_act,rotacion_actual,-1,false,true)
+			var lineas := ArrayMesh.new()
+			for t: Dictionary in Geo._alas_visibles(sim):
+				var guia := Geo.construir_preview_techo_v3(sim,t.poligono,t.tipo,t.pendiente_deg,t.alero,t.orientacion,t.nivel_base,true,false)
+				if guia.guias.get_surface_count():
+					lineas.add_surface_from_arrays(Mesh.PRIMITIVE_LINES,guia.guias.surface_get_arrays(0))
+			_cache_cubierta = {"clave":clave,"mesh":Geo.construir_techos_malla(sim),"guias":lineas,"cantidad":sim.techumbres.size()}
+		_hover_valido = _cache_cubierta.cantidad > 0
+		_nodo_preview.mesh = _cache_cubierta.mesh
+		_nodo_preview.material_override = Materiales.material_preview_ok()
+		_nodo_guias_overlay.mesh = _cache_cubierta.guias
+		_nodo_guias_overlay.visible = _hover_valido
+		_ultima_medida = "Techo %s (%d alas) · %.0f° · alero %.2f m" % [tipo_techo_act,_cache_cubierta.cantidad,pendiente_techo_act,alero_techo_act] if _hover_valido else "Cierra una habitación para generar una cubierta"
+		return
 
 	var add_ln := func(a3: Vector3, b3: Vector3, c: Color) -> void:
 		g_pts.append(a3)

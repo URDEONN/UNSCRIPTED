@@ -33,6 +33,11 @@ func _initialize() -> void:
 	var en_l := PackedVector2Array([Vector2.ZERO, Vector2(8,0), Vector2(8,3), Vector2(3,3), Vector2(3,8), Vector2(0,8)])
 	for tipo: String in Datos.TIPOS_TECHO:
 		_verificar(doc, en_l, tipo, Vector2(5.5,5.2), Vector2(1,6), 0.37)
+	var en_t := PackedVector2Array([Vector2(0,0),Vector2(9,0),Vector2(9,3),Vector2(6,3),Vector2(6,9),Vector2(3,9),Vector2(3,3),Vector2(0,3)])
+	var en_u := PackedVector2Array([Vector2(0,0),Vector2(9,0),Vector2(9,9),Vector2(6,9),Vector2(6,3),Vector2(3,3),Vector2(3,9),Vector2(0,9)])
+	for tipo: String in Datos.TIPOS_TECHO:
+		_verificar(doc, en_t, tipo, Vector2(1,7), Vector2(4,6), 0.0)
+		_verificar(doc, en_u, tipo, Vector2(4,7), Vector2(1,6), 0.0)
 	var arriba := Datos.crear_planta(doc, 1)
 	arriba.habitaciones = [{"poligono": Topo.rect_poligono(Vector2.ZERO, 4, 4)}]
 	doc.plantas.append(arriba)
