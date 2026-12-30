@@ -56,6 +56,14 @@ func _ejecutar() -> void:
 		var b := a + Vector2(5, 0)
 		_check(c.agregar_cerco(a, b, i).ok and not c.agregar_cerco(b, a, i).ok, "Cerco duplicado %d" % i)
 	_check(c.agregar_cerco(Vector2(-4, -10), Vector2(-1, -10), 0, "vehicular").ok, "Portón")
+	var acceso: String = c.doc.exterior.cercos.back().id
+	c.alternar_porton(acceso)
+	_check(c.doc.exterior.cercos.back().abierta, "Portón abierto")
+	var hojas := C.Cercos.planificar(c.doc.exterior.cercos.back())
+	_check(hojas.size()==2 and hojas[0].a.x==hojas[0].b.x and hojas[1].a.x==hojas[1].b.x,"Hojas liberan el vano")
+	c.deshacer()
+	_check(not c.doc.exterior.cercos.back().get("abierta",false),"Deshacer apertura")
+	c.rehacer()
 	var copia := C.Datos.desde_json_dict(JSON.parse_string(JSON.stringify(C.Datos.a_json_dict(c.doc))))
 	var buf := C.Geo.BufferMalla.new()
 	var cajas := []

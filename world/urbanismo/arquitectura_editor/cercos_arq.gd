@@ -16,6 +16,23 @@ static func planificar(tramo: Dictionary) -> Array:
 	var b: Vector2 = tramo.b
 	var opts := {"altura": float(tramo.altura)}
 	var puerta := str(tramo.get("puerta", ""))
+	if not puerta.is_empty() and tramo.get("abierta",false):
+		# Dos batientes para vehículos, uno para peatones. El mismo trazado
+		# alimenta la malla, las formas estáticas y las cajas de conducción.
+		var dir := a.direction_to(b).orthogonal()
+		if dir.dot((a+b)*0.5)>0:
+			dir = -dir
+		var doble := puerta == "vehicular"
+		var brazo := dir * a.distance_to(b) * (0.5 if doble else 1.0)
+		var piezas := []
+		for pivote: Vector2 in [a,b]:
+			var extremo := pivote + brazo
+			if not doble and pivote == b:
+				extremo = pivote + a.direction_to(b) * 0.075
+			piezas.append({"tipo":"abertura", "a":Vector3(pivote.x,0,pivote.y),
+				"b":Vector3(extremo.x,0,extremo.y),"datos":{"tipo":puerta},
+				"solo_poste":not doble and pivote == b})
+		return piezas
 	if not puerta.is_empty():
 		opts["aberturas"] = [{"tipo": puerta, "dist": 0.0, "ancho": a.distance_to(b)}]
 	return Cierres.planificar([Vector3(a.x, 0, a.y), Vector3(b.x, 0, b.y)], int(tramo.estilo), opts)
@@ -45,10 +62,11 @@ static func agregar(buf: RefCounted, colisiones: Array, doc: Dictionary, altura_
 			var p := _punto(pa, doc, altura_fn)
 			var q := _punto(pb, doc, altura_fn)
 			if pieza.tipo == "abertura":
-				Cierres._abertura(g, estilo, p, q, pieza.datos, opts, rng, [])
+				if not pieza.get("solo_poste",false):
+					Cierres._abertura(g, estilo, p, q, pieza.datos, opts, rng, [])
 			else:
 				Cierres._infill(g, estilo, p, q, opts, rng, [])
-			for extremo: Vector3 in [p, q]:
+			for extremo: Vector3 in ([p] if tramo.get("abierta",false) else [p,q]):
 				var clave := Vector3i((extremo * 100.0).round())
 				if not postes.has(clave) or not puerta.is_empty():
 					postes[clave] = [extremo, estilo, opts, not puerta.is_empty()]

@@ -743,7 +743,13 @@ func _poblar_inspector_seleccion(sel: Dictionary) -> void:
 	var sid := str(sel.get("id", ""))
 	_cont_opciones.add_child(Estilo.rotulo("SELECCIÓN · " + tipo.to_upper(), 14))
 	match tipo:
+		"superficie_ext":
+			_add_accion("Eliminar superficie",func() -> void: controlador.eliminar_elemento(tipo,sid))
 		"cerco", "escalera":
+			if tipo == "cerco":
+				for tramo: Dictionary in controlador.doc.exterior.cercos:
+					if tramo.id == sid and not str(tramo.get("puerta","")).is_empty():
+						_add_accion("Abrir / cerrar acceso",func() -> void: controlador.alternar_porton(sid))
 			_add_accion("Eliminar tramo" if tipo == "cerco" else "Eliminar escalera", func() -> void: controlador.eliminar_elemento(tipo, sid))
 		"pared":
 			var pi := Datos.buscar_pared(controlador.doc, sid)

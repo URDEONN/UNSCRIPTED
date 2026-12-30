@@ -1591,13 +1591,38 @@ func agregar_cerco(a: Vector2, b: Vector2, estilo: int, puerta := "") -> Diction
 	return {"ok": true, "id": tramo.id}
 
 
+func alternar_porton(id: String) -> void:
+	for tramo: Dictionary in doc.exterior.cercos:
+		if tramo.id != id or str(tramo.get("puerta","")).is_empty():
+			continue
+		var propuesta := tramo.duplicate()
+		propuesta.abierta = not tramo.get("abierta",false)
+		if propuesta.abierta:
+			for pieza: Dictionary in Cercos.planificar(propuesta):
+				if not pieza.solo_poste and not Topo.segmento_en_parcela(doc,Vector2(pieza.a.x,pieza.a.z),Vector2(pieza.b.x,pieza.b.z)):
+					_emitir_mensaje("Falta espacio para abrir dentro de la parcela","error")
+					return
+		historial.registrar(doc,"alternar_porton")
+		tramo.abierta = propuesta.abierta
+		reconstruir_planta(0)
+		_actualizar_resaltado_seleccion()
+		estado_cambiado.emit()
+		return
+
+
 func _buscar_pieza(pt: Vector2, planta: Dictionary) -> Dictionary:
 	for esc: Dictionary in planta.get("escaleras", []):
 		if Geometry2D.is_point_in_polygon(pt, esc.poligono_hueco):
 			return {"tipo": "escalera", "id": esc.id}
 	if nivel_activo == 0:
 		for tramo: Dictionary in doc.exterior.get("cercos", []):
-			if pt.distance_to(Geometry2D.get_closest_point_to_segment(pt, tramo.a, tramo.b)) <= 0.3:
+			if tramo.get("abierta",false):
+				for pieza: Dictionary in Cercos.planificar(tramo):
+					var a := Vector2(pieza.a.x,pieza.a.z)
+					var b := Vector2(pieza.b.x,pieza.b.z)
+					if pt.distance_to(Geometry2D.get_closest_point_to_segment(pt,a,b)) <= 0.3:
+						return {"tipo":"cerco","id":tramo.id}
+			elif pt.distance_to(Geometry2D.get_closest_point_to_segment(pt, tramo.a, tramo.b)) <= 0.3:
 				return {"tipo": "cerco", "id": tramo.id}
 		if _buscar_elemento_ext_en(pt).is_empty() and _buscar_pared_cercana(pt, planta, 0.55).is_empty():
 			for i in range(doc.exterior.superficies.size()-1,-1,-1):
