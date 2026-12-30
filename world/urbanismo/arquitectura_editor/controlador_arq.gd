@@ -114,6 +114,7 @@ var _hover_local := Vector2.INF
 var _hover_raw := Vector2.INF
 var _hover_valido := true
 var _cache_cubierta := {}
+var _en_lote := false
 var _mensaje_estado := ""
 var _nivel_mensaje := "info"
 var _ultima_medida := ""
@@ -1881,7 +1882,18 @@ func eliminar_elemento(tipo: String, id_el: String) -> bool:
 
 # --- Reconstrucción 3D localizada ---
 
+## Las recetas invocan las herramientas normales pero sólo necesitan
+## visualizar el resultado después del último cambio.
+func agrupar_vista(agrupar: bool) -> void:
+	_en_lote = agrupar
+	if not agrupar:
+		reconstruir_todo()
+		estado_cambiado.emit()
+
+
 func reconstruir_todo() -> void:
+	if _en_lote:
+		return
 	if doc.is_empty():
 		return
 	adaptador.sincronizar_entorno()
@@ -1915,6 +1927,8 @@ func reconstruir_todo() -> void:
 
 func reconstruir_planta(nivel: int) -> void:
 	_cache_cubierta.clear()
+	if _en_lote:
+		return
 	if doc.is_empty():
 		return
 	var res := Geo.construir_planta_malla(doc, nivel, modo_paredes if nivel == nivel_activo else "completas", adaptador.callable_altura())
@@ -1943,6 +1957,8 @@ func reconstruir_planta(nivel: int) -> void:
 
 func reconstruir_techos() -> void:
 	_cache_cubierta.clear()
+	if _en_lote:
+		return
 	_nodo_techos.mesh = Geo.construir_techos_malla(doc)
 	_actualizar_visibilidad_plantas()
 

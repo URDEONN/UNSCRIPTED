@@ -9,6 +9,8 @@ const TECHOS := ["dos_aguas","fronton","dos_aguas","una_pendiente","cuatro_aguas
 const MUROS := ["estuco","ladrillo","siding","madera","estuco","madera","hormigon","ladrillo","piedra","siding"]
 
 static func casa(c: C, i: int, p := Vector3.ZERO, giro := 0.0, con_cercos := true) -> Dictionary:
+	if c.has_method("agrupar_vista"):
+		c.call("agrupar_vista",true)
 	c.aplicar_paleta(["economica","familiar","suburbana","sur_chile","cabana_rural","cabana_rural","moderna","familiar","suburbana","moderna"][i])
 	c.nueva_parcela_rect(p, 24, 24, giro, NOMBRES[i])
 	c.doc.id = "calle_%02d" % (i+1)
@@ -89,7 +91,8 @@ static func casa(c: C, i: int, p := Vector3.ZERO, giro := 0.0, con_cercos := tru
 		var extremos := [Vector2(-9 if i==2 else -4,11),Vector2(-11,11),Vector2(-11,-11),Vector2(11,-11),Vector2(11,11),Vector2(8 if i in [0,2] else 0,11)]
 		for j in extremos.size()-1:
 			tramo(c,extremos[j],extremos[j+1],estilo)
-		c.reconstruir_planta(0)
+	if c.has_method("agrupar_vista"):
+		c.call("agrupar_vista",false)
 	return c.doc.duplicate(true)
 
 static func tramo(c: C, a: Vector2, b: Vector2, estilo: int, puerta := "") -> void:

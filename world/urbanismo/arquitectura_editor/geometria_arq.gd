@@ -2106,6 +2106,9 @@ static func _colision_de_caras(buf: BufferMalla, inicio: int, colisiones: Array)
 
 static func sincronizar_colisiones(cuerpo: StaticBody3D, colisiones: Array) -> void:
 	for ch: Node in cuerpo.get_children():
+		# Separar la forma de inmediato. Al editar varias veces en un cuadro
+		# no se deben recorrer ni mantener activas formas ya descartadas.
+		cuerpo.remove_child(ch)
 		ch.queue_free()
 	for seg: Dictionary in colisiones:
 		if seg.has("caras"):
