@@ -1,5 +1,7 @@
 extends PanelContainer
 
+signal estado_herramienta_cambiado()
+
 const Estilo = preload("res://ui/estilo_comarca.gd")
 const Ciudad = preload("res://simulation/urbanismo/ciudad.gd")
 const CatEdif = preload("res://simulation/urbanismo/catalogo_edificios.gd")
@@ -10,6 +12,8 @@ const Geo = preload("res://rendering/geometria.gd")
 const Vivero = preload("res://world/vegetation/vivero.gd")
 const RedElectrica = preload("res://simulation/infrastructure/red_electrica.gd")
 const RedElectricaVisual = preload("res://world/urbanismo/red_electrica_visual.gd")
+const GestorConstruccion = preload("res://world/urbanismo/herramientas/gestor_herramientas_construccion.gd")
+const ProyeccionTerreno = preload("res://world/urbanismo/herramientas/proyeccion_terreno.gd")
 const MODOS := ["Elegir","Vías","Parcelas","Casas","Comercio","Servicios","Demoler","Tala","Tráfico","Urbano","Suelo"]
 const TALA := 7
 const TRAFICO := 8
@@ -656,9 +660,13 @@ func _describir(b: Ficha,activa: bool) -> void:
 	explicacion.global_position = pos
 
 func abrir() -> void:
+	var era_activa: bool = juego.gestor_herramientas.herramienta_activa() == GestorConstruccion.VIAL
 	visible = not visible
 	if visible:
 		juego.visibilidad(true)
+		juego.gestor_herramientas.activar(GestorConstruccion.VIAL)
+	elif era_activa:
+		juego.gestor_herramientas.desactivar()
 	elegir(0)
 	guias.hide()
 	for m: Node3D in solares.values():
@@ -666,6 +674,28 @@ func abrir() -> void:
 	if visible:
 		juego.camara.seguimiento = -1
 		herramientas.actualizar()
+
+func elegir_desde_barra(indice: int) -> void:
+	juego.gestor_herramientas.activar(GestorConstruccion.VIAL)
+	elegir(indice)
+	estado_herramienta_cambiado.emit()
+
+func sincronizar_barra_construccion(_id: StringName) -> void:
+	actualizar_reticula()
+	herramientas.actualizar()
+
+func limpiar_entrada_construccion() -> void:
+	pintando_suelo = false
+	_volcar_trazos_legacy()
+	poli_suelo.clear()
+	vereda_editando = false
+	vereda_tmp_cfg.clear()
+	conversion = false
+	_pendiente_confirmar_borrado.clear()
+	_modo_cable = ""
+	conectar_cable_activo = false
+	_nodo_cable_a = -1
+	limpiar()
 
 func limpiar() -> void:
 	explicacion.hide()
@@ -1391,7 +1421,8 @@ func vial(nombre: String,activa: bool) -> void:
 	_superficie(nombre)
 
 func actualizar_reticula() -> void:
-	juego.terreno.material.set_shader_parameter("reticula",reticula and is_visible_in_tree() and modo in [1,2,3,4,5])
+	var activo: bool = juego.gestor_herramientas.herramienta_activa() == GestorConstruccion.VIAL
+	juego.terreno.material.set_shader_parameter("reticula", reticula and is_visible_in_tree() and activo and modo in [1,2,3,4,5])
 
 func alternar() -> void:
 	ajuste = not ajuste
@@ -1870,8 +1901,6 @@ func entrada(e: InputEvent) -> bool:
 			cancelar()
 			return true
 		if e.pressed and e.button_index==MOUSE_BUTTON_LEFT and not e.double_click and not e.is_echo():
-			if get_global_rect().has_point(e.position):
-				return true
 			var p := punto(e.position)
 			if p.is_finite():
 				if modo==SUELO:
@@ -1928,19 +1957,18 @@ func entrada(e: InputEvent) -> bool:
 						_arrastre_lado = 1.0 if (_arrastre_ini - rf_i.p).dot(Ciudad.derecha_2d(dir_i)) >= 0.0 else -1.0
 					return true
 				confirmar(p)
-			return true
+				return modo != 0 or not sel_entidad.is_empty()
+			return false
 	if e is InputEventMouseMotion and _arrastre_postes:
-		if not get_global_rect().has_point(e.position):
-			var pm_p := punto(e.position)
-			if pm_p.is_finite():
-				_actualizar_arrastre_postes(pm_p)
+		var pm_p := punto(e.position)
+		if pm_p.is_finite():
+			_actualizar_arrastre_postes(pm_p)
 		return true
 	if e is InputEventMouseMotion and pintando_suelo and modo==SUELO and forma_suelo in ["redondo","cuadrado"]:
-		if not get_global_rect().has_point(e.position):
-			var pm := punto(e.position)
-			if pm.is_finite() and (not _ultimo_pintado_p.is_finite() or _ultimo_pintado_p.distance_to(pm) >= maxf(0.65, radio_suelo * 0.28)):
-				if _pintar_suelo_trazo(pm, true) > 0:
-					juego.menu.cambios = true
+		var pm := punto(e.position)
+		if pm.is_finite() and (not _ultimo_pintado_p.is_finite() or _ultimo_pintado_p.distance_to(pm) >= maxf(0.65, radio_suelo * 0.28)):
+			if _pintar_suelo_trazo(pm, true) > 0:
+				juego.menu.cambios = true
 		return true
 	return false
 
@@ -1971,15 +1999,17 @@ func cancelar() -> void:
 		abrir()
 
 func punto(pos: Vector2) -> Vector2:
-	var rect: Rect2 = juego.lienzo.get_global_rect()
-	if not rect.has_point(pos):
-		return Vector2.INF
-	var uv := (pos-rect.position)/rect.size*Vector2(juego.mundo.size)
-	var a: Vector3 = juego.camara.project_ray_origin(uv)
-	var r: Vector3 = juego.camara.project_ray_normal(uv)
+	var impacto_terreno: Dictionary = juego.proyectar_cursor_construccion(pos)
+	var suelo: Vector3 = impacto_terreno.posicion
 	# Intersección analítica con el volumen de la obra para seleccionar también por el techo.
 	if modo in [0,6]:
-		var distancia := INF
+		var uv := ProyeccionTerreno.coordenadas_mundo(pos, juego.lienzo, juego.mundo)
+		var camara: Camera3D = juego.mundo.get_camera_3d()
+		if not uv.is_finite() or not is_instance_valid(camara):
+			return Vector2.INF
+		var a := camara.project_ray_origin(uv)
+		var r := camara.project_ray_normal(uv)
+		var distancia := a.distance_to(suelo) if impacto_terreno.valido else INF
 		var elegida := Vector2.INF
 		for o: Dictionary in ciudad.objetos.values():
 			if o.clase!="obra" or o.etapa<2:
@@ -1994,10 +2024,7 @@ func punto(pos: Vector2) -> Vector2:
 				elegida = o.p
 		if elegida.is_finite():
 			return elegida
-	var p := a
-	for i in 8:
-		p = a+r*((juego.mapa.altura(p.x,p.z)-a.y)/r.y)
-	return Vector2(p.x,p.z)
+	return Vector2(suelo.x, suelo.z) if impacto_terreno.valido else Vector2.INF
 
 func confirmar(p: Vector2) -> void:
 	if conversion:
@@ -2177,6 +2204,15 @@ func _process(_dt: float) -> void:
 		fantasma.hide()
 		cursor = Vector2.INF
 		return
+	var activa: StringName = juego.gestor_herramientas.herramienta_activa()
+	if activa != GestorConstruccion.VIAL:
+		return
+	if not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+		if _arrastre_postes:
+			_limpiar_arrastre_postes()
+		if pintando_suelo:
+			pintando_suelo = false
+			_volcar_trazos_legacy()
 	resumen()
 	herramientas.actualizar()
 	if Time.get_ticks_msec()<mostrar_hasta:
@@ -2375,6 +2411,7 @@ func _poblar_subbarra_vereda(para_seleccion: bool) -> void:
 		b_ca.custom_minimum_size.y = 30
 		b_ca.add_theme_font_size_override("font_size", 13)
 		detalle.text = error_vial if error_vial else "Previsualizando vereda en vía #%d · %s · %.1f m · %s" % [seleccion, lado_act, ancho_act, mat_act]
+	estado_herramienta_cambiado.emit()
 
 func _alternar_cebras_via() -> void:
 	if seleccion <= 0 or not ciudad.vias.has(seleccion):
