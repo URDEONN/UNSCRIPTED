@@ -193,11 +193,11 @@ static func punto_en_parcela(doc: Dictionary, p: Vector2, tolerancia := 0.05) ->
 
 # --- Cuadrícula y ajuste (snap) ---
 
-static func aplicar_ajuste(p: Vector2, paso_grid: float, activar_grid: bool, planta: Dictionary, radio_snap := 0.32, ancla := Vector2.INF, restringir_angulo := false, paso_angular_deg := 45.0) -> Dictionary:
+static func aplicar_ajuste(p: Vector2, paso_grid: float, activar_grid: bool, planta: Dictionary, radio_snap := 0.32, ancla := Vector2.INF, restringir_angulo := false, paso_angular_deg := 45.0, planta_inferior: Dictionary = {}) -> Dictionary:
 	var res := p
 	var tipo_snap := "libre"
 
-	# 1. Snap a extremos existentes de paredes (máxima prioridad).
+	# 1. Snap a extremos existentes de paredes de la planta activa (máxima prioridad).
 	if not planta.is_empty() and radio_snap > 0.0:
 		var mejor_d := radio_snap
 		var mejor_pt := Vector2.INF
@@ -210,17 +210,44 @@ static func aplicar_ajuste(p: Vector2, paso_grid: float, activar_grid: bool, pla
 		if mejor_pt != Vector2.INF:
 			return {"punto": mejor_pt, "snap": "extremo"}
 
-		# 2. Snap a líneas/segmentos existentes.
-		mejor_d = radio_snap * 0.8
+	# 1b. Snap magnético a esquinas de la planta inferior (evita muros desalineados en 2° piso).
+	if not planta_inferior.is_empty() and radio_snap > 0.0:
+		var mejor_di := radio_snap * 1.15
+		var mejor_pti := Vector2.INF
+		for mi: Dictionary in planta_inferior.get("paredes", []):
+			for cand_i: Vector2 in [mi["a"], mi["b"]]:
+				var di := cand_i.distance_to(p)
+				if di < mejor_di:
+					mejor_di = di
+					mejor_pti = cand_i
+		if mejor_pti != Vector2.INF:
+			return {"punto": mejor_pti, "snap": "esquina_inferior"}
+
+	# 2. Snap a líneas/segmentos existentes de la planta activa.
+	if not planta.is_empty() and radio_snap > 0.0:
+		var mejor_d2 := radio_snap * 0.8
 		var mejor_seg := Vector2.INF
 		for m: Dictionary in planta.get("paredes", []):
 			var cp := Geometry2D.get_closest_point_to_segment(p, m["a"], m["b"])
 			var d := cp.distance_to(p)
-			if d < mejor_d:
-				mejor_d = d
+			if d < mejor_d2:
+				mejor_d2 = d
 				mejor_seg = cp
 		if mejor_seg != Vector2.INF:
 			return {"punto": mejor_seg, "snap": "linea"}
+
+	# 2b. Snap colineal a ejes de paredes de la planta inferior.
+	if not planta_inferior.is_empty() and radio_snap > 0.0:
+		var mejor_di2 := radio_snap * 0.88
+		var mejor_segi := Vector2.INF
+		for mi: Dictionary in planta_inferior.get("paredes", []):
+			var cpi := Geometry2D.get_closest_point_to_segment(p, mi["a"], mi["b"])
+			var di2 := cpi.distance_to(p)
+			if di2 < mejor_di2:
+				mejor_di2 = di2
+				mejor_segi = cpi
+		if mejor_segi != Vector2.INF:
+			return {"punto": mejor_segi, "snap": "muro_inferior"}
 
 	# 3. Cuadrícula métrica.
 	if activar_grid and paso_grid > 0.001:
@@ -709,6 +736,77 @@ static func huella_real_planta(planta: Dictionary, incluir_patios := false) -> A
 		return []
 	var unidos := _unir_poligonos(poligonos)
 	return unidos
+
+
+## Devuelve la huella expandida hasta la cara exterior real de los muros (`+grosor * 0.5`),
+## y opcionalmente incluye franjas estructurales bajo muros aún no cerrados (evita paredes
+## flotantes en 2° piso mientras se dibuja y elimina cualquier ranura entre pisos).
+static func huella_exterior_con_grosor(planta: Dictionary, incluir_muros_sueltos := false) -> Array[PackedVector2Array]:
+	if planta.is_empty():
+		return []
+	var paredes: Array = planta.get("paredes", [])
+	var medio_g := 0.09
+	if not paredes.is_empty():
+		var suma_g := 0.0
+		for m_g: Dictionary in paredes:
+			suma_g += maxf(0.10, float(m_g.get("grosor", 0.18)))
+		medio_g = (suma_g / float(paredes.size())) * 0.5
+	var candidatos: Array[PackedVector2Array] = []
+	for base_p: PackedVector2Array in huella_real_planta(planta, false):
+		var exp_arr := Geometry2D.offset_polygon(base_p, medio_g, Geometry2D.JOIN_MITER)
+		var agrego := false
+		for ep: PackedVector2Array in exp_arr:
+			if ep.size() >= 3 and not Geometry2D.is_polygon_clockwise(ep) and area_poligono(ep) > 0.15:
+				candidatos.append(asegurar_ccw(ep))
+				agrego = true
+		if not agrego:
+			candidatos.append(asegurar_ccw(base_p))
+	if incluir_muros_sueltos:
+		for m: Dictionary in paredes:
+			var a: Vector2 = m["a"]
+			var b: Vector2 = m["b"]
+			var l := a.distance_to(b)
+			if l < 0.08:
+				continue
+			var dir := (b - a) / l
+			var hg := maxf(0.10, float(m.get("grosor", 0.18)) * 0.52)
+			var n2 := Vector2(-dir.y, dir.x) * hg
+			var ext := dir * hg
+			var tira := PackedVector2Array([
+				a - ext - n2,
+				b + ext - n2,
+				b + ext + n2,
+				a - ext + n2,
+			])
+			candidatos.append(asegurar_ccw(tira))
+	return _unir_poligonos(candidatos)
+
+
+## Detecta sectores/alas de `planta_inf` (p. ej. garaje lateral o ampliación en 1° piso)
+## que no están cubiertos por `planta_sup`, para techarlos automáticamente por separado.
+static func alas_descubiertas_planta_inferior(planta_inf: Dictionary, planta_sup: Dictionary) -> Array[PackedVector2Array]:
+	var resultado: Array[PackedVector2Array] = []
+	if planta_inf.is_empty():
+		return resultado
+	var alas_inf := descomponer_en_alas(planta_inf)
+	var cubierta_sup := huella_exterior_con_grosor(planta_sup, false)
+	if cubierta_sup.is_empty():
+		return alas_inf
+	for ala: PackedVector2Array in alas_inf:
+		var trozos: Array[PackedVector2Array] = [asegurar_ccw(ala)]
+		for sup_p: PackedVector2Array in cubierta_sup:
+			var siguientes: Array[PackedVector2Array] = []
+			for tr: PackedVector2Array in trozos:
+				var clips := Geometry2D.clip_polygons(tr, sup_p)
+				for cp: PackedVector2Array in clips:
+					if cp.size() >= 3 and not Geometry2D.is_polygon_clockwise(cp) and area_poligono(cp) >= 2.4:
+						siguientes.append(asegurar_ccw(cp))
+			trozos = siguientes
+		for tr_ok: PackedVector2Array in trozos:
+			var box := aabb_poligono(tr_ok)
+			if box.size.x >= 1.25 and box.size.y >= 1.25 and area_poligono(tr_ok) >= 2.5:
+				resultado.append(tr_ok)
+	return resultado
 
 
 static func _unir_poligonos(lista: Array[PackedVector2Array]) -> Array[PackedVector2Array]:

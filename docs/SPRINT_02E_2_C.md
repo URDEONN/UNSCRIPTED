@@ -137,3 +137,27 @@ Se generaron 12 capturas Vulkan Forward+ en `captures/02e_2_arquitectura/` (excl
 # 8. Validar el proyecto completo (importación, tipos GDScript, escena rural)
 .\tools\Validar-Proyecto.ps1
 ```
+
+## 8. Actualización V3.1 — Colisiones en juego normal, Decoraciones de jardín, 2° Piso y Techos V4
+
+### 8.1 Colisiones vehiculares en el juego normal (`rural.tscn` / `Barrio02B.tscn`)
+- **Causa raíz corregida:** en `conduccion.gd._resolver()`, cuando una vivienda se construía en pendiente o con cimiento elevado (`cota_base > base_vehiculo + altura_vehiculo + 0.08`), el filtro vertical trataba los muros de planta baja como un paso elevado y permitía que el auto atravesara el zócalo y la vivienda.
+- **Solución:** `RegistroUrbanoArq.extraer_cajas_colision()` prolonga las cajas de planta baja hacia abajo (`PROFUNDIDAD_ZOCALO = 12.0 m`), engrosa los muros a `>= 0.38 m` con cierre de esquinas, añade núcleos anti-túnel en habitaciones cerradas sin vanos abiertos y registra cajas para todos los elementos sólidos de jardín/exterior (`piscina`, `quincho`, `jardinera`, `arbol_nativo`, `arbol_frutal`, `arbusto`, `maceta`, `banca`, `farol_jardin`, `buzon`, `tendedero`, terrazas altas). Además, `IntegradorMundoArq` sincroniza siempre `_ciudad_ref`, permite confirmar planos con clic izquierdo calculando la cota máxima bajo la huella y restaura las mallas finalizadas si se cancela una edición (`asegurar_nodos_finalizados()`).
+
+### 8.2 Diez nuevas decoraciones exteriores y de jardín (`EXTERIOR`)
+- Se amplió `Datos.TIPOS_ELEMENTO_EXT` de 7 a **17 ítems** con mallas procedurales 3D, miniaturas isométricas reales, selección/demolición directa e inspector con rotación (`45°`/`90°`) y duplicación:
+  - `quincho` (parrilla de ladrillo con campana/chimenea, mesón lateral, 4 pilares y techo de zinc)
+  - `piscina` (borde atérmico, vaso celeste, lámina de agua `TIPO_VIDRIO` y escalerilla cromada)
+  - `arbol_nativo`, `arbol_frutal`, `arbusto`, `maceta` (greda chilena)
+  - `banca`, `farol_jardin` (con emisión nocturna automática), `buzon`, `tendedero`
+
+### 8.3 Segundo piso y entrepiso sin huecos ni paredes flotantes
+- `Topo.huella_exterior_con_grosor()` expande la losa de entrepiso hasta la cara exterior real de los muros (`+grosor * 0.5`), une el cielo de la planta inferior con los voladizos y muros sueltos del piso superior (`y = [y_base - espesor - 0.008 .. y_base]`), eliminando ranuras entre pisos y evitando paredes flotantes mientras se dibuja.
+- Friso exterior del tono de fachada con cortagotas y cielo raso claro interior.
+- Snap magnético automático a esquinas (`esquina_inferior`) y ejes (`muro_inferior`) de la planta inferior + botones rápidos `Perím.` (`agregar_planta_perimetro()`), `Calcar P1`, `Alinear P1` y selector de grosor de losa (`0.22 m` / `0.32 m`).
+
+### 8.4 Techumbres V4 (8 tipos + relieve 3D + garajes en 1° piso)
+- Nuevos tipos en `Datos.TIPOS_TECHO`: `mansarda` (doble pendiente con cornisa intermedia), `mariposa` (V invertida con canalón colector central y cierre lateral completo), `fronton` (hastial clásico con cornisas molduradas y celosía) y `aleron_independiente` (cubierta de garaje/porche con vigas vistas y babeta metálica).
+- Relieve 3D real: hiladas escalonadas en `teja` / `teja_asfaltica`, nervaduras de emballetado longitudinales en `zinc`, tapacanes moldurados horizontales e inclinados, canes bajo alero, cumbreras/limatesas 3D y canaletas con bajadas hasta `y = 0`.
+- `generar_techo_automatico()` y el botón `"Cubrir garaje / alas 1° piso"` detectan sectores del 1° piso no cubiertos por el 2° piso (`Topo.alas_descubiertas_planta_inferior`) y les generan automáticamente su cubierta independiente.
+- Evidencia adicional Vulkan Forward+ en `captures/02e_2_arquitectura/` (`13_casa_2pisos_entrepiso_jardin_completo.png` a `16_juego_normal_colision_vehiculo_casa_2pisos.png`) y suite `tests/02e_arquitectura/test_colision_juego_normal.gd` integrada en `-Modo Validar`.

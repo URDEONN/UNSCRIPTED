@@ -214,12 +214,13 @@ static func _recortar_huecos(poli_base: PackedVector2Array, huecos: Array) -> Ar
 	return actual
 
 
-static func agregar_losa_poligonal(buf: BufferMalla, poli_base: PackedVector2Array, y_sup: float, espesor: float, col: Color, huecos: Array = [], agregar_cantos := true) -> void:
+static func agregar_losa_poligonal(buf: BufferMalla, poli_base: PackedVector2Array, y_sup: float, espesor: float, col: Color, huecos: Array = [], agregar_cantos := true, col_canto_override := Color(-1, -1, -1, -1), col_cielo_override := Color(-1, -1, -1, -1)) -> void:
 	if poli_base.size() < 3:
 		return
 	var piezas := [Topo.asegurar_ccw(poli_base)] if huecos.is_empty() else _recortar_huecos(poli_base, huecos)
 	var y_inf := y_sup - espesor
-	var col_canto := col.darkened(0.14)
+	var col_canto := col_canto_override if col_canto_override.r >= 0.0 else col.darkened(0.14)
+	var col_cielo := col_cielo_override if col_cielo_override.r >= 0.0 else col_canto
 	for p: PackedVector2Array in piezas:
 		if p.size() < 3:
 			continue
@@ -245,24 +246,39 @@ static func agregar_losa_poligonal(buf: BufferMalla, poli_base: PackedVector2Arr
 				var bb := Vector3(b.x, y_inf, b.y)
 				var bc := Vector3(c.x, y_inf, c.y)
 				if (bb - ba).cross(bc - ba).y <= 0.0:
-					buf.tri(ba, bb, bc, col_canto, Vector3.DOWN)
+					buf.tri(ba, bb, bc, col_cielo, Vector3.DOWN)
 				else:
-					buf.tri(ba, bc, bb, col_canto, Vector3.DOWN)
+					buf.tri(ba, bc, bb, col_cielo, Vector3.DOWN)
 			i += 3
 		if agregar_cantos and espesor > 0.005:
+			var col_cortagotas := col_canto.darkened(0.16)
 			for j in p.size():
 				var pa := p[j]
 				var pb := p[(j + 1) % p.size()]
+				if pa.distance_squared_to(pb) < 1e-6:
+					continue
 				var d := (pb - pa).normalized()
 				var n2 := Vector2(d.y, -d.x)
+				var n3 := Vector3(n2.x, 0.0, n2.y)
 				buf.quad(
 					Vector3(pa.x, y_inf, pa.y),
 					Vector3(pb.x, y_inf, pb.y),
 					Vector3(pb.x, y_sup, pb.y),
 					Vector3(pa.x, y_sup, pa.y),
 					col_canto,
-					Vector3(n2.x, 0.0, n2.y)
+					n3
 				)
+				# Moldura / cortagotas discreto en frisos de entrepiso para dar volumen limpio.
+				if col_canto_override.r >= 0.0 and espesor >= 0.16:
+					var sal := n2 * 0.014
+					buf.quad(
+						Vector3(pa.x + sal.x, y_inf, pa.y + sal.y),
+						Vector3(pb.x + sal.x, y_inf, pb.y + sal.y),
+						Vector3(pb.x + sal.x, y_inf + 0.035, pb.y + sal.y),
+						Vector3(pa.x + sal.x, y_inf + 0.035, pa.y + sal.y),
+						col_cortagotas,
+						n3
+					)
 
 
 # --- Radier de hormigón y cimientos adaptados al terreno real ---
@@ -698,6 +714,143 @@ static func _barra_3d(buf: BufferMalla, a: Vector3, b: Vector3, grosor: float, c
 
 # --- Techumbres (dos aguas, cuatro aguas, plano, una pendiente) ---
 
+## Dibuja un faldón de cubierta con normal explícita y relieve 3D real:
+## - Teja / teja asfáltica: hiladas escalonadas horizontales con labio de sombra.
+## - Zinc: nervaduras longitudinales de emballetado desde cumbrera hasta alero.
+static func _faldon_con_relieve(buf: BufferMalla, alero_a: Vector3, alero_b: Vector3, cumb_b: Vector3, cumb_a: Vector3, col: Color, mat_k: String) -> void:
+	var n_f := (alero_b - alero_a).cross(cumb_a - alero_a).normalized()
+	if n_f.y < 0.0:
+		n_f = -n_f
+	if n_f.length_squared() < 1e-4:
+		n_f = Vector3.UP
+	buf.quad(alero_a, alero_b, cumb_b, cumb_a, col, n_f)
+
+	var es_tri := cumb_a.distance_squared_to(cumb_b) < 1e-4
+	var largo_pend := alero_a.lerp(alero_b, 0.5).distance_to(cumb_a.lerp(cumb_b, 0.5))
+	var ancho_alero := alero_a.distance_to(alero_b)
+
+	if mat_k in ["teja", "teja_asfaltica"] and largo_pend > 0.55:
+		var paso_t := 0.46 if mat_k == "teja" else 0.54
+		var n_hil := clampi(int(largo_pend / paso_t), 2, 10)
+		var h_labio := 0.028 if mat_k == "teja" else 0.016
+		var col_luz := col.lightened(0.06)
+		var col_sombra := col.darkened(0.24)
+		for k in range(1, n_hil):
+			var t0 := float(k) / float(n_hil)
+			var t1 := minf(0.98, t0 + 0.18 / float(n_hil) * float(n_hil) * 0.22)
+			var p0a := alero_a.lerp(cumb_a, t0)
+			var p0b := alero_b.lerp(cumb_b, t0)
+			if p0a.distance_to(p0b) < 0.14:
+				continue
+			var p0a_up := p0a + n_f * h_labio
+			var p0b_up := p0b + n_f * h_labio
+			var p1a := alero_a.lerp(cumb_a, minf(0.99, t0 + 0.75 / float(n_hil))) + n_f * (h_labio * 0.35)
+			var p1b := alero_b.lerp(cumb_b, minf(0.99, t0 + 0.75 / float(n_hil))) + n_f * (h_labio * 0.35)
+			# Frente del escalón de teja (genera línea nítida de sombra) + lomo superior
+			var dir_ab := (alero_a - cumb_a).normalized()
+			buf.quad(p0a, p0b, p0b_up, p0a_up, col_sombra, dir_ab)
+			if p1a.distance_to(p1b) >= 0.08:
+				buf.quad(p0a_up, p0b_up, p1b, p1a, col_luz, n_f)
+	elif mat_k == "zinc" and ancho_alero > 0.65:
+		var n_nerv := clampi(int(ancho_alero / 0.58), 2, 16)
+		var col_nerv := col.lightened(0.11)
+		for k in range(1, n_nerv):
+			var u := float(k) / float(n_nerv)
+			var pa := alero_a.lerp(alero_b, u) + n_f * 0.014
+			var pb := (cumb_a if es_tri else cumb_a.lerp(cumb_b, u)) + n_f * 0.014
+			if pa.distance_to(pb) > 0.25:
+				_barra_3d(buf, pa, pb, 0.032, col_nerv)
+
+
+static func _faldon_tri_con_relieve(buf: BufferMalla, alero_a: Vector3, alero_b: Vector3, cumb: Vector3, col: Color, mat_k: String) -> void:
+	var n_f := (alero_b - alero_a).cross(cumb - alero_a).normalized()
+	if n_f.y < 0.0:
+		n_f = -n_f
+	if n_f.length_squared() < 1e-4:
+		n_f = Vector3.UP
+	buf.tri(alero_a, alero_b, cumb, col, n_f)
+	var largo_pend := alero_a.lerp(alero_b, 0.5).distance_to(cumb)
+	var ancho_alero := alero_a.distance_to(alero_b)
+	if mat_k in ["teja", "teja_asfaltica"] and largo_pend > 0.55:
+		var n_hil := clampi(int(largo_pend / 0.50), 2, 8)
+		var h_labio := 0.025 if mat_k == "teja" else 0.015
+		var col_sombra := col.darkened(0.24)
+		var dir_ab := (alero_a.lerp(alero_b, 0.5) - cumb).normalized()
+		for k in range(1, n_hil):
+			var t0 := float(k) / float(n_hil)
+			var p0a := alero_a.lerp(cumb, t0)
+			var p0b := alero_b.lerp(cumb, t0)
+			if p0a.distance_to(p0b) < 0.16:
+				continue
+			buf.quad(p0a, p0b, p0b + n_f * h_labio, p0a + n_f * h_labio, col_sombra, dir_ab)
+	elif mat_k == "zinc" and ancho_alero > 0.70:
+		var n_nerv := clampi(int(ancho_alero / 0.62), 2, 12)
+		var col_nerv := col.lightened(0.10)
+		for k in range(1, n_nerv):
+			var u := float(k) / float(n_nerv)
+			var pa := alero_a.lerp(alero_b, u) + n_f * 0.014
+			var t_top := clampf(1.0 - absf(u - 0.5) * 1.9, 0.15, 0.96)
+			var pb := pa.lerp(cumb + n_f * 0.014, t_top)
+			if pa.distance_to(pb) > 0.25:
+				_barra_3d(buf, pa, pb, 0.030, col_nerv)
+
+
+static func _tapacan_borde(buf: BufferMalla, a: Vector3, b: Vector3, alto_faja: float, col_remate: Color) -> void:
+	if a.distance_squared_to(b) < 1e-5:
+		return
+	var d := (b - a)
+	var lat := Vector3(-d.z, 0.0, d.x)
+	if lat.length_squared() < 1e-6:
+		lat = Vector3.RIGHT
+	lat = lat.normalized() * 0.038
+	var dn := Vector3.DOWN * alto_faja
+	var col_mold := col_remate.lightened(0.08)
+	buf.quad(a, b, b + dn, a + dn, col_remate)
+	buf.quad(a + lat, b + lat, b + lat + dn * 0.42, a + lat + dn * 0.42, col_mold)
+	buf.quad(a, b, b + lat, a + lat, col_mold, Vector3.UP)
+
+
+static func _caballete_3d(buf: BufferMalla, a: Vector3, b: Vector3, ancho: float, col_cumb: Color) -> void:
+	if a.distance_to(b) < 0.05:
+		return
+	_barra_3d(buf, a + Vector3.UP * 0.025, b + Vector3.UP * 0.025, ancho, col_cumb)
+	_barra_3d(buf, a + Vector3.UP * (0.025 + ancho * 0.36), b + Vector3.UP * (0.025 + ancho * 0.36), ancho * 0.52, col_cumb.lightened(0.08))
+
+
+static func _canaleta_y_bajada(buf: BufferMalla, a: Vector3, b: Vector3, p_muro_bajada: Vector3, con_bajada := true) -> void:
+	if a.distance_to(b) < 0.30:
+		return
+	var col_canal := Color(0.24, 0.26, 0.29, Materiales.TIPO_METAL)
+	var col_sop := Color(0.18, 0.20, 0.22, Materiales.TIPO_METAL)
+	var ga := a + Vector3.DOWN * 0.085
+	var gb := b + Vector3.DOWN * 0.085
+	_barra_3d(buf, ga, gb, 0.095, col_canal)
+	# Soportes de canaleta
+	var n_sop := clampi(int(a.distance_to(b) / 1.4), 2, 8)
+	for i in range(n_sop + 1):
+		var ps := ga.lerp(gb, float(i) / float(maxi(1, n_sop)))
+		buf.caja(ps + Vector3.UP * 0.015, Vector3(0.05, 0.11, 0.05), col_sop)
+	if con_bajada and ga.y > 0.35:
+		var codo_sup := Vector3(ga.x, ga.y - 0.06, ga.z)
+		var codo_muro := Vector3(p_muro_bajada.x, maxf(0.15, ga.y - 0.28), p_muro_bajada.z)
+		var pie_muro := Vector3(p_muro_bajada.x, 0.02, p_muro_bajada.z)
+		_barra_3d(buf, codo_sup, codo_muro, 0.072, col_canal)
+		_barra_3d(buf, codo_muro, pie_muro, 0.072, col_canal)
+		buf.caja(pie_muro + Vector3.UP * 0.05, Vector3(0.11, 0.10, 0.11), col_sop)
+
+
+static func _canes_bajo_alero(buf: BufferMalla, alero_a: Vector3, alero_b: Vector3, muro_a: Vector3, muro_b: Vector3, col_can: Color) -> void:
+	var largo := alero_a.distance_to(alero_b)
+	if largo < 0.8 or alero_a.distance_to(muro_a) < 0.15:
+		return
+	var n_c := clampi(int(largo / 0.85), 2, 12)
+	for i in range(n_c + 1):
+		var u := float(i) / float(maxi(1, n_c))
+		var pa := alero_a.lerp(alero_b, u) + Vector3.DOWN * 0.07
+		var pm := muro_a.lerp(muro_b, u) + Vector3.DOWN * 0.09
+		_barra_3d(buf, pm, pa, 0.065, col_can)
+
+
 static func _construir_techo(buf: BufferMalla, doc: Dictionary, techo: Dictionary) -> void:
 	var nivel_base := int(techo.get("nivel_base", 0))
 	var pl := Datos.obtener_planta(doc, nivel_base)
@@ -714,7 +867,9 @@ static func _construir_techo(buf: BufferMalla, doc: Dictionary, techo: Dictionar
 	var mat_k := str(techo.get("material", "teja"))
 	var col_base: Color = techo.get("color", Materiales.color_techo(mat_k))
 	var col := Materiales.aplicar_alfa_techo(mat_k, col_base)
-	var col_remate := col.darkened(0.24)
+	var col_remate := col.darkened(0.26)
+	var col_cumb := col.lightened(0.12)
+	var col_canes := Materiales.color_muro("madera").darkened(0.15)
 	var col_hastial := Color(0.76, 0.72, 0.64, Materiales.TIPO_ESTUCO)
 	if not pl.get("paredes", []).is_empty():
 		col_hastial = pl["paredes"][0].get("color_ext", col_hastial)
@@ -727,10 +882,8 @@ static func _construir_techo(buf: BufferMalla, doc: Dictionary, techo: Dictionar
 	var c := Topo.centroide_poligono(poli)
 	var lo := Vector2(INF, INF)
 	var hi := Vector2(-INF, -INF)
-	var local_pts := PackedVector2Array()
 	for v: Vector2 in poli:
 		var lv := (v - c).rotated(-ori)
-		local_pts.append(lv)
 		lo.x = minf(lo.x, lv.x)
 		lo.y = minf(lo.y, lv.y)
 		hi.x = maxf(hi.x, lv.x)
@@ -738,8 +891,8 @@ static func _construir_techo(buf: BufferMalla, doc: Dictionary, techo: Dictionar
 
 	var box_c := (lo + hi) * 0.5
 	var tam := hi - lo
-	var hw := maxf(1.2, tam.x * 0.5)
-	var hd := maxf(1.2, tam.y * 0.5)
+	var hw := maxf(1.0, tam.x * 0.5)
+	var hd := maxf(1.0, tam.y * 0.5)
 	var to_p := func(lx: float, ly: float, lz: float) -> Vector3:
 		var w2 := c + (box_c + Vector2(lx, lz)).rotated(ori)
 		return Vector3(w2.x, y_alero + ly, w2.y)
@@ -750,33 +903,45 @@ static func _construir_techo(buf: BufferMalla, doc: Dictionary, techo: Dictionar
 	h_cumbrera = clampf(h_cumbrera, 0.25, 4.2)
 
 	if tipo == "plano":
-		# Losa plana + pretil perimetral limpio.
-		agregar_losa_poligonal(buf, poli, y_alero + 0.22, 0.24, col, [], true)
-		var alt_pretil := 0.34
+		# Losa plana + pretil perimetral con albardilla metálica y gárgola/bajada de agua.
+		agregar_losa_poligonal(buf, poli, y_alero + 0.22, 0.24, col, [], true, col_hastial.darkened(0.06))
+		var alt_pretil := 0.36
+		var col_albardilla := Color(0.32, 0.34, 0.37, Materiales.TIPO_METAL)
 		for i in poli.size():
 			var pa := poli[i]
 			var pb := poli[(i + 1) % poli.size()]
 			buf.prisma_orientado(pa, pb, y_alero + 0.20, y_alero + 0.20 + alt_pretil, 0.20, col_hastial, col_hastial, col_remate)
+			buf.prisma_orientado(pa, pb, y_alero + 0.20 + alt_pretil, y_alero + 0.25 + alt_pretil, 0.25, col_albardilla, col_albardilla, col_albardilla)
+		var p_baj_pl := Vector3(poli[0].x, y_alero + 0.12, poli[0].y)
+		_barra_3d(buf, p_baj_pl, Vector3(p_baj_pl.x, 0.02, p_baj_pl.z), 0.072, col_albardilla)
 		return
 
-	if tipo == "una_pendiente":
-		var h_p := maxf(0.45, h_cumbrera * 0.95)
-		var e0: Vector3 = to_p.call(-hw - alero, 0.0, -hd - alero)
-		var e1: Vector3 = to_p.call(hw + alero, 0.0, -hd - alero)
-		var e2: Vector3 = to_p.call(hw + alero, h_p, hd + alero)
-		var e3: Vector3 = to_p.call(-hw - alero, h_p, hd + alero)
-		buf.quad(e0, e1, e2, e3, col)
-		buf.quad(e0 + Vector3.DOWN * 0.14, e3 + Vector3.DOWN * 0.14, e2 + Vector3.DOWN * 0.14, e1 + Vector3.DOWN * 0.14, col_remate)
-		# Tapacanes
-		buf.quad(e0, e0 + Vector3.DOWN * 0.14, e1 + Vector3.DOWN * 0.14, e1, col_remate)
-		buf.quad(e3, e2, e2 + Vector3.DOWN * 0.14, e3 + Vector3.DOWN * 0.14, col_remate)
-		buf.quad(e0, e3, e3 + Vector3.DOWN * 0.14, e0 + Vector3.DOWN * 0.14, col_remate)
-		buf.quad(e1, e1 + Vector3.DOWN * 0.14, e2 + Vector3.DOWN * 0.14, e2, col_remate)
-		# Muros bajo cubierta (cerrar triángulo lateral y pared alta)
+	if tipo == "una_pendiente" or tipo == "aleron_independiente":
+		var es_aleron := (tipo == "aleron_independiente")
+		var pend_eff := minf(pend, 18.0) if es_aleron else pend
+		var h_p := clampf(tan(deg_to_rad(pend_eff)) * (hd * 2.0), 0.38, 3.2) if es_aleron else maxf(0.45, h_cumbrera * 0.95)
+		var al_sup := 0.08 if es_aleron else alero
+		var e0: Vector3 = to_p.call(-hw - alero, -0.04, -hd - alero)
+		var e1: Vector3 = to_p.call(hw + alero, -0.04, -hd - alero)
+		var e2: Vector3 = to_p.call(hw + alero, h_p, hd + al_sup)
+		var e3: Vector3 = to_p.call(-hw - alero, h_p, hd + al_sup)
+		_faldon_con_relieve(buf, e0, e1, e2, e3, col, mat_k)
+		buf.quad(e0 + Vector3.DOWN * 0.13, e3 + Vector3.DOWN * 0.13, e2 + Vector3.DOWN * 0.13, e1 + Vector3.DOWN * 0.13, col_remate)
+		_tapacan_borde(buf, e0, e1, 0.14, col_remate)
+		_tapacan_borde(buf, e2, e3, 0.14, col_remate)
+		_tapacan_borde(buf, e3, e0, 0.14, col_remate)
+		_tapacan_borde(buf, e1, e2, 0.14, col_remate)
+		_canes_bajo_alero(buf, e0, e1, to_p.call(-hw, 0.0, -hd), to_p.call(hw, 0.0, -hd), col_canes)
+		_canaleta_y_bajada(buf, e0, e1, to_p.call(-hw - 0.06, 0.0, -hd - 0.06), true)
+		if es_aleron:
+			# Babeta/flashing metálico superior de encuentro con muro principal.
+			_caballete_3d(buf, e3, e2, 0.12, Color(0.30, 0.32, 0.35, Materiales.TIPO_METAL))
+		# Muros bajo cubierta (cierran triángulos laterales y frente alto)
+		var h_muro_sup := h_p * (hd / maxf(0.2, hd + al_sup))
 		var w0: Vector3 = to_p.call(-hw, 0.0, -hd)
 		var w1: Vector3 = to_p.call(hw, 0.0, -hd)
-		var w2: Vector3 = to_p.call(hw, h_p * (hd / (hd + alero)), hd)
-		var w3: Vector3 = to_p.call(-hw, h_p * (hd / (hd + alero)), hd)
+		var w2: Vector3 = to_p.call(hw, h_muro_sup, hd)
+		var w3: Vector3 = to_p.call(-hw, h_muro_sup, hd)
 		buf.quad(w3, w2, to_p.call(hw, 0.0, hd), to_p.call(-hw, 0.0, hd), col_hastial)
 		buf.tri(w0, to_p.call(-hw, 0.0, hd), w3, col_hastial)
 		buf.tri(w1, w2, to_p.call(hw, 0.0, hd), col_hastial)
@@ -790,64 +955,377 @@ static func _construir_techo(buf: BufferMalla, doc: Dictionary, techo: Dictionar
 		var e3c: Vector3 = to_p.call(-hw - alero, -0.04, hd + alero)
 		var r0c: Vector3 = to_p.call(-rx, h_cumbrera, 0.0)
 		var r1c: Vector3 = to_p.call(rx, h_cumbrera, 0.0)
-		var n_izq := (e3c - e0c).cross(r0c - e0c).normalized()
-		if n_izq.y < 0.0: n_izq = -n_izq
-		var n_der := (e1c - e2c).cross(r1c - e2c).normalized()
-		if n_der.y < 0.0: n_der = -n_der
-		var n_sur := (e2c - e3c).cross(r0c - e3c).normalized()
-		if n_sur.y < 0.0: n_sur = -n_sur
-		var n_norte := (e0c - e1c).cross(r1c - e1c).normalized()
-		if n_norte.y < 0.0: n_norte = -n_norte
-		buf.quad(e3c, e2c, r1c, r0c, col, n_sur)
-		buf.quad(e1c, e0c, r0c, r1c, col, n_norte)
-		buf.tri(e0c, e3c, r0c, col.darkened(0.04), n_izq)
-		buf.tri(e2c, e1c, r1c, col.darkened(0.04), n_der)
-		# Soffit inferior para evitar huecos vistos desde abajo.
+		_faldon_con_relieve(buf, e3c, e2c, r1c, r0c, col, mat_k)
+		_faldon_con_relieve(buf, e1c, e0c, r0c, r1c, col, mat_k)
+		_faldon_tri_con_relieve(buf, e0c, e3c, r0c, col.darkened(0.04), mat_k)
+		_faldon_tri_con_relieve(buf, e2c, e1c, r1c, col.darkened(0.04), mat_k)
+		# Soffit inferior + tapacanes moldurados + canes
 		buf.quad(e0c + Vector3.DOWN * 0.12, e1c + Vector3.DOWN * 0.12, e2c + Vector3.DOWN * 0.12, e3c + Vector3.DOWN * 0.12, col_remate)
-		# Tapacanes
 		for par_e: Array in [[e0c, e1c], [e1c, e2c], [e2c, e3c], [e3c, e0c]]:
-			buf.quad(par_e[0], par_e[1], par_e[1] + Vector3.DOWN * 0.12, par_e[0] + Vector3.DOWN * 0.12, col_remate)
-		_barra_3d(buf, r0c, r1c, 0.14, col.lightened(0.10))
+			_tapacan_borde(buf, par_e[0], par_e[1], 0.13, col_remate)
+		_canes_bajo_alero(buf, e0c, e1c, to_p.call(-hw, 0.0, -hd), to_p.call(hw, 0.0, -hd), col_canes)
+		_canes_bajo_alero(buf, e2c, e3c, to_p.call(hw, 0.0, hd), to_p.call(-hw, 0.0, hd), col_canes)
+		# Cumbrera y 4 limatesas tridimensionales
+		_caballete_3d(buf, r0c, r1c, 0.16, col_cumb)
+		for lim: Array in [[e0c, r0c], [e3c, r0c], [e1c, r1c], [e2c, r1c]]:
+			_caballete_3d(buf, lim[0], lim[1], 0.12, col_cumb)
+		_canaleta_y_bajada(buf, e0c, e1c, to_p.call(-hw - 0.06, 0.0, -hd - 0.06), true)
+		_canaleta_y_bajada(buf, e2c, e3c, to_p.call(hw + 0.06, 0.0, hd + 0.06), true)
 		return
 
-	# Dos aguas (por defecto)
-	var a0: Vector3 = to_p.call(-hw - alero, -0.04, -hd - alero)
-	var a1: Vector3 = to_p.call(hw + alero, -0.04, -hd - alero)
-	var a2: Vector3 = to_p.call(hw + alero, -0.04, hd + alero)
-	var a3: Vector3 = to_p.call(-hw - alero, -0.04, hd + alero)
-	var c0: Vector3 = to_p.call(-hw - alero, h_cumbrera, 0.0)
-	var c1: Vector3 = to_p.call(hw + alero, h_cumbrera, 0.0)
-	# Dos faldones + espesor de alero
-	buf.quad(a3, a2, c1, c0, col)
-	buf.quad(a1, a0, c0, c1, col)
+	if tipo == "mansarda":
+		# Mansarda de doble pendiente: faldón perimetral empinado + cornisa intermedia + coronación a 4 aguas.
+		var h_quiebre := clampf(h_cumbrera * 0.66, 0.55, 2.3)
+		var h_top := maxf(h_quiebre + 0.34, h_cumbrera * 1.02)
+		var inset_x := minf(hw * 0.42, maxf(0.45, h_quiebre * 0.52))
+		var inset_z := minf(hd * 0.42, maxf(0.45, h_quiebre * 0.52))
+		var hw_m := maxf(0.45, hw - inset_x)
+		var hd_m := maxf(0.45, hd - inset_z)
+		var e0m: Vector3 = to_p.call(-hw - alero, -0.04, -hd - alero)
+		var e1m: Vector3 = to_p.call(hw + alero, -0.04, -hd - alero)
+		var e2m: Vector3 = to_p.call(hw + alero, -0.04, hd + alero)
+		var e3m: Vector3 = to_p.call(-hw - alero, -0.04, hd + alero)
+		var m0: Vector3 = to_p.call(-hw_m, h_quiebre, -hd_m)
+		var m1: Vector3 = to_p.call(hw_m, h_quiebre, -hd_m)
+		var m2: Vector3 = to_p.call(hw_m, h_quiebre, hd_m)
+		var m3: Vector3 = to_p.call(-hw_m, h_quiebre, hd_m)
+		_faldon_con_relieve(buf, e0m, e1m, m1, m0, col, mat_k)
+		_faldon_con_relieve(buf, e1m, e2m, m2, m1, col.darkened(0.03), mat_k)
+		_faldon_con_relieve(buf, e2m, e3m, m3, m2, col, mat_k)
+		_faldon_con_relieve(buf, e3m, e0m, m0, m3, col.darkened(0.03), mat_k)
+		# Cornisa / moldura intermedia y aristas de quiebre
+		for pm_e: Array in [[m0, m1], [m1, m2], [m2, m3], [m3, m0]]:
+			_caballete_3d(buf, pm_e[0], pm_e[1], 0.13, col_remate.lightened(0.14))
+		for ar_m: Array in [[e0m, m0], [e1m, m1], [e2m, m2], [e3m, m3]]:
+			_caballete_3d(buf, ar_m[0], ar_m[1], 0.11, col_cumb)
+		# Coronación superior suave
+		var rx_m := maxf(0.0, hw_m - hd_m)
+		var r0m: Vector3 = to_p.call(-rx_m, h_top, 0.0)
+		var r1m: Vector3 = to_p.call(rx_m, h_top, 0.0)
+		_faldon_con_relieve(buf, m3, m2, r1m, r0m, col.lightened(0.04), mat_k)
+		_faldon_con_relieve(buf, m1, m0, r0m, r1m, col.lightened(0.04), mat_k)
+		_faldon_tri_con_relieve(buf, m0, m3, r0m, col, mat_k)
+		_faldon_tri_con_relieve(buf, m2, m1, r1m, col, mat_k)
+		_caballete_3d(buf, r0m, r1m, 0.15, col_cumb)
+		buf.quad(e0m + Vector3.DOWN * 0.12, e1m + Vector3.DOWN * 0.12, e2m + Vector3.DOWN * 0.12, e3m + Vector3.DOWN * 0.12, col_remate)
+		for par_m: Array in [[e0m, e1m], [e1m, e2m], [e2m, e3m], [e3m, e0m]]:
+			_tapacan_borde(buf, par_m[0], par_m[1], 0.13, col_remate)
+		_canaleta_y_bajada(buf, e0m, e1m, to_p.call(-hw - 0.06, 0.0, -hd - 0.06), true)
+		_canaleta_y_bajada(buf, e2m, e3m, to_p.call(hw + 0.06, 0.0, hd + 0.06), true)
+		return
+
+	if tipo == "mariposa":
+		# Techo mariposa (V invertida contemporánea): bordes exteriores altos y lima hoya central con canalón.
+		var h_ala := clampf(h_cumbrera * 0.72, 0.42, 2.4)
+		var h_valle := 0.14
+		var b0: Vector3 = to_p.call(-hw - alero, h_ala, -hd - alero)
+		var b1: Vector3 = to_p.call(hw + alero, h_ala, -hd - alero)
+		var b2: Vector3 = to_p.call(hw + alero, h_ala, hd + alero)
+		var b3: Vector3 = to_p.call(-hw - alero, h_ala, hd + alero)
+		var v0: Vector3 = to_p.call(-hw - alero, h_valle, 0.0)
+		var v1: Vector3 = to_p.call(hw + alero, h_valle, 0.0)
+		_faldon_con_relieve(buf, v0, v1, b1, b0, col, mat_k)
+		_faldon_con_relieve(buf, v1, v0, b3, b2, col, mat_k)
+		# Soffits inferiores de ambas alas
+		buf.quad(b0 + Vector3.DOWN * 0.12, b1 + Vector3.DOWN * 0.12, v1 + Vector3.DOWN * 0.12, v0 + Vector3.DOWN * 0.12, col_remate)
+		buf.quad(b2 + Vector3.DOWN * 0.12, b3 + Vector3.DOWN * 0.12, v0 + Vector3.DOWN * 0.12, v1 + Vector3.DOWN * 0.12, col_remate)
+		_tapacan_borde(buf, b0, b1, 0.14, col_remate)
+		_tapacan_borde(buf, b2, b3, 0.14, col_remate)
+		_tapacan_borde(buf, b0, v0, 0.13, col_remate)
+		_tapacan_borde(buf, v0, b3, 0.13, col_remate)
+		_tapacan_borde(buf, v1, b1, 0.13, col_remate)
+		_tapacan_borde(buf, b2, v1, 0.13, col_remate)
+		# Canalón colector central en V + bajada posterior
+		var col_can_v := Color(0.24, 0.26, 0.29, Materiales.TIPO_METAL)
+		_barra_3d(buf, v0 + Vector3.UP * 0.02, v1 + Vector3.UP * 0.02, 0.18, col_can_v)
+		var p_baj_v: Vector3 = to_p.call(-hw - 0.06, 0.0, 0.0)
+		_barra_3d(buf, Vector3(p_baj_v.x, y_alero + h_valle, p_baj_v.z), Vector3(p_baj_v.x, 0.02, p_baj_v.z), 0.075, col_can_v)
+		# Muros bajo cubierta en ambos laterales (perfil en V) y muros altos frontales/traseros
+		var h_muro_ext := h_ala * (hd / maxf(0.2, hd + alero))
+		buf.quad(to_p.call(-hw, h_muro_ext, -hd), to_p.call(hw, h_muro_ext, -hd), to_p.call(hw, 0.0, -hd), to_p.call(-hw, 0.0, -hd), col_hastial)
+		buf.quad(to_p.call(hw, h_muro_ext, hd), to_p.call(-hw, h_muro_ext, hd), to_p.call(-hw, 0.0, hd), to_p.call(hw, 0.0, hd), col_hastial)
+		for sx_m: float in [-hw, hw]:
+			buf.quad(to_p.call(sx_m, 0.0, -hd), to_p.call(sx_m, 0.0, 0.0), to_p.call(sx_m, h_valle, 0.0), to_p.call(sx_m, h_muro_ext, -hd), col_hastial)
+			buf.quad(to_p.call(sx_m, 0.0, 0.0), to_p.call(sx_m, 0.0, hd), to_p.call(sx_m, h_muro_ext, hd), to_p.call(sx_m, h_valle, 0.0), col_hastial)
+		return
+
+	# Dos aguas y Hastial / Frontón clásico (`fronton`)
+	var es_fronton := (tipo == "fronton")
+	var al_x := (alero * 1.15) if es_fronton else (alero * 0.65)
+	var a0: Vector3 = to_p.call(-hw - al_x, -0.04, -hd - alero)
+	var a1: Vector3 = to_p.call(hw + al_x, -0.04, -hd - alero)
+	var a2: Vector3 = to_p.call(hw + al_x, -0.04, hd + alero)
+	var a3: Vector3 = to_p.call(-hw - al_x, -0.04, hd + alero)
+	var c0: Vector3 = to_p.call(-hw - al_x, h_cumbrera, 0.0)
+	var c1: Vector3 = to_p.call(hw + al_x, h_cumbrera, 0.0)
+
+	_faldon_con_relieve(buf, a3, a2, c1, c0, col, mat_k)
+	_faldon_con_relieve(buf, a1, a0, c0, c1, col, mat_k)
+	# Soffit inferior bajo ambos faldones
 	buf.quad(a0 + Vector3.DOWN * 0.12, a1 + Vector3.DOWN * 0.12, c1 + Vector3.DOWN * 0.12, c0 + Vector3.DOWN * 0.12, col_remate)
 	buf.quad(a2 + Vector3.DOWN * 0.12, a3 + Vector3.DOWN * 0.12, c0 + Vector3.DOWN * 0.12, c1 + Vector3.DOWN * 0.12, col_remate)
-	# Tapacanes
-	buf.quad(a0, a1, a1 + Vector3.DOWN * 0.12, a0 + Vector3.DOWN * 0.12, col_remate)
-	buf.quad(a2, a3, a3 + Vector3.DOWN * 0.12, a2 + Vector3.DOWN * 0.12, col_remate)
-	# Canaletas y bajadas de agua discretas
-	var col_canal := Color(0.26, 0.28, 0.30, Materiales.TIPO_METAL)
-	_barra_3d(buf, a0 + Vector3.DOWN * 0.09, a1 + Vector3.DOWN * 0.09, 0.09, col_canal)
-	_barra_3d(buf, a2 + Vector3.DOWN * 0.09, a3 + Vector3.DOWN * 0.09, 0.09, col_canal)
-	if nivel_base == 0:
-		for baj_p: Vector3 in [to_p.call(-hw, -0.09, -hd), to_p.call(hw, -0.09, hd)]:
-			_barra_3d(buf, baj_p, Vector3(baj_p.x, 0.0, baj_p.z), 0.075, col_canal)
-	# Hastiales (cierran completamente el triángulo sobre los muros extremos)
+	# Tapacanes horizontales de alero + tapacanes inclinados de hastial (bargeboards)
+	_tapacan_borde(buf, a0, a1, 0.13, col_remate)
+	_tapacan_borde(buf, a2, a3, 0.13, col_remate)
+	_tapacan_borde(buf, a0, c0, 0.14, col_remate)
+	_tapacan_borde(buf, c0, a3, 0.14, col_remate)
+	_tapacan_borde(buf, c1, a1, 0.14, col_remate)
+	_tapacan_borde(buf, a2, c1, 0.14, col_remate)
+	_canes_bajo_alero(buf, a0, a1, to_p.call(-hw, 0.0, -hd), to_p.call(hw, 0.0, -hd), col_canes)
+	_canes_bajo_alero(buf, a2, a3, to_p.call(hw, 0.0, hd), to_p.call(-hw, 0.0, hd), col_canes)
+	# Canaletas y bajadas de agua hasta la cota base (y = 0)
+	_canaleta_y_bajada(buf, a0, a1, to_p.call(-hw - 0.06, 0.0, -hd - 0.06), true)
+	_canaleta_y_bajada(buf, a2, a3, to_p.call(hw + 0.06, 0.0, hd + 0.06), true)
+	# Hastiales cerrados sobre los muros extremos
 	var h0: Vector3 = to_p.call(-hw, 0.0, -hd)
 	var h1: Vector3 = to_p.call(-hw, 0.0, hd)
-	var hc0: Vector3 = to_p.call(-hw, h_cumbrera - 0.04, 0.0)
+	var hc0: Vector3 = to_p.call(-hw, h_cumbrera - 0.03, 0.0)
 	buf.tri(h0, h1, hc0, col_hastial)
 	var h2: Vector3 = to_p.call(hw, 0.0, hd)
 	var h3: Vector3 = to_p.call(hw, 0.0, -hd)
-	var hc1: Vector3 = to_p.call(hw, h_cumbrera - 0.04, 0.0)
+	var hc1: Vector3 = to_p.call(hw, h_cumbrera - 0.03, 0.0)
 	buf.tri(h2, h3, hc1, col_hastial)
-	# Cumbrera
-	_barra_3d(buf, c0, c1, 0.16, col.lightened(0.12))
+	if es_fronton:
+		# Molduras clásicas de frontón: cornisa horizontal de base, cornisas inclinadas dobles y celosía de ventilación.
+		var col_corn := col_hastial.lightened(0.14)
+		var col_cel := Color(0.24, 0.25, 0.28, Materiales.TIPO_METAL)
+		for sx_f: float in [-hw, hw]:
+			var sgn := -1.0 if sx_f < 0.0 else 1.0
+			var x_ext := sx_f + sgn * 0.08
+			var fb0: Vector3 = to_p.call(x_ext, 0.0, -hd - alero * 0.55)
+			var fb1: Vector3 = to_p.call(x_ext, 0.0, hd + alero * 0.55)
+			var ftop: Vector3 = to_p.call(x_ext, h_cumbrera - 0.02, 0.0)
+			_barra_3d(buf, fb0, fb1, 0.14, col_corn)
+			_barra_3d(buf, fb0, ftop, 0.13, col_corn)
+			_barra_3d(buf, fb1, ftop, 0.13, col_corn)
+			# Celosía / rosetón de ventilación en el tímpano
+			var p_vent: Vector3 = to_p.call(sx_f + sgn * 0.05, h_cumbrera * 0.44, 0.0)
+			buf.caja(p_vent, Vector3(0.10, 0.42, 0.42), col_corn, -ori)
+			buf.caja(p_vent + (to_p.call(sgn * 0.03, 0.0, 0.0) - to_p.call(0.0, 0.0, 0.0)), Vector3(0.08, 0.30, 0.30), col_cel, -ori)
+	# Cumbrera 3D
+	_caballete_3d(buf, c0, c1, 0.17 if es_fronton else 0.15, col_cumb)
 
 
 # --- Patios y elementos exteriores (sin cierres perimetrales) ---
 
-static func _construir_exterior(buf: BufferMalla, doc: Dictionary) -> void:
+static func _construir_elemento_exterior_malla(buf: BufferMalla, tipo: String, c: Vector2, y_suelo: float, rot: float, w: float, l: float, h: float, col: Color, colisiones: Array = []) -> void:
+	match tipo:
+		"sendero", "entrada_vehicular", "estacionamiento":
+			buf.caja(Vector3(c.x, y_suelo + h * 0.5, c.y), Vector3(w, h, l), col, -rot)
+			if tipo == "estacionamiento":
+				var col_lin := Color(0.95, 0.80, 0.22, Materiales.TIPO_PINTURA)
+				for sx_l: float in [-w * 0.44, w * 0.44]:
+					var pl_e := c + Vector2(sx_l, 0.0).rotated(rot)
+					buf.caja(Vector3(pl_e.x, y_suelo + h + 0.012, pl_e.y), Vector3(0.09, 0.02, l * 0.88), col_lin, -rot)
+		"terraza":
+			var alt_t := maxf(0.14, h)
+			buf.caja(Vector3(c.x, y_suelo + alt_t * 0.5 + 0.04, c.y), Vector3(w, alt_t, l), col, -rot)
+			colisiones.append({"centro": Vector3(c.x, y_suelo + alt_t * 0.5 + 0.04, c.y), "tam": Vector3(w, alt_t, l), "rot_y": -rot})
+		"jardinera":
+			var col_p := Materiales.color_exterior("adoquines")
+			buf.caja(Vector3(c.x, y_suelo + h * 0.5, c.y), Vector3(w, h, l), col_p, -rot)
+			buf.caja(Vector3(c.x, y_suelo + h + 0.03, c.y), Vector3(w + 0.08, 0.06, l + 0.08), col_p.lightened(0.1), -rot)
+			buf.caja(Vector3(c.x, y_suelo + h + 0.02, c.y), Vector3(maxf(0.2, w - 0.16), 0.08, maxf(0.2, l - 0.16)), Materiales.color_exterior("tierra"), -rot)
+			var n_arb := maxi(2, int(w / 0.62))
+			for k in n_arb:
+				var ox := -w * 0.36 + (w * 0.72) * (float(k) / float(maxi(1, n_arb - 1)))
+				var ap := c + Vector2(ox, 0.0).rotated(rot)
+				var alt_a := 0.32 + 0.10 * float(k % 2)
+				buf.caja(Vector3(ap.x, y_suelo + h + alt_a * 0.5 + 0.04, ap.y), Vector3(0.36, alt_a, 0.36), Materiales.COLOR_VEGETACION, -rot + float(k) * 0.45)
+				buf.caja(Vector3(ap.x, y_suelo + h + alt_a * 0.75 + 0.08, ap.y), Vector3(0.24, alt_a * 0.55, 0.24), Materiales.COLOR_VEGETACION.lightened(0.12), -rot + float(k) * 0.9)
+			colisiones.append({"centro": Vector3(c.x, y_suelo + h * 0.5, c.y), "tam": Vector3(w + 0.06, h + 0.25, l + 0.06), "rot_y": -rot})
+		"cobertizo", "porche":
+			var alt_p := maxf(2.2, h)
+			var col_mad := Materiales.color_muro("madera")
+			var col_basa := Materiales.COLOR_CIMIENTO
+			var col_t := Materiales.color_techo("zinc")
+			buf.caja(Vector3(c.x, y_suelo + 0.08, c.y), Vector3(w, 0.16, l), col, -rot)
+			for sx: float in [-w * 0.45, w * 0.45]:
+				for sz: float in [-l * 0.45, l * 0.45]:
+					var pp := c + Vector2(sx, sz).rotated(rot)
+					buf.caja(Vector3(pp.x, y_suelo + 0.22, pp.y), Vector3(0.24, 0.18, 0.24), col_basa, -rot)
+					buf.caja(Vector3(pp.x, y_suelo + 0.16 + (alt_p - 0.16) * 0.5, pp.y), Vector3(0.14, alt_p - 0.16, 0.14), col_mad, -rot)
+					colisiones.append({"centro": Vector3(pp.x, y_suelo + alt_p * 0.5, pp.y), "tam": Vector3(0.24, alt_p, 0.24), "rot_y": -rot})
+			for sz_v: float in [-l * 0.45, l * 0.45]:
+				var pv := c + Vector2(0.0, sz_v).rotated(rot)
+				buf.caja(Vector3(pv.x, y_suelo + alt_p - 0.04, pv.y), Vector3(w + 0.16, 0.16, 0.14), col_mad.darkened(0.12), -rot)
+			for sx_v: float in [-w * 0.45, w * 0.45]:
+				var pvx := c + Vector2(sx_v, 0.0).rotated(rot)
+				buf.caja(Vector3(pvx.x, y_suelo + alt_p - 0.04, pvx.y), Vector3(0.14, 0.16, l + 0.16), col_mad.darkened(0.12), -rot)
+			buf.caja(Vector3(c.x, y_suelo + alt_p + 0.08, c.y), Vector3(w + 0.36, 0.11, l + 0.36), col_t, -rot)
+			var pf := c + Vector2(0.0, (l + 0.36) * 0.5).rotated(rot)
+			buf.caja(Vector3(pf.x, y_suelo + alt_p + 0.05, pf.y), Vector3(w + 0.36, 0.14, 0.06), col_t.darkened(0.24), -rot)
+		"quincho":
+			var alt_q := maxf(2.4, h)
+			var col_mad_q := Materiales.color_muro("madera")
+			var col_lad_q := Materiales.color_muro("ladrillo")
+			var col_met_q := Color(0.22, 0.24, 0.27, Materiales.TIPO_METAL)
+			var col_zinc_q := Materiales.color_techo("zinc")
+			# Radier de piedra/cerámica + 4 pilares de madera + cubierta inclinada
+			buf.caja(Vector3(c.x, y_suelo + 0.09, c.y), Vector3(w, 0.18, l), Materiales.color_exterior("ceramica_ext"), -rot)
+			for sx_q: float in [-w * 0.44, w * 0.44]:
+				for sz_q: float in [-l * 0.42, l * 0.42]:
+					var pq := c + Vector2(sx_q, sz_q).rotated(rot)
+					buf.caja(Vector3(pq.x, y_suelo + 0.18 + (alt_q - 0.22) * 0.5, pq.y), Vector3(0.15, alt_q - 0.22, 0.15), col_mad_q, -rot)
+					colisiones.append({"centro": Vector3(pq.x, y_suelo + alt_q * 0.5, pq.y), "tam": Vector3(0.22, alt_q, 0.22), "rot_y": -rot})
+			buf.caja(Vector3(c.x, y_suelo + alt_q + 0.04, c.y), Vector3(w + 0.34, 0.12, l + 0.34), col_zinc_q, -rot)
+			# Parrilla de ladrillo + cámara de brasas + campana y chimenea + mesón lateral
+			var p_parr := c + Vector2(-w * 0.20, -l * 0.24).rotated(rot)
+			buf.caja(Vector3(p_parr.x, y_suelo + 0.54, p_parr.y), Vector3(w * 0.44, 0.76, 0.74), col_lad_q, -rot)
+			buf.caja(Vector3(p_parr.x, y_suelo + 1.12, p_parr.y - 0.28 * sin(rot)), Vector3(w * 0.44, 0.54, 0.14), col_lad_q.darkened(0.08), -rot)
+			buf.caja(Vector3(p_parr.x, y_suelo + 0.94, p_parr.y), Vector3(w * 0.36, 0.05, 0.58), col_met_q, -rot)
+			buf.caja(Vector3(p_parr.x, y_suelo + 1.66, p_parr.y), Vector3(w * 0.42, 0.48, 0.68), col_met_q, -rot)
+			buf.caja(Vector3(p_parr.x, y_suelo + alt_q + 0.28, p_parr.y), Vector3(0.30, 1.15, 0.30), col_met_q, -rot)
+			buf.caja(Vector3(p_parr.x, y_suelo + alt_q + 0.88, p_parr.y), Vector3(0.42, 0.07, 0.42), col_met_q.lightened(0.1), -rot)
+			var p_meson := c + Vector2(w * 0.24, -l * 0.24).rotated(rot)
+			buf.caja(Vector3(p_meson.x, y_suelo + 0.52, p_meson.y), Vector3(w * 0.36, 0.72, 0.66), col_lad_q.lightened(0.06), -rot)
+			buf.caja(Vector3(p_meson.x, y_suelo + 0.91, p_meson.y), Vector3(w * 0.38, 0.07, 0.72), Materiales.COLOR_CIMIENTO.lightened(0.16), -rot)
+			colisiones.append({"centro": Vector3(p_parr.x, y_suelo + 1.0, p_parr.y), "tam": Vector3(w * 0.85, 1.9, 0.78), "rot_y": -rot})
+		"piscina":
+			var col_borde := Color(0.84, 0.81, 0.74, Materiales.TIPO_PIEDRA)
+			var col_vaso := Color(0.12, 0.44, 0.62, Materiales.TIPO_PINTURA)
+			var col_agua := Color(0.18, 0.62, 0.78, Materiales.TIPO_VIDRIO)
+			var col_inox := Color(0.76, 0.79, 0.82, Materiales.TIPO_METAL)
+			var esp_b := 0.28
+			var alt_b := maxf(0.22, h)
+			# Vaso interior y lámina de agua
+			buf.caja(Vector3(c.x, y_suelo + 0.05, c.y), Vector3(maxf(0.8, w - esp_b * 1.4), 0.10, maxf(0.8, l - esp_b * 1.4)), col_vaso, -rot)
+			buf.caja(Vector3(c.x, y_suelo + alt_b - 0.05, c.y), Vector3(maxf(0.8, w - esp_b * 1.9), 0.06, maxf(0.8, l - esp_b * 1.9)), col_agua, -rot)
+			# 4 bordes perimetrales atérmicos
+			for sz_p: float in [-(l - esp_b) * 0.5, (l - esp_b) * 0.5]:
+				var pbz := c + Vector2(0.0, sz_p).rotated(rot)
+				buf.caja(Vector3(pbz.x, y_suelo + alt_b * 0.5, pbz.y), Vector3(w, alt_b, esp_b), col_borde, -rot)
+			for sx_p: float in [-(w - esp_b) * 0.5, (w - esp_b) * 0.5]:
+				var pbx := c + Vector2(sx_p, 0.0).rotated(rot)
+				buf.caja(Vector3(pbx.x, y_suelo + alt_b * 0.5, pbx.y), Vector3(esp_b, alt_b, maxf(0.4, l - esp_b * 2.0)), col_borde, -rot)
+			# Escalerilla cromada en esquina
+			for dy_esc: float in [-0.22, 0.22]:
+				var p_esc := c + Vector2(w * 0.36, (l - esp_b) * 0.5 + dy_esc * 0.15).rotated(rot)
+				buf.caja(Vector3(p_esc.x + dy_esc * cos(rot), y_suelo + alt_b + 0.26, p_esc.y + dy_esc * sin(rot)), Vector3(0.05, 0.52, 0.05), col_inox, -rot)
+			var p_bar := c + Vector2(w * 0.36, (l - esp_b) * 0.5).rotated(rot)
+			buf.caja(Vector3(p_bar.x, y_suelo + alt_b + 0.50, p_bar.y), Vector3(0.50, 0.05, 0.18), col_inox, -rot)
+			colisiones.append({"centro": Vector3(c.x, y_suelo + 0.5, c.y), "tam": Vector3(w, 1.0, l), "rot_y": -rot})
+		"arbol_nativo", "arbol_frutal":
+			var es_frutal := (tipo == "arbol_frutal")
+			var alt_a := maxf(2.2, h)
+			var col_tronco := Color(0.36, 0.25, 0.16, Materiales.TIPO_MADERA)
+			var col_hoja := Color(0.22, 0.42, 0.18, Materiales.TIPO_PINTURA) if not es_frutal else Color(0.25, 0.48, 0.20, Materiales.TIPO_PINTURA)
+			# Alcorque de piedra + tronco + ramas
+			buf.caja(Vector3(c.x, y_suelo + 0.07, c.y), Vector3(0.84, 0.14, 0.84), Materiales.COLOR_ZOCALO_BASE, -rot)
+			buf.caja(Vector3(c.x, y_suelo + 0.09, c.y), Vector3(0.64, 0.13, 0.64), Materiales.color_exterior("tierra"), -rot)
+			var h_tr := alt_a * 0.44
+			buf.caja(Vector3(c.x, y_suelo + h_tr * 0.5 + 0.08, c.y), Vector3(0.24 if not es_frutal else 0.18, h_tr, 0.24 if not es_frutal else 0.18), col_tronco, -rot)
+			# Copa multicapa orgánica
+			var r_copa := maxf(0.85, w * 0.46)
+			var capas := [
+				[Vector3(0.0, alt_a * 0.58, 0.0), Vector3(r_copa * 1.55, alt_a * 0.30, r_copa * 1.48), col_hoja, 0.15],
+				[Vector3(0.18 * r_copa, alt_a * 0.72, -0.14 * r_copa), Vector3(r_copa * 1.28, alt_a * 0.28, r_copa * 1.22), col_hoja.lightened(0.08), 0.62],
+				[Vector3(-0.16 * r_copa, alt_a * 0.68, 0.18 * r_copa), Vector3(r_copa * 1.18, alt_a * 0.25, r_copa * 1.16), col_hoja.darkened(0.07), 1.05],
+				[Vector3(0.0, alt_a * 0.86, 0.0), Vector3(r_copa * 0.88, alt_a * 0.22, r_copa * 0.88), col_hoja.lightened(0.14), 0.38],
+			]
+			for cp_i: Array in capas:
+				var off_c: Vector3 = cp_i[0]
+				var p_cp := c + Vector2(off_c.x, off_c.z).rotated(rot)
+				buf.caja(Vector3(p_cp.x, y_suelo + off_c.y, p_cp.y), cp_i[1], cp_i[2], -rot + float(cp_i[3]))
+			if es_frutal:
+				var col_fruta := Color(0.95, 0.68, 0.14, Materiales.TIPO_PINTURA)
+				for fi in 8:
+					var ang_f := rot + TAU * float(fi) / 8.0
+					var pf_a := c + Vector2.from_angle(ang_f) * (r_copa * 0.64)
+					var yf_a := y_suelo + alt_a * (0.55 + 0.14 * float(fi % 2))
+					buf.caja(Vector3(pf_a.x, yf_a, pf_a.y), Vector3(0.11, 0.11, 0.11), col_fruta, -ang_f)
+			colisiones.append({"centro": Vector3(c.x, y_suelo + h_tr * 0.5, c.y), "tam": Vector3(0.45, alt_a * 0.7, 0.45), "rot_y": -rot})
+		"arbusto":
+			var col_arb := Color(0.24, 0.44, 0.19, Materiales.TIPO_PINTURA)
+			var col_flor := Color(0.90, 0.36, 0.34, Materiales.TIPO_PINTURA)
+			var n_bl := maxi(2, int(w / 0.55))
+			for bi in n_bl:
+				var ox_b := -w * 0.32 + (w * 0.64) * (float(bi) / float(maxi(1, n_bl - 1)))
+				var pb_a := c + Vector2(ox_b, 0.0).rotated(rot)
+				var hb_a := h * (0.82 + 0.18 * float((bi + 1) % 2))
+				buf.caja(Vector3(pb_a.x, y_suelo + hb_a * 0.48, pb_a.y), Vector3(0.68, hb_a * 0.86, l * 0.88), col_arb, -rot + float(bi) * 0.35)
+				buf.caja(Vector3(pb_a.x, y_suelo + hb_a * 0.78, pb_a.y), Vector3(0.46, hb_a * 0.42, l * 0.62), col_arb.lightened(0.10), -rot + float(bi) * 0.75)
+				buf.caja(Vector3(pb_a.x, y_suelo + hb_a * 0.96, pb_a.y), Vector3(0.12, 0.10, 0.12), col_flor, -rot)
+			colisiones.append({"centro": Vector3(c.x, y_suelo + h * 0.5, c.y), "tam": Vector3(w, h, l), "rot_y": -rot})
+		"maceta":
+			var col_greda := Color(0.68, 0.36, 0.22, Materiales.TIPO_ESTUCO)
+			var h_mac := h * 0.52
+			buf.caja(Vector3(c.x, y_suelo + h_mac * 0.28, c.y), Vector3(w * 0.70, h_mac * 0.56, l * 0.70), col_greda.darkened(0.08), -rot)
+			buf.caja(Vector3(c.x, y_suelo + h_mac * 0.72, c.y), Vector3(w * 0.88, h_mac * 0.44, l * 0.88), col_greda, -rot)
+			buf.caja(Vector3(c.x, y_suelo + h_mac, c.y), Vector3(w, 0.08, l), col_greda.lightened(0.08), -rot)
+			buf.caja(Vector3(c.x, y_suelo + h_mac + 0.03, c.y), Vector3(w * 0.80, 0.05, l * 0.80), Materiales.color_exterior("tierra"), -rot)
+			buf.caja(Vector3(c.x, y_suelo + h_mac + h * 0.24, c.y), Vector3(w * 0.74, h * 0.42, l * 0.74), Materiales.COLOR_VEGETACION, -rot + 0.35)
+			buf.caja(Vector3(c.x, y_suelo + h_mac + h * 0.42, c.y), Vector3(w * 0.48, h * 0.28, l * 0.48), Materiales.COLOR_VEGETACION.lightened(0.14), -rot + 0.8)
+			colisiones.append({"centro": Vector3(c.x, y_suelo + h * 0.5, c.y), "tam": Vector3(w, h, l), "rot_y": -rot})
+		"banca":
+			var col_fierro := Color(0.18, 0.20, 0.22, Materiales.TIPO_METAL)
+			var col_liston := Color(0.54, 0.36, 0.21, Materiales.TIPO_MADERA)
+			for sx_b: float in [-w * 0.42, w * 0.42]:
+				for sz_b: float in [-l * 0.36, l * 0.36]:
+					var p_pata := c + Vector2(sx_b, sz_b).rotated(rot)
+					buf.caja(Vector3(p_pata.x, y_suelo + 0.23, p_pata.y), Vector3(0.06, 0.46, 0.06), col_fierro, -rot)
+				var p_ap := c + Vector2(sx_b, 0.0).rotated(rot)
+				buf.caja(Vector3(p_ap.x, y_suelo + 0.60, p_ap.y), Vector3(0.06, 0.05, l * 0.82), col_fierro, -rot)
+				var p_resp_s := c + Vector2(sx_b, -l * 0.36).rotated(rot)
+				buf.caja(Vector3(p_resp_s.x, y_suelo + 0.66, p_resp_s.y), Vector3(0.06, 0.42, 0.06), col_fierro, -rot)
+			for li in 3:
+				var oz_l := -l * 0.24 + float(li) * (l * 0.24)
+				var p_as := c + Vector2(0.0, oz_l).rotated(rot)
+				buf.caja(Vector3(p_as.x, y_suelo + 0.46, p_as.y), Vector3(w, 0.045, l * 0.20), col_liston, -rot)
+				var p_re := c + Vector2(0.0, -l * 0.34).rotated(rot)
+				buf.caja(Vector3(p_re.x, y_suelo + 0.58 + float(li) * 0.13, p_re.y), Vector3(w, 0.09, 0.04), col_liston, -rot)
+			colisiones.append({"centro": Vector3(c.x, y_suelo + h * 0.5, c.y), "tam": Vector3(w, h, l), "rot_y": -rot})
+		"farol_jardin":
+			var col_poste := Color(0.20, 0.22, 0.25, Materiales.TIPO_METAL)
+			var col_luz_f := Color(1.0, 0.88, 0.58, Materiales.TIPO_VIDRIO)
+			buf.caja(Vector3(c.x, y_suelo + 0.12, c.y), Vector3(w * 0.72, 0.24, l * 0.72), Materiales.COLOR_ZOCALO_BASE, -rot)
+			buf.caja(Vector3(c.x, y_suelo + 0.24 + (h - 0.64) * 0.5, c.y), Vector3(0.09, maxf(0.8, h - 0.64), 0.09), col_poste, -rot)
+			buf.caja(Vector3(c.x, y_suelo + h - 0.38, c.y), Vector3(0.32, 0.05, 0.32), col_poste, -rot)
+			# Luminaria con UV de ventana para emisión nocturna automática
+			var cy_l := y_suelo + h - 0.21
+			var r_l := 0.13
+			for cara_l: Array in [
+				[Vector3(c.x - r_l, cy_l - 0.14, c.y + r_l), Vector3(c.x + r_l, cy_l - 0.14, c.y + r_l), Vector3(c.x + r_l, cy_l + 0.14, c.y + r_l), Vector3(c.x - r_l, cy_l + 0.14, c.y + r_l), Vector3.BACK],
+				[Vector3(c.x + r_l, cy_l - 0.14, c.y - r_l), Vector3(c.x - r_l, cy_l - 0.14, c.y - r_l), Vector3(c.x - r_l, cy_l + 0.14, c.y - r_l), Vector3(c.x + r_l, cy_l + 0.14, c.y - r_l), Vector3.FORWARD],
+				[Vector3(c.x + r_l, cy_l - 0.14, c.y + r_l), Vector3(c.x + r_l, cy_l - 0.14, c.y - r_l), Vector3(c.x + r_l, cy_l + 0.14, c.y - r_l), Vector3(c.x + r_l, cy_l + 0.14, c.y + r_l), Vector3.RIGHT],
+				[Vector3(c.x - r_l, cy_l - 0.14, c.y - r_l), Vector3(c.x - r_l, cy_l - 0.14, c.y + r_l), Vector3(c.x - r_l, cy_l + 0.14, c.y + r_l), Vector3(c.x - r_l, cy_l + 0.14, c.y - r_l), Vector3.LEFT],
+			]:
+				buf.quad(cara_l[0], cara_l[1], cara_l[2], cara_l[3], col_luz_f, cara_l[4], Vector2(3.0, 1.0), true)
+			buf.caja(Vector3(c.x, y_suelo + h - 0.03, c.y), Vector3(0.38, 0.07, 0.38), col_poste, -rot)
+			colisiones.append({"centro": Vector3(c.x, y_suelo + h * 0.5, c.y), "tam": Vector3(0.36, h, 0.36), "rot_y": -rot})
+		"buzon":
+			var col_post_b := Color(0.24, 0.26, 0.29, Materiales.TIPO_METAL)
+			var col_caja_b := Color(0.22, 0.32, 0.44, Materiales.TIPO_METAL)
+			var col_band := Color(0.86, 0.22, 0.18, Materiales.TIPO_PINTURA)
+			buf.caja(Vector3(c.x, y_suelo + 0.05, c.y), Vector3(0.28, 0.10, 0.28), Materiales.COLOR_CIMIENTO, -rot)
+			buf.caja(Vector3(c.x, y_suelo + (h - 0.30) * 0.5, c.y), Vector3(0.08, maxf(0.5, h - 0.30), 0.08), col_post_b, -rot)
+			buf.caja(Vector3(c.x, y_suelo + h - 0.16, c.y), Vector3(w * 0.86, 0.26, l * 0.92), col_caja_b, -rot)
+			buf.caja(Vector3(c.x, y_suelo + h - 0.01, c.y), Vector3(w * 0.92, 0.06, l * 0.98), col_caja_b.lightened(0.10), -rot)
+			var p_ran := c + Vector2(0.0, l * 0.47).rotated(rot)
+			buf.caja(Vector3(p_ran.x, y_suelo + h - 0.11, p_ran.y), Vector3(w * 0.56, 0.04, 0.03), Color(0.86, 0.87, 0.89, Materiales.TIPO_METAL), -rot)
+			var p_flg := c + Vector2(w * 0.46, 0.06).rotated(rot)
+			buf.caja(Vector3(p_flg.x, y_suelo + h - 0.06, p_flg.y), Vector3(0.03, 0.18, 0.10), col_band, -rot)
+			colisiones.append({"centro": Vector3(c.x, y_suelo + h * 0.5, c.y), "tam": Vector3(w, h, l), "rot_y": -rot})
+		"tendedero":
+			var col_galv := Color(0.62, 0.65, 0.68, Materiales.TIPO_METAL)
+			var col_cuerda := Color(0.85, 0.86, 0.88, Materiales.TIPO_PINTURA)
+			var hw_td := maxf(0.5, w * 0.46)
+			var hl_td := maxf(0.35, l * 0.44)
+			var p_izq := c + Vector2(-hw_td, 0.0).rotated(rot)
+			var p_der := c + Vector2(hw_td, 0.0).rotated(rot)
+			for p_td: Vector2 in [p_izq, p_der]:
+				buf.caja(Vector3(p_td.x, y_suelo + 0.05, p_td.y), Vector3(0.24, 0.10, 0.24), Materiales.COLOR_CIMIENTO, -rot)
+				buf.caja(Vector3(p_td.x, y_suelo + h * 0.5, p_td.y), Vector3(0.07, h, 0.07), col_galv, -rot)
+				buf.caja(Vector3(p_td.x, y_suelo + h - 0.04, p_td.y), Vector3(0.08, 0.07, l * 0.96), col_galv, -rot)
+				colisiones.append({"centro": Vector3(p_td.x, y_suelo + h * 0.5, p_td.y), "tam": Vector3(0.22, h, 0.22), "rot_y": -rot})
+			for ci in 4:
+				var oz_c := -hl_td + (hl_td * 2.0) * (float(ci) / 3.0)
+				var a_c := c + Vector2(-hw_td, oz_c).rotated(rot)
+				var b_c := c + Vector2(hw_td, oz_c).rotated(rot)
+				_barra_3d(buf, Vector3(a_c.x, y_suelo + h - 0.05, a_c.y), Vector3(b_c.x, y_suelo + h - 0.05, b_c.y), 0.018, col_cuerda)
+
+
+static func _construir_exterior(buf: BufferMalla, doc: Dictionary, colisiones: Array = []) -> void:
 	var ext: Dictionary = doc.get("exterior", {})
 	var idx_capa := 0
 	for sup: Dictionary in ext.get("superficies", []):
@@ -872,48 +1350,7 @@ static func _construir_exterior(buf: BufferMalla, doc: Dictionary) -> void:
 		var mat_k := str(el.get("material", "madera"))
 		var col_ov: Color = el.get("color", Color(-1, -1, -1, -1))
 		var col := Materiales.color_exterior(mat_k, col_ov)
-
-		match tipo:
-			"sendero", "entrada_vehicular", "estacionamiento":
-				buf.caja(Vector3(c.x, y_suelo + h * 0.5, c.y), Vector3(w, h, l), col, -rot)
-			"terraza":
-				buf.caja(Vector3(c.x, y_suelo + maxf(0.14, h) * 0.5 + 0.04, c.y), Vector3(w, maxf(0.14, h), l), col, -rot)
-			"jardinera":
-				var col_p := Materiales.color_exterior("adoquines")
-				buf.caja(Vector3(c.x, y_suelo + h * 0.5, c.y), Vector3(w, h, l), col_p, -rot)
-				buf.caja(Vector3(c.x, y_suelo + h + 0.03, c.y), Vector3(w + 0.08, 0.06, l + 0.08), col_p.lightened(0.1), -rot)
-				buf.caja(Vector3(c.x, y_suelo + h + 0.02, c.y), Vector3(maxf(0.2, w - 0.16), 0.08, maxf(0.2, l - 0.16)), Materiales.color_exterior("tierra"), -rot)
-				var n_arb := maxi(2, int(w / 0.62))
-				for k in n_arb:
-					var ox := -w * 0.36 + (w * 0.72) * (float(k) / float(maxi(1, n_arb - 1)))
-					var ap := c + Vector2(ox, 0.0).rotated(rot)
-					var alt_a := 0.32 + 0.10 * float(k % 2)
-					buf.caja(Vector3(ap.x, y_suelo + h + alt_a * 0.5 + 0.04, ap.y), Vector3(0.36, alt_a, 0.36), Materiales.COLOR_VEGETACION, -rot + float(k) * 0.45)
-					buf.caja(Vector3(ap.x, y_suelo + h + alt_a * 0.75 + 0.08, ap.y), Vector3(0.24, alt_a * 0.55, 0.24), Materiales.COLOR_VEGETACION.lightened(0.12), -rot + float(k) * 0.9)
-			"cobertizo", "porche":
-				var alt_p := maxf(2.2, h)
-				var col_mad := Materiales.color_muro("madera")
-				var col_basa := Materiales.COLOR_CIMIENTO
-				var col_t := Materiales.color_techo("zinc")
-				buf.caja(Vector3(c.x, y_suelo + 0.08, c.y), Vector3(w, 0.16, l), col, -rot)
-				for sx: float in [-w * 0.45, w * 0.45]:
-					for sz: float in [-l * 0.45, l * 0.45]:
-						var pp := c + Vector2(sx, sz).rotated(rot)
-						# Basa de hormigón + pilar de madera
-						buf.caja(Vector3(pp.x, y_suelo + 0.22, pp.y), Vector3(0.24, 0.18, 0.24), col_basa, -rot)
-						buf.caja(Vector3(pp.x, y_suelo + 0.16 + (alt_p - 0.16) * 0.5, pp.y), Vector3(0.14, alt_p - 0.16, 0.14), col_mad, -rot)
-				# Vigas superiores de amarre
-				for sz_v: float in [-l * 0.45, l * 0.45]:
-					var pv := c + Vector2(0.0, sz_v).rotated(rot)
-					buf.caja(Vector3(pv.x, y_suelo + alt_p - 0.04, pv.y), Vector3(w + 0.16, 0.16, 0.14), col_mad.darkened(0.12), -rot)
-				for sx_v: float in [-w * 0.45, w * 0.45]:
-					var pvx := c + Vector2(sx_v, 0.0).rotated(rot)
-					buf.caja(Vector3(pvx.x, y_suelo + alt_p - 0.04, pvx.y), Vector3(0.14, 0.16, l + 0.16), col_mad.darkened(0.12), -rot)
-				# Cubierta de zinc con alero
-				buf.caja(Vector3(c.x, y_suelo + alt_p + 0.08, c.y), Vector3(w + 0.36, 0.11, l + 0.36), col_t, -rot)
-				# Remate frontal
-				var pf := c + Vector2(0.0, (l + 0.36) * 0.5).rotated(rot)
-				buf.caja(Vector3(pf.x, y_suelo + alt_p + 0.05, pf.y), Vector3(w + 0.36, 0.14, 0.06), col_t.darkened(0.24), -rot)
+		_construir_elemento_exterior_malla(buf, tipo, c, y_suelo, rot, w, l, h, col, colisiones)
 
 
 # --- API principal de construcción de nodos 3D ---
@@ -932,12 +1369,13 @@ static func construir_planta_malla(doc: Dictionary, nivel: int, modo_paredes := 
 	# Cimientos en planta 0.
 	if nivel == 0:
 		_construir_cimientos(buf, doc, altura_fn)
-		_construir_exterior(buf, doc)
+		_construir_exterior(buf, doc, colisiones)
 
 	# Recolectar huecos de escaleras que llegan desde el piso inferior + doble altura.
 	var huecos: Array = []
+	var p_inf: Dictionary = {}
 	if nivel > 0:
-		var p_inf := Datos.obtener_planta(doc, nivel - 1)
+		p_inf = Datos.obtener_planta(doc, nivel - 1)
 		if not p_inf.is_empty():
 			for esc: Dictionary in p_inf.get("escaleras", []):
 				var h_poly: PackedVector2Array = esc.get("poligono_hueco", PackedVector2Array())
@@ -947,9 +1385,9 @@ static func construir_planta_malla(doc: Dictionary, nivel: int, modo_paredes := 
 		if da.size() >= 3:
 			huecos.append(da)
 
-	# (A) Losa estructural única por habitación interior (excluye patios interiores).
+	# (A) Losa estructural / entrepiso al ras exterior de muros (sin huecos entre pisos).
 	# (B) Acabados interiores NO solapados en `acabados_suelo` a cota uniforme y_base + 0.004.
-	_construir_suelos_y_acabados(buf, pl, y_base, espesor_losa, huecos)
+	_construir_suelos_y_acabados(buf, pl, y_base, espesor_losa, huecos, p_inf, colisiones)
 
 	# Agrupar aberturas por pared_id.
 	var ab_por_pared: Dictionary = {}
@@ -982,7 +1420,7 @@ static func construir_vivienda_combinada(doc: Dictionary, altura_fn := Callable(
 	var colisiones: Array = []
 	var win_idx_ref := [0]
 	_construir_cimientos(buf, doc, altura_fn)
-	_construir_exterior(buf, doc)
+	_construir_exterior(buf, doc, colisiones)
 
 	var plantas: Array = doc.get("plantas", [])
 	for pl: Dictionary in plantas:
@@ -990,17 +1428,18 @@ static func construir_vivienda_combinada(doc: Dictionary, altura_fn := Callable(
 		var y_base := Datos.y_piso(doc, nivel)
 		var espesor_losa := float(pl.get("espesor_losa", 0.22))
 		var huecos: Array = []
+		var p_inf_c: Dictionary = {}
 		if nivel > 0:
-			var p_inf := Datos.obtener_planta(doc, nivel - 1)
-			if not p_inf.is_empty():
-				for esc: Dictionary in p_inf.get("escaleras", []):
+			p_inf_c = Datos.obtener_planta(doc, nivel - 1)
+			if not p_inf_c.is_empty():
+				for esc: Dictionary in p_inf_c.get("escaleras", []):
 					var hp: PackedVector2Array = esc.get("poligono_hueco", PackedVector2Array())
 					if hp.size() >= 3:
 						huecos.append(hp)
 			var da: PackedVector2Array = pl.get("doble_altura", PackedVector2Array())
 			if da.size() >= 3:
 				huecos.append(da)
-		_construir_suelos_y_acabados(buf, pl, y_base, espesor_losa, huecos)
+		_construir_suelos_y_acabados(buf, pl, y_base, espesor_losa, huecos, p_inf_c, colisiones)
 
 		var ab_por_pared: Dictionary = {}
 		for ab: Dictionary in pl.get("aberturas", []):
@@ -1021,13 +1460,59 @@ static func construir_vivienda_combinada(doc: Dictionary, altura_fn := Callable(
 	return {"mesh": buf.a_malla(), "colisiones": colisiones}
 
 
-## Construye (A) losa estructural y (B) capa uniforme NO solapada de acabados interiores.
-static func _construir_suelos_y_acabados(buf: BufferMalla, pl: Dictionary, y_base: float, espesor_losa: float, huecos: Array) -> void:
-	var huella := Topo.huella_real_planta(pl, false)
-	# (A) Losa estructural única por huella real de la planta.
+## Construye (A) losa estructural / entrepiso al ras exterior de los muros (cerrando cielo de
+## la planta inferior y apoyando muros sueltos en 2° piso sin huecos ni paredes flotantes) y
+## (B) capa uniforme NO solapada de acabados interiores.
+static func _construir_suelos_y_acabados(buf: BufferMalla, pl: Dictionary, y_base: float, espesor_losa: float, huecos: Array, pl_inf: Dictionary = {}, colisiones: Array = []) -> void:
+	var nivel := int(pl.get("nivel", 0))
 	var col_losa := Materiales.COLOR_CIMIENTO
-	for poly_l: PackedVector2Array in huella:
-		agregar_losa_poligonal(buf, poly_l, y_base - 0.008, espesor_losa, col_losa, huecos, true)
+	if nivel > 0:
+		# Entrepiso continuo: unión de cubierta de planta inferior + huella exterior de planta actual + tiras bajo muros nuevos.
+		var poligonos_entrepiso: Array[PackedVector2Array] = []
+		for pi_p: PackedVector2Array in Topo.huella_exterior_con_grosor(pl_inf, false):
+			poligonos_entrepiso.append(pi_p)
+		for ps_p: PackedVector2Array in Topo.huella_exterior_con_grosor(pl, true):
+			poligonos_entrepiso.append(ps_p)
+		var union_entrepiso := Topo._unir_poligonos(poligonos_entrepiso)
+		# Friso exterior del mismo tono de fachada para continuidad vertical sin ranuras oscuras,
+		# y cielo raso claro hacia el interior de la planta inferior.
+		var col_fachada := Color(0.76, 0.72, 0.64, Materiales.TIPO_ESTUCO)
+		if not pl.get("paredes", []).is_empty():
+			col_fachada = pl["paredes"][0].get("color_ext", col_fachada)
+		elif not pl_inf.get("paredes", []).is_empty():
+			col_fachada = pl_inf["paredes"][0].get("color_ext", col_fachada)
+		var col_friso := col_fachada.darkened(0.06)
+		var col_cielo := Color(0.91, 0.90, 0.86, Materiales.TIPO_PINTURA)
+		var esp_real := maxf(0.18, espesor_losa)
+		for poly_e: PackedVector2Array in union_entrepiso:
+			agregar_losa_poligonal(buf, poly_e, y_base - 0.006, esp_real, col_losa, huecos, true, col_friso, col_cielo)
+			for i_f in poly_e.size():
+				var pa_f := poly_e[i_f]
+				var pb_f := poly_e[(i_f + 1) % poly_e.size()]
+				if pa_f.distance_squared_to(pb_f) < 1e-6:
+					continue
+				var df := (pb_f - pa_f).normalized()
+				var nf := Vector3(df.y, 0.0, -df.x)
+				buf.quad(
+					Vector3(pa_f.x, y_base - 0.008, pa_f.y),
+					Vector3(pb_f.x, y_base - 0.008, pb_f.y),
+					Vector3(pb_f.x, y_base + 0.002, pb_f.y),
+					Vector3(pa_f.x, y_base + 0.002, pa_f.y),
+					col_friso,
+					nf
+				)
+			if huecos.is_empty():
+				var box_l := Topo.aabb_poligono(poly_e)
+				if box_l.size.x > 0.3 and box_l.size.y > 0.3:
+					colisiones.append({
+						"centro": Vector3(box_l.get_center().x, y_base - esp_real * 0.5, box_l.get_center().y),
+						"tam": Vector3(box_l.size.x, esp_real, box_l.size.y),
+						"rot_y": 0.0,
+					})
+	else:
+		var huella := Topo.huella_real_planta(pl, false)
+		for poly_l: PackedVector2Array in huella:
+			agregar_losa_poligonal(buf, poly_l, y_base - 0.008, espesor_losa, col_losa, huecos, true)
 
 	# (B) Acabados interiores a cota estrictamente uniforme (cero superposición, cero offsets acumulativos).
 	var acabados: Array = pl.get("acabados_suelo", [])
@@ -1256,6 +1741,19 @@ static func sincronizar_colisiones(cuerpo: StaticBody3D, colisiones: Array) -> v
 	for ch: Node in cuerpo.get_children():
 		ch.queue_free()
 	for seg: Dictionary in colisiones:
+		if seg.has("centro"):
+			var tam_c: Vector3 = seg["tam"]
+			if tam_c.x < 0.05 or tam_c.y < 0.05 or tam_c.z < 0.05:
+				continue
+			var cs_c := CollisionShape3D.new()
+			var box_c := BoxShape3D.new()
+			box_c.size = tam_c
+			cs_c.shape = box_c
+			var cen_c: Vector3 = seg["centro"]
+			var rot_c := float(seg.get("rot_y", 0.0))
+			cs_c.transform = Transform3D(Basis(Vector3.UP, rot_c), cen_c)
+			cuerpo.add_child(cs_c)
+			continue
 		var a: Vector2 = seg["a"]
 		var b: Vector2 = seg["b"]
 		var y0: float = seg["y0"]

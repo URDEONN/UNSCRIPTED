@@ -96,6 +96,10 @@ func montar(rural: Node, urbanismo: Node) -> void:
 
 	controlador.adaptador.configurar(_contexto_mundo())
 	controlador.terreno_mod = terreno_mod
+	if editor_ui != null:
+		controlador._ciudad_ref = editor_ui.ciudad
+		controlador._obras_ref = editor_ui.obras
+	controlador._bosque_ref = juego.bosque
 	controlador.solicitud_camara_superior.connect(_on_camara_superior)
 
 	panel.solicitud_cerrar.connect(cerrar_todo)
@@ -385,6 +389,8 @@ func _construir_ui() -> void:
 	var b_gp := Button.new()
 	b_gp.text = "Guardar plano"
 	b_gp.pressed.connect(func() -> void:
+		if editor_ui != null:
+			controlador._ciudad_ref = editor_ui.ciudad
 		if controlador.abrir_vivienda_para_edicion(_viv_sel_id):
 			var img: Image = await Miniaturas.capturar_plano(juego, controlador.doc, Vector2i(256, 160))
 			Planos.guardar_plano(controlador.doc, str(controlador.doc.get("nombre", "Plano")), img)
@@ -471,6 +477,8 @@ func _dibujar_solares() -> void:
 func abrir_casa_personalizada() -> void:
 	if editor_ui != null:
 		editor_ui.visible = false
+		controlador._ciudad_ref = editor_ui.ciudad
+		controlador._obras_ref = editor_ui.obras
 	controlador.adaptador.configurar(_contexto_mundo())
 	_solar_elegido = {}
 	_pos_libre_elegida = Vector3.INF
@@ -663,6 +671,8 @@ func confirmar_y_salir() -> void:
 	if controlador.doc.is_empty():
 		cerrar_todo()
 		return
+	if editor_ui != null and editor_ui.ciudad != null:
+		controlador._ciudad_ref = editor_ui.ciudad
 	var res := controlador.confirmar_vivienda(false)
 	if bool(res.get("ok", false)):
 		if editor_ui != null and editor_ui.ciudad != null:
@@ -672,6 +682,7 @@ func confirmar_y_salir() -> void:
 
 func cerrar_todo() -> void:
 	controlador.desactivar()
+	controlador.asegurar_nodos_finalizados()
 	_nodos_solares.visible = false
 	_nodo_preview_terra.visible = false
 	_panel_selector.visible = false
@@ -762,10 +773,21 @@ func procesar_evento(event: InputEvent) -> bool:
 			if event.keycode == KEY_ESCAPE:
 				cerrar_todo()
 				return true
+		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+			if not _panel_plano_col.get_global_rect().has_point(event.position):
+				confirmar_y_salir()
+				return true
 		if event is InputEventMouseMotion and not _panel_plano_col.get_global_rect().has_point(event.position):
 			var p3m := controlador.adaptador.proyectar_raton_a_plano(event.position, 0.0)
 			if p3m != Vector3.INF:
-				p3m.y = juego.mapa.altura(p3m.x, p3m.z) + 0.14
+				var h_max := float(juego.mapa.altura(p3m.x, p3m.z))
+				var pl0 := Datos.obtener_planta(controlador.doc, 0)
+				var giro_p := float(controlador.doc.get("parcela", {}).get("giro", 0.0))
+				for m_p: Dictionary in pl0.get("paredes", []):
+					for ep: Vector2 in [m_p["a"], m_p["b"]]:
+						var w_ep := Vector2(p3m.x, p3m.z) + ep.rotated(giro_p)
+						h_max = maxf(h_max, float(juego.mapa.altura(w_ep.x, w_ep.y)))
+				p3m.y = h_max + 0.14
 				controlador.doc["parcela"]["origen_mundo"] = p3m
 				controlador.doc["parcela"]["cota_base"] = p3m.y
 				controlador.reconstruir_todo()

@@ -56,6 +56,10 @@ const TIPOS_TECHO := {
 	"cuatro_aguas": {"nombre": "Cuatro aguas"},
 	"plano": {"nombre": "Techo plano"},
 	"una_pendiente": {"nombre": "Una pendiente"},
+	"mansarda": {"nombre": "Mansarda"},
+	"mariposa": {"nombre": "Mariposa (V)"},
+	"fronton": {"nombre": "Hastial / Frontón"},
+	"aleron_independiente": {"nombre": "Cubierta garaje/porche"},
 }
 
 const TIPOS_ELEMENTO_EXT := {
@@ -66,6 +70,16 @@ const TIPOS_ELEMENTO_EXT := {
 	"jardinera": {"nombre": "Jardinera", "ancho": 2.2, "largo": 0.8, "alto": 0.45, "material": "piedra"},
 	"cobertizo": {"nombre": "Cobertizo", "ancho": 3.4, "largo": 5.0, "alto": 2.6, "material": "madera"},
 	"porche": {"nombre": "Porche", "ancho": 3.2, "largo": 1.8, "alto": 2.6, "material": "madera"},
+	"quincho": {"nombre": "Quincho con parrilla", "ancho": 3.8, "largo": 2.6, "alto": 2.75, "material": "madera"},
+	"piscina": {"nombre": "Piscina residencial", "ancho": 5.6, "largo": 3.2, "alto": 0.28, "material": "ceramica_ext"},
+	"arbol_nativo": {"nombre": "Árbol de jardín", "ancho": 2.4, "largo": 2.4, "alto": 4.2, "material": "madera"},
+	"arbol_frutal": {"nombre": "Árbol frutal", "ancho": 1.9, "largo": 1.9, "alto": 2.9, "material": "madera"},
+	"arbusto": {"nombre": "Arbusto ornamental", "ancho": 1.6, "largo": 0.9, "alto": 1.05, "material": "cesped"},
+	"maceta": {"nombre": "Macetero de greda", "ancho": 0.72, "largo": 0.72, "alto": 0.95, "material": "ceramica_ext"},
+	"banca": {"nombre": "Banca de jardín", "ancho": 1.65, "largo": 0.64, "alto": 0.86, "material": "madera"},
+	"farol_jardin": {"nombre": "Farol exterior", "ancho": 0.46, "largo": 0.46, "alto": 2.35, "material": "hormigon"},
+	"buzon": {"nombre": "Buzón residencial", "ancho": 0.44, "largo": 0.50, "alto": 1.18, "material": "hormigon"},
+	"tendedero": {"nombre": "Tendedero de patio", "ancho": 2.6, "largo": 1.6, "alto": 1.95, "material": "hormigon"},
 }
 
 

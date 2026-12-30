@@ -52,7 +52,8 @@ switch ($Modo) {
             'res://tests/02e_arquitectura/test_c4_exteriores_acabados.gd',
             'res://tests/02e_arquitectura/test_c5_planos_persistencia_integracion.gd',
             'res://tests/02e_arquitectura/test_interaccion_v2.gd',
-            'res://tests/02e_arquitectura/test_aceptacion_02e2.gd'
+            'res://tests/02e_arquitectura/test_aceptacion_02e2.gd',
+            'res://tests/02e_arquitectura/test_colision_juego_normal.gd'
         )
         foreach ($t in $tests) {
             Write-Host "=== $t ==="

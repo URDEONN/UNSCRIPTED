@@ -131,6 +131,9 @@ func _construir_barra_superior() -> void:
 	h.add_child(_lbl_piso)
 	h.add_child(_boton_chico("+", func() -> void: controlador.fijar_nivel_activo(controlador.nivel_activo + 1), 24))
 	h.add_child(_boton_chico("+Piso", func() -> void: controlador.agregar_planta(false)))
+	var btn_perim := _boton_chico("Perím.", func() -> void: controlador.agregar_planta_perimetro())
+	btn_perim.tooltip_text = "Crear piso superior calcando solo el perímetro exterior (sin tabiques interiores)"
+	h.add_child(btn_perim)
 	h.add_child(_boton_chico("Copiar", func() -> void: controlador.agregar_planta(true)))
 	h.add_child(VSeparator.new())
 
@@ -463,6 +466,27 @@ func _poblar_opciones() -> void:
 				_refrescar()
 			)
 		"PAREDES":
+			if int(controlador.nivel_activo) > 0:
+				_add_etiqueta("2° Piso y Entrepiso:")
+				var r_p2 := HBoxContainer.new()
+				var b_cal := _boton_chico("Calcar P1", func() -> void: controlador.calcar_perimetro_inferior())
+				b_cal.tooltip_text = "Calca el contorno exterior del piso inferior"
+				b_cal.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				var b_ali := _boton_chico("Alinear P1", func() -> void: controlador.alinear_muros_con_planta_inferior())
+				b_ali.tooltip_text = "Ajusta muros del piso actual a esquinas y ejes del piso inferior"
+				b_ali.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				r_p2.add_child(b_cal)
+				r_p2.add_child(b_ali)
+				_cont_opciones.add_child(r_p2)
+				var r_losa := HBoxContainer.new()
+				var b_l22 := _boton_chico("Losa 0.22m", func() -> void: controlador.ajustar_espesor_losa(controlador.nivel_activo - 1, 0.22))
+				b_l22.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				var b_l32 := _boton_chico("Losa 0.32m", func() -> void: controlador.ajustar_espesor_losa(controlador.nivel_activo - 1, 0.32))
+				b_l32.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				r_losa.add_child(b_l22)
+				r_losa.add_child(b_l32)
+				_cont_opciones.add_child(r_losa)
+				_cont_opciones.add_child(HSeparator.new())
 			_add_sub("Recta (arrastre/clic)", "recta")
 			_add_sub("Polilínea continua", "polilinea")
 			_add_sub("Rectángulo (4 muros)", "rectangulo")
@@ -498,6 +522,10 @@ func _poblar_opciones() -> void:
 					controlador.color_muro_ext = def["color"]
 				)
 		"HABITACIONES":
+			if int(controlador.nivel_activo) > 0:
+				_add_accion("Calcar perímetro Piso 1", func() -> void: controlador.calcar_perimetro_inferior())
+				_add_accion("Alinear muros con Piso 1", func() -> void: controlador.alinear_muros_con_planta_inferior())
+				_cont_opciones.add_child(HSeparator.new())
 			_add_sub("Crear rectangular", "crear_rect")
 			_add_sub("Crear cuadrada", "crear_cuadrado")
 			_add_sub("Crear poligonal", "poligono")
@@ -552,6 +580,8 @@ func _poblar_opciones() -> void:
 			var btn_gen := _boton_chico("Generar cubierta ahora", func() -> void: controlador.generar_techo_automatico())
 			Estilo.principal(btn_gen)
 			_cont_opciones.add_child(btn_gen)
+			if controlador.doc.get("plantas", []).size() >= 2:
+				_add_accion("Cubrir garaje / alas 1° piso", func() -> void: controlador.cubrir_alas_inferiores_descubiertas())
 			_add_etiqueta("Tipo de techo:")
 			var gt := _crear_grilla_miniaturas(cols_grid)
 			for tk: String in Datos.TIPOS_TECHO:
@@ -687,6 +717,15 @@ func _poblar_inspector_seleccion(sel: Dictionary) -> void:
 					_cont_opciones.add_child(r2)
 					_add_accion("Duplicar techo", func() -> void: controlador.duplicar_techo(sid))
 					_add_accion("Eliminar techo", func() -> void: controlador.eliminar_elemento("techo", sid))
+					break
+		"elemento_ext":
+			for el_i: Dictionary in controlador.doc.get("exterior", {}).get("elementos", []):
+				if str(el_i.get("id", "")) == sid:
+					_add_etiqueta("%s · %.1f × %.1f m" % [str(el_i.get("nombre", el_i.get("tipo", "Elemento"))), float(el_i.get("ancho", 1.0)), float(el_i.get("largo", 1.0))])
+					_add_accion("Rotar 45° (R)", func() -> void: controlador.rotar_elemento_exterior(sid, PI * 0.25))
+					_add_accion("Rotar 90°", func() -> void: controlador.rotar_elemento_exterior(sid, PI * 0.5))
+					_add_accion("Duplicar decoración", func() -> void: controlador.duplicar_elemento_exterior(sid))
+					_add_accion("Eliminar decoración", func() -> void: controlador.eliminar_elemento("elemento_ext", sid))
 					break
 
 

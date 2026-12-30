@@ -159,41 +159,30 @@ func _construir_malla_muestra(categoria: String, subtipo: String, color_hint: Co
 		"TECHOS":
 			var d_t := Datos.crear_documento("ThumbTecho", Vector3.ZERO, 0.0, 8.0, 8.0, 0.0, "thumb_t")
 			var pl0 := Datos.obtener_planta(d_t, 0)
-			pl0["altura_muro"] = 1.6
+			pl0["altura_muro"] = 1.45
 			var poli := PackedVector2Array([Vector2(-2.2, 1.8), Vector2(2.2, 1.8), Vector2(2.2, -1.8), Vector2(-2.2, -1.8)])
 			var mat_t := subtipo if Materiales.MATERIALES_TECHO.has(subtipo) else "teja"
 			var tipo_t := subtipo if Datos.TIPOS_TECHO.has(subtipo) else "dos_aguas"
 			var col_t: Color = Materiales.color_techo(mat_t) if color_hint.r < 0.0 else color_hint
-			buf.caja(Vector3(0.0, 0.8, 0.0), Vector3(4.2, 1.6, 3.4), Color(0.80, 0.76, 0.70, Materiales.TIPO_ESTUCO))
-			var th := Datos.crear_techo(d_t, 0, tipo_t, poli, false, mat_t, col_t, 28.0, 0.38, 0.0)
+			buf.caja(Vector3(0.0, 0.725, 0.0), Vector3(4.2, 1.45, 3.4), Color(0.80, 0.76, 0.70, Materiales.TIPO_ESTUCO))
+			var pend_t := 30.0 if tipo_t in ["mansarda", "fronton"] else (16.0 if tipo_t == "aleron_independiente" else 26.0)
+			var th := Datos.crear_techo(d_t, 0, tipo_t, poli, false, mat_t, col_t, pend_t, 0.38, 0.0)
 			Geo._construir_techo(buf, d_t, th)
 		"EXTERIOR":
-			var c_ex := Color(0.56, 0.39, 0.25, Materiales.TIPO_MADERA)
-			var c_z := Materiales.color_techo("zinc")
-			match subtipo:
-				"sendero":
-					buf.caja(Vector3(0.0, 0.05, 0.0), Vector3(1.2, 0.10, 3.2), Color(0.62, 0.61, 0.59, Materiales.TIPO_HORMIGON))
-				"terraza":
-					buf.caja(Vector3(0.0, 0.10, 0.0), Vector3(2.8, 0.20, 2.2), c_ex)
-				"entrada_vehicular":
-					buf.caja(Vector3(0.0, 0.05, 0.0), Vector3(2.4, 0.10, 3.2), Color(0.54, 0.50, 0.46, Materiales.TIPO_PIEDRA))
-				"estacionamiento":
-					buf.caja(Vector3(0.0, 0.05, 0.0), Vector3(2.6, 0.10, 3.4), Color(0.52, 0.52, 0.50, Materiales.TIPO_HORMIGON))
-					buf.caja(Vector3(-1.1, 0.12, 0.0), Vector3(0.10, 0.04, 3.0), Color(0.95, 0.80, 0.22, Materiales.TIPO_PINTURA))
-					buf.caja(Vector3(1.1, 0.12, 0.0), Vector3(0.10, 0.04, 3.0), Color(0.95, 0.80, 0.22, Materiales.TIPO_PINTURA))
-				"jardinera":
-					buf.caja(Vector3(0.0, 0.22, 0.0), Vector3(2.0, 0.44, 0.78), Materiales.COLOR_ZOCALO_BASE)
-					buf.caja(Vector3(0.0, 0.48, 0.0), Vector3(1.75, 0.22, 0.56), Color(0.24, 0.46, 0.20, Materiales.TIPO_PINTURA))
-					buf.caja(Vector3(-0.4, 0.64, 0.0), Vector3(0.65, 0.28, 0.45), Color(0.30, 0.54, 0.24, Materiales.TIPO_PINTURA))
-				"cobertizo", "porche":
-					buf.caja(Vector3(0.0, 0.06, 0.0), Vector3(2.8, 0.12, 2.2), c_ex)
-					for sx: float in [-1.2, 1.2]:
-						for sz: float in [-0.9, 0.9]:
-							buf.caja(Vector3(sx, 0.9, sz), Vector3(0.16, 1.8, 0.16), c_ex.darkened(0.18))
-					buf.caja(Vector3(0.0, 1.86, 0.0), Vector3(3.1, 0.14, 2.5), c_z)
-				_:
-					var d_ex: Dictionary = Materiales.MATERIALES_EXTERIOR.get(subtipo, Materiales.MATERIALES_EXTERIOR["hormigon"])
-					buf.caja(Vector3(0.0, 0.06, 0.0), Vector3(2.4, 0.12, 2.4), d_ex["color"])
+			if Datos.TIPOS_ELEMENTO_EXT.has(subtipo):
+				var def_el: Dictionary = Datos.TIPOS_ELEMENTO_EXT[subtipo]
+				var w_el := float(def_el["ancho"])
+				var l_el := float(def_el["largo"])
+				var h_el := float(def_el["alto"])
+				var mat_el := str(def_el.get("material", "madera"))
+				var col_el := Materiales.color_exterior(mat_el)
+				# Peana discreta de jardín para contexto visual coherente
+				buf.caja(Vector3(0.0, -0.06, 0.0), Vector3(w_el + 0.55, 0.12, l_el + 0.55), Color(0.29, 0.42, 0.23, Materiales.TIPO_PINTURA))
+				Geo._construir_elemento_exterior_malla(buf, subtipo, Vector2.ZERO, 0.0, 0.0, w_el, l_el, h_el, col_el)
+			else:
+				var d_ex: Dictionary = Materiales.MATERIALES_EXTERIOR.get(subtipo, Materiales.MATERIALES_EXTERIOR["hormigon"])
+				buf.caja(Vector3(0.0, 0.06, 0.0), Vector3(2.4, 0.12, 2.4), d_ex["color"])
+				buf.caja(Vector3(0.0, -0.05, 0.0), Vector3(2.48, 0.10, 2.48), Materiales.COLOR_CIMIENTO)
 		"TERRENO", "CIMIENTOS":
 			var col_t2 := Color(0.46, 0.36, 0.24, Materiales.TIPO_HORMIGON)
 			if subtipo == "radier":

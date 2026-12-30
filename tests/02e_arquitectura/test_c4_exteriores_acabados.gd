@@ -42,9 +42,9 @@ func _ejecutar() -> void:
 		var rs := ctrl.agregar_superficie_exterior(poli, str(mats_ext[i]))
 		_assert_ok(bool(rs["ok"]), "Superficie exterior '%s' agregada" % mats_ext[i])
 
-	# 2. Los 7 elementos de patio (sin cierres perimetrales)
+	# 2. Elementos de patio y decoraciones de jardín (sin cierres perimetrales)
 	var els_ext := Datos.TIPOS_ELEMENTO_EXT.keys()
-	_assert_ok(els_ext.size() == 7, "Catálogo elementos exteriores contiene 7 tipos (got %d)" % els_ext.size())
+	_assert_ok(els_ext.size() >= 17, "Catálogo elementos exteriores contiene al menos 17 tipos (got %d)" % els_ext.size())
 	for j in els_ext.size():
 		var tipo_e := str(els_ext[j])
 		var pos := Vector2(-6.5 + float(j % 4) * 4.2, 8.5 if j < 4 else -7.5)

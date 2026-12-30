@@ -21,6 +21,10 @@ TITULOS = {
     "10_mundo_preparar_terreno_modal": "Barrio02B — Modal de análisis y preparación del terreno",
     "11_mundo_cabana_radier_confirmada": "Barrio02B — Cabaña confirmada sobre radier con colisiones vehiculares",
     "12_construir_suelo_terraformar": "Barrio02B — Acceso a Terraformación desde CONSTRUIR → SUELO",
+    "13_casa_2pisos_entrepiso_jardin_completo": "V3.1 — Casa 2 pisos (entrepiso continuo + techo garaje 1° piso + relieve tejas) y jardín completo (piscina, quincho, árboles, banca, farol, buzón)",
+    "14_techos_mansarda_mariposa_zinc_relieve": "V3.1 — Nuevos techos: Mansarda en teja, Mariposa en V y Cuatro aguas en zinc emballetado",
+    "15_ui_miniaturas_decoraciones_exterior": "V3.1 — Catálogo UI con miniaturas 3D de quincho, piscina, árboles y botón Perím. para 2° piso",
+    "16_juego_normal_colision_vehiculo_casa_2pisos": "V3.1 — Juego normal (rural.tscn): vehículo detenido contra casa personalizada de 2 pisos con cimiento elevado",
 }
 
 
