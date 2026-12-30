@@ -1,5 +1,7 @@
 extends PanelContainer
 
+signal estado_herramienta_cambiado()
+
 const Estilo = preload("res://ui/estilo_comarca.gd")
 const Ciudad = preload("res://simulation/urbanismo/ciudad.gd")
 const CatEdif = preload("res://simulation/urbanismo/catalogo_edificios.gd")
@@ -12,6 +14,8 @@ const RedElectrica = preload("res://simulation/infrastructure/red_electrica.gd")
 const RedElectricaVisual = preload("res://world/urbanismo/red_electrica_visual.gd")
 const IntegradorArq = preload("res://world/urbanismo/arquitectura_editor/integrador_mundo_arq.gd")
 const CatMiniArq = preload("res://ui/02e_arquitectura/catalogo_miniaturas_arq.gd")
+const GestorConstruccion = preload("res://world/urbanismo/herramientas/gestor_herramientas_construccion.gd")
+const ProyeccionTerreno = preload("res://world/urbanismo/herramientas/proyeccion_terreno.gd")
 const MODOS := ["Elegir","Vías","Parcelas","Casas","Comercio","Servicios","Demoler","Tala","Tráfico","Urbano","Suelo"]
 const TALA := 7
 const TRAFICO := 8
@@ -68,9 +72,12 @@ var _preview_cable_mat := StandardMaterial3D.new()
 var vereda_lado_def := "ambos"
 var vereda_ancho_def := 1.5
 var vereda_mat_def := "hormigon"
+var vereda_franja_def := false
 var vereda_editando := false
 var vereda_tmp_cfg: Dictionary = {}
 var _preview_vereda_mesh := MeshInstance3D.new()
+var _preview_calzada := MeshInstance3D.new()
+var _temporizador_vial := Timer.new()
 var paso_postes := 18.0
 var _arrastre_postes := false
 var _arrastre_ini := Vector2.INF
@@ -201,6 +208,8 @@ var resultado := ""
 var mostrar_hasta := 0
 const Catalogo = preload("res://ui/previews/catalogo.gd")
 const Ficha = preload("res://ui/previews/ficha.gd")
+var _miniaturas_viales := preload("res://ui/02e_vial/miniaturas.gd").new()
+var _fichas_calle: Dictionary[Ficha, bool] = {}
 var herramientas := preload("res://ui/herramientas.gd").new()
 
 func _exit_tree() -> void:
@@ -210,6 +219,10 @@ func _exit_tree() -> void:
 func montar(rural: Node) -> void:
 	juego = rural
 	juego.interfaz.add_child(self)
+	_temporizador_vial.one_shot = true
+	_temporizador_vial.wait_time = 0.075
+	_temporizador_vial.timeout.connect(_resolver_preview_vial)
+	add_child(_temporizador_vial)
 	juego.mundo.add_child(grupo)
 	grupo.add_child(veredas)
 	grupo.add_child(demarcaciones)
@@ -224,9 +237,20 @@ func montar(rural: Node) -> void:
 	_preview_cable_mesh.hide()
 	grupo.add_child(_preview_cable_mesh)
 	_preview_vereda_mesh.material_override = veredas.material
+	_preview_vereda_mesh.visibility_changed.connect(_restaurar_veredas_preview)
 	_preview_vereda_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_preview_vereda_mesh.hide()
 	grupo.add_child(_preview_vereda_mesh)
+	_preview_vereda_mesh.position.y = 0.025
+	var material_calzada := StandardMaterial3D.new()
+	material_calzada.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material_calzada.cull_mode = BaseMaterial3D.CULL_DISABLED
+	material_calzada.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material_calzada.albedo_color = Color(0.19, 0.34, 0.33, 0.60)
+	_preview_calzada.material_override = material_calzada
+	_preview_calzada.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_preview_calzada.hide()
+	grupo.add_child(_preview_calzada)
 	grupo.add_child(pavimentos)
 	grupo.add_child(marcas)
 	grupo.add_child(guias)
@@ -411,7 +435,7 @@ func _firma_vias_capas() -> String:
 	var h := n_v * 31 + n_o * 17 + n_c * 13 + n_s * 7
 	for v: Dictionary in ciudad.vias.values():
 		var ac: Dictionary = v.get("acera_cfg", {})
-		h = (h * 37 + int(v.get("id", 0)) * 11 + str(ac.get("lado", "")).hash()) & 0x7fffffff
+		h = (h * 37 + int(v.id) * 11 + hash([ac, v.tipo, v.calzada, v.inversa])) & 0x7fffffff
 	return "%d:%d:%d:%d:%d" % [n_v, n_o, n_c, n_s, h]
 
 func _firma_pav_capas() -> String:
@@ -625,11 +649,12 @@ func boton(fila: Container,texto: String,accion: Callable) -> Button:
 	fila.add_child(b)
 	return b
 
-func ficha(texto: String,clave: String,accion: Callable) -> Ficha:
+func ficha(texto: String,clave: String,accion: Callable,textura: Texture2D = null) -> Ficha:
 	var b := Ficha.new()
 	b.ajustes = juego.preferencias
 	panel.add_child(b)
-	var textura := Catalogo.obtener(clave)
+	if textura == null:
+		textura = Catalogo.obtener(clave)
 	miniaturas[clave] = textura
 	b.preparar(textura,texto,clave)
 	b.pressed.connect(accion)
@@ -649,9 +674,13 @@ func _describir(b: Ficha,activa: bool) -> void:
 	explicacion.global_position = pos
 
 func abrir() -> void:
+	var era_activa: bool = juego.gestor_herramientas.herramienta_activa() == GestorConstruccion.VIAL
 	visible = not visible
 	if visible:
 		juego.visibilidad(true)
+		juego.gestor_herramientas.activar(GestorConstruccion.VIAL)
+	elif era_activa:
+		juego.gestor_herramientas.desactivar()
 	elegir(0)
 	guias.hide()
 	for m: Node3D in solares.values():
@@ -659,6 +688,28 @@ func abrir() -> void:
 	if visible:
 		juego.camara.seguimiento = -1
 		herramientas.actualizar()
+
+func elegir_desde_barra(indice: int) -> void:
+	juego.gestor_herramientas.activar(GestorConstruccion.VIAL)
+	elegir(indice)
+	estado_herramienta_cambiado.emit()
+
+func sincronizar_barra_construccion(_id: StringName) -> void:
+	actualizar_reticula()
+	herramientas.actualizar()
+
+func limpiar_entrada_construccion() -> void:
+	pintando_suelo = false
+	_volcar_trazos_legacy()
+	poli_suelo.clear()
+	vereda_editando = false
+	vereda_tmp_cfg.clear()
+	conversion = false
+	_pendiente_confirmar_borrado.clear()
+	_modo_cable = ""
+	conectar_cable_activo = false
+	_nodo_cable_a = -1
+	limpiar()
 
 func limpiar() -> void:
 	explicacion.hide()
@@ -674,7 +725,7 @@ func limpiar() -> void:
 	fantasma.hide()
 	_preview_cable_mesh.hide()
 	_cable_hover_id = -1
-	_preview_vereda_mesh.hide()
+	_ocultar_preview_vial()
 	_sel_mesh_clave = ""
 	_dem_hover_clave = ""
 	_limpiar_fantasma_extra()
@@ -687,6 +738,7 @@ func _perfil() -> String:
 	return "doble" if not unica else ("unica" if estrecha else "par")
 
 func _vaciar_panel() -> void:
+	_fichas_calle.clear()
 	panel.custom_minimum_size.y = 0
 	for b in subbarra.get_children():
 		subbarra.remove_child(b)
@@ -695,16 +747,47 @@ func _vaciar_panel() -> void:
 		panel.remove_child(b)
 		b.queue_free()
 
+func _acera_miniatura(perfil: Dictionary) -> Dictionary:
+	if str(perfil.tipo) != "Calle":
+		return Ciudad.acera_defecto(perfil.tipo, perfil.perfil)
+	if conversion:
+		var actual: Dictionary = ciudad.vias.get(seleccion, {})
+		if str(actual.get("tipo", "")) == "Calle":
+			return Ciudad.TrazadoVial.acera(actual)
+		return Ciudad.acera_defecto(perfil.tipo, perfil.perfil)
+	return {lado = vereda_lado_def, ancho = vereda_ancho_def, material = vereda_mat_def,
+		franja_verde = vereda_franja_def}
+
+func _ficha_vial(titulo: String, perfil: Dictionary, curvada: bool, accion: Callable) -> Ficha:
+	var clave := Catalogo.via(perfil.tipo, curvada, perfil.perfil, perfil.inversa)
+	var textura := _miniaturas_viales.obtener(perfil, curvada, _acera_miniatura(perfil))
+	var b := ficha(titulo, clave, accion, textura)
+	if perfil.tipo == "Calle":
+		_fichas_calle[b] = curvada
+	return b
+
+func _refrescar_miniaturas_viales() -> void:
+	if _fichas_calle.is_empty():
+		return
+	var perfil := Ciudad.perfil_vial("Calle", _perfil(), inversa)
+	var acera := _acera_miniatura(perfil)
+	for b: Ficha in _fichas_calle:
+		var textura := _miniaturas_viales.obtener(perfil, _fichas_calle[b], acera)
+		miniaturas[b.clave] = textura
+		b.cambiar_textura(textura)
+
 func _selector() -> void:
 	_vaciar_panel()
-	resumen_perfil = _descripcion(Ciudad.perfil_vial(tipo,_perfil(),inversa))
+	var perfil_actual := Ciudad.perfil_vial(tipo, _perfil(), inversa)
+	resumen_perfil = _descripcion(perfil_actual)
 	for nombre: String in ["Calle","Tierra","Ruta"]:
 		var codigo := "par" if estrecha and nombre=="Ruta" else _perfil()
-		var b := ficha(nombre,Catalogo.via(nombre,curva,codigo,inversa),_superficie.bind(nombre))
+		var perfil := Ciudad.perfil_vial(nombre, codigo, inversa)
+		var b := _ficha_vial(nombre, perfil, curva, _superficie.bind(nombre))
 		b.marcar(nombre==tipo)
-		b.descripcion = nombre+" · "+_descripcion(Ciudad.perfil_vial(nombre,codigo,inversa))
+		b.descripcion = nombre+" · "+_descripcion(perfil)
 	if not conversion:
-		var trazado := ficha("Recta" if curva else "Curva",Catalogo.via(tipo,not curva,_perfil(),inversa),_trazado)
+		var trazado := _ficha_vial("Recta" if curva else "Curva", perfil_actual, not curva, _trazado)
 		trazado.descripcion = "Cambiar el trazado de "+tipo+" · la curva requiere un punto de control"
 	boton(panel,"Sentido único" if unica else "Doble sentido",_circulacion).tooltip_text = "Alternar circulación"
 	var carriles := boton(panel,"1 carril" if estrecha else "2 carriles",_carriles)
@@ -775,6 +858,7 @@ func _prever_conversion() -> void:
 		return
 	var g := Geo.new()
 	dibujar_via(g,propuesta)
+	_previsualizar_via(propuesta)
 	aplicar_perfil.disabled = not propuesta.error.is_empty()
 	var mensaje: String = propuesta.error if propuesta.error else propuesta.aviso
 	detalle.text = mensaje if mensaje else "Vista previa · Aplicar para confirmar o Esc para cancelar"
@@ -1370,7 +1454,8 @@ func vial(nombre: String,activa: bool) -> void:
 	_superficie(nombre)
 
 func actualizar_reticula() -> void:
-	juego.terreno.material.set_shader_parameter("reticula",reticula and is_visible_in_tree() and modo in [1,2,3,4,5])
+	var activo: bool = juego.gestor_herramientas.herramienta_activa() == GestorConstruccion.VIAL
+	juego.terreno.material.set_shader_parameter("reticula", reticula and is_visible_in_tree() and activo and modo in [1,2,3,4,5])
 
 func alternar() -> void:
 	ajuste = not ajuste
@@ -1851,7 +1936,14 @@ func entrada(e: InputEvent) -> bool:
 			cancelar()
 			return true
 		if e.pressed and e.button_index==MOUSE_BUTTON_LEFT and not e.double_click and not e.is_echo():
-			if get_global_rect().has_point(e.position):
+			if modo == 0 and juego._seleccionar(e.position):
+				sel_entidad = {}
+				seleccion = -1
+				vereda_editando = false
+				vereda_tmp_cfg.clear()
+				prolongacion = Vector2.INF
+				_pendiente_confirmar_borrado.clear()
+				elegir(0)
 				return true
 			var p := punto(e.position)
 			if p.is_finite():
@@ -1911,19 +2003,18 @@ func entrada(e: InputEvent) -> bool:
 						_arrastre_lado = 1.0 if (_arrastre_ini - rf_i.p).dot(Ciudad.derecha_2d(dir_i)) >= 0.0 else -1.0
 					return true
 				confirmar(p)
-			return true
+				return modo != 0 or not sel_entidad.is_empty()
+			return false
 	if e is InputEventMouseMotion and _arrastre_postes:
-		if not get_global_rect().has_point(e.position):
-			var pm_p := punto(e.position)
-			if pm_p.is_finite():
-				_actualizar_arrastre_postes(pm_p)
+		var pm_p := punto(e.position)
+		if pm_p.is_finite():
+			_actualizar_arrastre_postes(pm_p)
 		return true
 	if e is InputEventMouseMotion and pintando_suelo and modo==SUELO and forma_suelo in ["redondo","cuadrado"]:
-		if not get_global_rect().has_point(e.position):
-			var pm := punto(e.position)
-			if pm.is_finite() and (not _ultimo_pintado_p.is_finite() or _ultimo_pintado_p.distance_to(pm) >= maxf(0.65, radio_suelo * 0.28)):
-				if _pintar_suelo_trazo(pm, true) > 0:
-					juego.menu.cambios = true
+		var pm := punto(e.position)
+		if pm.is_finite() and (not _ultimo_pintado_p.is_finite() or _ultimo_pintado_p.distance_to(pm) >= maxf(0.65, radio_suelo * 0.28)):
+			if _pintar_suelo_trazo(pm, true) > 0:
+				juego.menu.cambios = true
 		return true
 	return false
 
@@ -1954,15 +2045,17 @@ func cancelar() -> void:
 		abrir()
 
 func punto(pos: Vector2) -> Vector2:
-	var rect: Rect2 = juego.lienzo.get_global_rect()
-	if not rect.has_point(pos):
-		return Vector2.INF
-	var uv := (pos-rect.position)/rect.size*Vector2(juego.mundo.size)
-	var a: Vector3 = juego.camara.project_ray_origin(uv)
-	var r: Vector3 = juego.camara.project_ray_normal(uv)
+	var impacto_terreno: Dictionary = juego.proyectar_cursor_construccion(pos)
+	var suelo: Vector3 = impacto_terreno.posicion
 	# Intersección analítica con el volumen de la obra para seleccionar también por el techo.
 	if modo in [0,6]:
-		var distancia := INF
+		var uv := ProyeccionTerreno.coordenadas_mundo(pos, juego.lienzo, juego.mundo)
+		var camara: Camera3D = juego.mundo.get_camera_3d()
+		if not uv.is_finite() or not is_instance_valid(camara):
+			return Vector2.INF
+		var a := camara.project_ray_origin(uv)
+		var r := camara.project_ray_normal(uv)
+		var distancia := a.distance_to(suelo) if impacto_terreno.valido else INF
 		var elegida := Vector2.INF
 		for o: Dictionary in ciudad.objetos.values():
 			if o.clase!="obra" or o.etapa<2:
@@ -1977,10 +2070,7 @@ func punto(pos: Vector2) -> Vector2:
 				elegida = o.p
 		if elegida.is_finite():
 			return elegida
-	var p := a
-	for i in 8:
-		p = a+r*((juego.mapa.altura(p.x,p.z)-a.y)/r.y)
-	return Vector2(p.x,p.z)
+	return Vector2(suelo.x, suelo.z) if impacto_terreno.valido else Vector2.INF
 
 func confirmar(p: Vector2) -> void:
 	if conversion:
@@ -2127,13 +2217,6 @@ func confirmar(p: Vector2) -> void:
 			modelo(previo)
 			giro = angulo
 		if modo==1:
-			if ciudad.vias.has(seleccion) and str(ciudad.vias[seleccion].tipo) == "Calle":
-				_aplicar_vereda_en_via(seleccion, {
-					"lado": vereda_lado_def,
-					"ancho": 0.0 if vereda_lado_def == "ninguno" else vereda_ancho_def,
-					"franja_verde": (vereda_lado_def == "ambos"),
-					"material": vereda_mat_def,
-				}, false)
 			inicio = ciudad.vias[seleccion].curva.sample_baked(ciudad.vias[seleccion].largo)
 			if ciudad.red.avisos.has(seleccion):
 				resultado = ciudad.red.avisos[seleccion]
@@ -2167,6 +2250,15 @@ func _process(_dt: float) -> void:
 		fantasma.hide()
 		cursor = Vector2.INF
 		return
+	var activa: StringName = juego.gestor_herramientas.herramienta_activa()
+	if activa != GestorConstruccion.VIAL:
+		return
+	if not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+		if _arrastre_postes:
+			_limpiar_arrastre_postes()
+		if pintando_suelo:
+			pintando_suelo = false
+			_volcar_trazos_legacy()
 	resumen()
 	herramientas.actualizar()
 	if Time.get_ticks_msec()<mostrar_hasta:
@@ -2188,9 +2280,12 @@ func _process(_dt: float) -> void:
 	if automatico:
 		return
 	var p := punto(get_viewport().get_mouse_position())
-	if not p.is_finite() or get_viewport().gui_get_hovered_control()!=null:
+	var bajo_cursor := get_viewport().gui_get_hovered_control()
+	if not p.is_finite() or (bajo_cursor and bajo_cursor.mouse_filter == Control.MOUSE_FILTER_STOP):
 		marcas.hide()
 		fantasma.hide()
+		if modo == 1:
+			_ocultar_preview_vial()
 		cursor = Vector2.INF
 	elif modo!=0:
 		prever(p)
@@ -2216,8 +2311,11 @@ func _alternar_vereda_via() -> void:
 	var cur: String = str(v.get("acera_cfg",Ciudad.acera_defecto(v.tipo,v.perfil)).get("lado","ambos"))
 	var orden := ["ambos","derecha","izquierda","ninguno"]
 	var sig: String = orden[(orden.find(cur)+1)%orden.size()]
-	var mat_c: String = str(v.get("acera_cfg", {}).get("material", vereda_mat_def))
-	_aplicar_vereda_en_via(seleccion, {"lado": sig, "ancho": Ciudad.ACERA, "franja_verde": (sig == "ambos"), "material": mat_c}, true)
+	var cfg := Ciudad.TrazadoVial.acera(v)
+	cfg.lado = sig
+	cfg.ancho = float(cfg.ancho) if float(cfg.ancho) > 0.05 else vereda_ancho_def
+	_aplicar_vereda_en_via(seleccion, cfg)
+
 
 func _abrir_editor_veredas() -> void:
 	if seleccion <= 0 or not ciudad.vias.has(seleccion):
@@ -2243,38 +2341,50 @@ func _cancelar_editor_veredas() -> void:
 	if modo == 0:
 		elegir(0)
 
+func _restaurar_veredas_preview() -> void:
+	if not _preview_vereda_mesh.is_visible_in_tree():
+		veredas.restaurar_preview()
+
+
 func _actualizar_preview_vereda() -> void:
 	if not vereda_editando or seleccion <= 0 or not ciudad.vias.has(seleccion):
 		_preview_vereda_mesh.hide()
 		return
-	var m_pv := veredas.crear_preview_via(ciudad, ciudad.vias[seleccion], vereda_tmp_cfg)
+	var via: Dictionary = ciudad.vias[seleccion]
+	if Ciudad.TrazadoVial.validar(via, vereda_tmp_cfg):
+		_preview_vereda_mesh.hide()
+		return
+	var m_pv := veredas.presentar_preview(ciudad, via, vereda_tmp_cfg, {}, Callable(), _preview_vereda_mesh)
 	if m_pv:
 		_preview_vereda_mesh.mesh = m_pv
 		_preview_vereda_mesh.show()
 	else:
-		_preview_vereda_mesh.hide()
+		# Una previsualización vacía también sustituye la vereda existente.
+		_preview_vereda_mesh.mesh = null
+		_preview_vereda_mesh.show()
 
-func _aplicar_vereda_en_via(vid: int, cfg: Dictionary, mostrar_aviso := true) -> void:
+func _aplicar_vereda_en_via(vid: int, cfg: Dictionary, mostrar_aviso := true) -> bool:
 	if vid <= 0 or not ciudad.vias.has(vid):
-		return
-	var lado_c := str(cfg.get("lado", "ambos"))
-	var ancho_c := 0.0 if lado_c == "ninguno" else float(cfg.get("ancho", 1.5))
-	var mat_c := str(cfg.get("material", "hormigon"))
-	var franja_c := bool(cfg.get("franja_verde", lado_c == "ambos"))
-	ciudad.configurar_acera(vid, {"lado": lado_c, "ancho": ancho_c, "franja_verde": franja_c})
-	ciudad.vias[vid].acera_cfg["material"] = mat_c
-	veredas.limpiar()
-	veredas.reconstruir(ciudad)
-	_sig_vias_capas = ""
+		return false
+	var via: Dictionary = ciudad.vias[vid]
+	var error_vial := Ciudad.TrazadoVial.validar(via, cfg)
+	if error_vial or not ciudad.configurar_acera(vid, cfg):
+		resultado = error_vial if error_vial else "No se pudo ajustar la vereda"
+		mostrar_hasta = Time.get_ticks_msec() + 3000
+		return false
 	if mostrar_aviso:
-		resultado = "Vereda vía #%d → %s · %.1f m · %s" % [vid, lado_c, ancho_c, mat_c]
+		var nueva: Dictionary = via.acera_cfg
+		resultado = "Vereda #%d: %s, %.1f m, %s" % [vid, nueva.lado, nueva.ancho, nueva.material]
 		mostrar_hasta = Time.get_ticks_msec() + 2600
+	juego.menu.cambios = true
+	return true
+
 
 func _poblar_subbarra_vereda(para_seleccion: bool) -> void:
 	for b in subbarra.get_children():
 		subbarra.remove_child(b)
 		b.queue_free()
-	var cfg_ref: Dictionary = vereda_tmp_cfg if para_seleccion else {"lado": vereda_lado_def, "ancho": vereda_ancho_def, "material": vereda_mat_def}
+	var cfg_ref: Dictionary = vereda_tmp_cfg if para_seleccion else _acera_miniatura(Ciudad.perfil_vial("Calle", _perfil(), inversa))
 	var lado_act := str(cfg_ref.get("lado", "ambos"))
 	var ancho_act := float(cfg_ref.get("ancho", 1.5))
 	var mat_act := str(cfg_ref.get("material", "hormigon"))
@@ -2283,10 +2393,10 @@ func _poblar_subbarra_vereda(para_seleccion: bool) -> void:
 		var bl := boton(subbarra, str(par_l[1]), func() -> void:
 			if para_seleccion:
 				vereda_tmp_cfg["lado"] = lk
-				vereda_tmp_cfg["franja_verde"] = (lk == "ambos")
 				_actualizar_preview_vereda()
 			else:
 				vereda_lado_def = lk
+				_refrescar_miniaturas_viales()
 			_poblar_subbarra_vereda(para_seleccion))
 		bl.custom_minimum_size.y = 30
 		bl.add_theme_font_size_override("font_size", 13)
@@ -2299,6 +2409,7 @@ func _poblar_subbarra_vereda(para_seleccion: bool) -> void:
 				_actualizar_preview_vereda()
 			else:
 				vereda_ancho_def = an_v
+				_refrescar_miniaturas_viales()
 			_poblar_subbarra_vereda(para_seleccion))
 		ba.custom_minimum_size.y = 30
 		ba.add_theme_font_size_override("font_size", 13)
@@ -2312,24 +2423,44 @@ func _poblar_subbarra_vereda(para_seleccion: bool) -> void:
 				_actualizar_preview_vereda()
 			else:
 				vereda_mat_def = mk
+				_refrescar_miniaturas_viales()
 			_poblar_subbarra_vereda(para_seleccion))
 		bm.custom_minimum_size.y = 30
 		bm.add_theme_font_size_override("font_size", 13)
 		bm.toggle_mode = true
 		bm.set_pressed_no_signal(mat_act == mk)
+	var franja := bool(cfg_ref.get("franja_verde", false))
+	var b_franja := boton(subbarra, "Franja verde", func() -> void:
+		if para_seleccion:
+			vereda_tmp_cfg.franja_verde = not franja
+			_actualizar_preview_vereda()
+		else:
+			vereda_franja_def = not franja
+			_refrescar_miniaturas_viales()
+		_poblar_subbarra_vereda(para_seleccion))
+	b_franja.custom_minimum_size.y = 30
+	b_franja.add_theme_font_size_override("font_size", 13)
+	b_franja.toggle_mode = true
+	b_franja.set_pressed_no_signal(franja)
+	b_franja.disabled = lado_act == "ninguno"
 	if para_seleccion:
 		var b_ap := boton(subbarra, "Aplicar vereda", func() -> void:
-			_aplicar_vereda_en_via(seleccion, vereda_tmp_cfg, true)
+			if not _aplicar_vereda_en_via(seleccion, vereda_tmp_cfg):
+				return
 			vereda_editando = false
 			vereda_tmp_cfg.clear()
 			_preview_vereda_mesh.hide()
 			elegir(0))
+		var error_vial := Ciudad.TrazadoVial.validar(ciudad.vias[seleccion], vereda_tmp_cfg)
+		b_ap.disabled = not error_vial.is_empty()
+		b_ap.tooltip_text = error_vial
 		b_ap.custom_minimum_size.y = 30
 		b_ap.add_theme_font_size_override("font_size", 13)
 		var b_ca := boton(subbarra, "Cancelar", _cancelar_editor_veredas)
 		b_ca.custom_minimum_size.y = 30
 		b_ca.add_theme_font_size_override("font_size", 13)
-		detalle.text = "Previsualizando vereda en vía #%d · %s · %.1f m · %s" % [seleccion, lado_act, ancho_act, mat_act]
+		detalle.text = error_vial if error_vial else "Previsualizando vereda en vía #%d · %s · %.1f m · %s" % [seleccion, lado_act, ancho_act, mat_act]
+	estado_herramienta_cambiado.emit()
 
 func _alternar_cebras_via() -> void:
 	if seleccion <= 0 or not ciudad.vias.has(seleccion):
@@ -2593,6 +2724,11 @@ func resumen() -> void:
 		if o.clase=="via":
 			estado.text = _descripcion(o)
 			detalle.text = "%s #%d · %.1f m · %d cruces · máx. 5 m %.1f %%"%[o.tipo,o.id,o.largo,o.cortes.size(),100*o.pendiente]
+			var acera := Ciudad.TrazadoVial.acera(o)
+			for lado: float in [-1.0, 1.0]:
+				if Ciudad.TrazadoVial.ancho_efectivo(o, acera, lado) + 0.01 < Ciudad.TrazadoVial.ancho_lado(acera, lado):
+					detalle.text += " · Vereda ajustada al radio de la vía guardada"
+					break
 			if ciudad.red.avisos.has(o.id):
 				detalle.text += " · "+ciudad.red.avisos[o.id]
 			if is_instance_valid(cierre) and cierre.is_inside_tree():
@@ -2685,8 +2821,10 @@ func prever(p: Vector2) -> void:
 		linea(g,cursor-Vector2.DOWN,cursor+Vector2.DOWN,.15)
 		detalle.text = tipo+" · Inicio"
 		if inicio.is_finite():
-			propuesta = ciudad.trazar(inicio,cursor,tipo,control,false,_perfil(),inversa)
+			var cfg := _acera_miniatura(Ciudad.perfil_vial(tipo, _perfil(), inversa))
+			propuesta = ciudad.trazar(inicio, cursor, tipo, control, false, _perfil(), inversa, cfg)
 			error = propuesta.error
+			_programar_preview_vial(propuesta)
 			if not error:
 				dibujar_via(g,propuesta)
 			else:
@@ -2697,7 +2835,9 @@ func prever(p: Vector2) -> void:
 				marcas.mesh = g.malla()
 				marcas.show()
 				return
-			detalle.text = "%s · %s · %.1f m · máx. %.1f %% · media %.1f %% · ajuste vertical ≈ %.2f m · %d enlaces"%[tipo,"Control" if curva and not control.is_finite() else ("tierra" if tipo=="Tierra" else "asfalto"),propuesta.largo,100*propuesta.pendiente,100*propuesta.media,propuesta.nivelacion,propuesta.conexiones]
+			detalle.text = "%s \u00b7 %.1f m de largo \u00b7 %.1f m de calzada \u00b7 pendiente m\u00e1x. %.1f %% \u00b7 %d enlaces" % [
+				"Control" if curva and not control.is_finite() else tipo,
+				propuesta.largo, propuesta.calzada, 100 * propuesta.pendiente, propuesta.conexiones]
 	else:
 		if modo == 5 and tipo == "P11" and not Ciudad.MODELOS.has("P11"):
 			propuesta = _proponer_p11_local(p)
@@ -3059,75 +3199,67 @@ func _prever_extra(p: Vector2, g: Geo) -> void:
 	marcas.mesh = g.malla()
 	marcas.show()
 
-func dibujar_via(g: Geo,v: Dictionary) -> void:
-	var c: Curve2D = v.get("curva")
-	if not c or c.point_count<2 or not is_finite(c.get_baked_length()) or c.get_baked_length()<.05:
+func _ocultar_preview_vial() -> void:
+	_temporizador_vial.stop()
+	_preview_calzada.hide()
+	_preview_vereda_mesh.hide()
+
+
+func _programar_preview_vial(v: Dictionary) -> void:
+	_ocultar_preview_vial()
+	if not v.error:
+		_temporizador_vial.start()
+
+
+func _resolver_preview_vial() -> void:
+	if modo == 1 and inicio.is_finite() and not propuesta.is_empty() and is_visible_in_tree():
+		_previsualizar_via(propuesta)
+
+
+func _previsualizar_via(v: Dictionary) -> void:
+	_preview_calzada.hide()
+	_preview_vereda_mesh.hide()
+	if v.error or not v.has("curva"):
 		return
-	var largo_v: float = float(v.largo)
-	var semi_ancho: float = float(v.ancho) * 0.5
-	# Muestreo adaptativo según curvatura y desnivel: ahorra vértices en rectas largas como vía 0.
-	var estaciones: Array[float] = [0.0]
-	var s_cur := 0.0
-	var dir_prev := c.sample_baked(0.0).direction_to(c.sample_baked(minf(largo_v, 1.0)))
-	var h_prev: float = juego.mapa.altura(c.sample_baked(0.0).x, c.sample_baked(0.0).y)
-	while s_cur < largo_v - 0.1:
-		var s_test := minf(largo_v, s_cur + 4.5)
-		var p_test := c.sample_baked(s_test)
-		var d_test := c.sample_baked(maxf(0.0, s_test - 0.8)).direction_to(c.sample_baked(minf(largo_v, s_test + 0.8)))
-		var h_test: float = juego.mapa.altura(p_test.x, p_test.y)
-		var curva_alta := absf(dir_prev.angle_to(d_test)) > 0.055 or absf(h_test - h_prev) > 0.22
-		var paso_s := 1.8 if curva_alta else 4.5
-		var s_sig := minf(largo_v, s_cur + paso_s)
-		if s_sig - s_cur < 0.1:
-			break
-		estaciones.append(s_sig)
-		var p_sig := c.sample_baked(s_sig)
-		dir_prev = c.sample_baked(maxf(0.0, s_sig - 0.8)).direction_to(c.sample_baked(minf(largo_v, s_sig + 0.8)))
-		h_prev = juego.mapa.altura(p_sig.x, p_sig.y)
-		s_cur = s_sig
-	if estaciones.back() < largo_v - 0.05:
-		estaciones.append(largo_v)
-	var col_borde := Color("7fd2c4")
-	var prev_izq_in := Vector3.ZERO
-	var prev_izq_out := Vector3.ZERO
-	var prev_der_in := Vector3.ZERO
-	var prev_der_out := Vector3.ZERO
-	for idx in estaciones.size():
-		var s_i := estaciones[idx]
-		var pt := c.sample_baked(s_i)
-		var p0 := c.sample_baked(maxf(0.0, s_i - 0.6))
-		var p1 := c.sample_baked(minf(largo_v, s_i + 0.6))
-		var tang := (p1 - p0).normalized()
-		if tang.length_squared() < 0.01:
-			tang = Vector2.RIGHT
-		var ort := tang.orthogonal()
-		var p_i := pt - ort * semi_ancho
-		var p_d := pt + ort * semi_ancho
-		var n_b := ort * 0.11
-		var a_i: Vector3 = juego.mapa.lugar(p_i.x - n_b.x, p_i.y - n_b.y) + Vector3.UP * 0.07
-		var b_i: Vector3 = juego.mapa.lugar(p_i.x + n_b.x, p_i.y + n_b.y) + Vector3.UP * 0.07
-		var a_d: Vector3 = juego.mapa.lugar(p_d.x - n_b.x, p_d.y - n_b.y) + Vector3.UP * 0.07
-		var b_d: Vector3 = juego.mapa.lugar(p_d.x + n_b.x, p_d.y + n_b.y) + Vector3.UP * 0.07
-		if idx > 0:
-			g.cara(prev_izq_in, prev_izq_out, b_i, a_i, col_borde, Vector3.UP)
-			g.cara(prev_der_in, prev_der_out, b_d, a_d, col_borde, Vector3.UP)
-		prev_izq_in = a_i
-		prev_izq_out = b_i
-		prev_der_in = a_d
-		prev_der_out = b_d
-	# Cada flecha sigue la tangente y el mismo desplazamiento que su carril (espaciado adaptativo).
-	var paso_flecha := maxf(17.0, largo_v / 42.0)
-	var cantidad := maxi(1, ceili(largo_v / paso_flecha))
-	for i in cantidad:
-		var s: float = largo_v * (i + 0.5) / cantidad
-		var t := c.sample_baked(maxf(0.0, s - 0.5)).direction_to(c.sample_baked(minf(largo_v, s + 0.5)))
-		for j in v.carriles:
-			var dir: Vector2 = t * v.sentidos[j]
-			var p: Vector2 = c.sample_baked(s) - dir.orthogonal() * v.laterales[j]
-			var r := minf(1.65, largo_v * 0.21)
-			linea(g, p - dir * r, p + dir * r, 0.14)
-			for lado: int in [-1, 1]:
-				linea(g, p + dir * r, p + dir * r - dir.rotated(0.57 * lado) * r, 0.15)
+	var red := ciudad.red_previa(v)
+	var altura := obras.altura_previa(v)
+	var g := Geo.new()
+	var curva_vial: Curve2D = v.curva
+	var estaciones := Ciudad.TrazadoVial.estaciones(curva_vial, [], altura)
+	var mitad := float(v.calzada) * 0.5
+	var previa: Array[Vector3] = []
+	for estacion: float in estaciones:
+		var m := Ciudad.TrazadoVial.marco(curva_vial, estacion)
+		var perfil: Array[Vector3] = []
+		for lado: float in [-1.0, 1.0]:
+			var p := m[0] + m[2] * (mitad * lado)
+			perfil.append(Vector3(p.x, float(altura.call(p)) + 0.04, p.y))
+		if not previa.is_empty():
+			g.cara(previa[0], previa[1], perfil[1], perfil[0], Color.WHITE, Vector3.UP)
+		previa = perfil
+	if not g.puntos.is_empty():
+		_preview_calzada.mesh = g.malla()
+		_preview_calzada.show()
+	var malla := veredas.presentar_preview(ciudad, v, v.acera_cfg, red, altura, _preview_vereda_mesh)
+	_preview_vereda_mesh.mesh = malla
+	_preview_vereda_mesh.show()
+
+
+func dibujar_via(g: Geo, v: Dictionary) -> void:
+	var c: Curve2D = v.get("curva")
+	if not c or c.point_count < 2 or c.get_baked_length() < 0.05:
+		return
+	var estaciones := Ciudad.TrazadoVial.estaciones(c, [], ciudad.altura)
+	for lado: float in [-1.0, 1.0]:
+		var previo := Vector2.INF
+		for estacion: float in estaciones:
+			var seccion := Ciudad.TrazadoVial.seccion(v, estacion, lado, ciudad.altura)
+			var borde: Vector2 = seccion.borde_vereda
+			if float(seccion.ancho_vereda) <= 0.0:
+				borde += seccion.normal * float(v.berma)
+			if previo.is_finite():
+				linea(g, previo, borde, 0.08)
+			previo = borde
 
 func red() -> void:
 	if not guias.visible:
@@ -3184,6 +3316,9 @@ func cambio(o: Dictionary,alta: bool) -> void:
 	if guias.visible:
 		red()
 	if o.clase=="via":
+		veredas.invalidar_area(ciudad, o.caja)
+		if not alta and ciudad.vias.has(o.id):
+			return
 		if not alta and seleccion==o.id and not ciudad.vias.has(o.id):
 			seleccion = -1
 		refrescar_capas_urbanas()
@@ -3212,6 +3347,7 @@ func cambio(o: Dictionary,alta: bool) -> void:
 
 func _actualizar_acceso(o: Dictionary) -> void:
 	if o.clase=="obra":
+		veredas.invalidar_area(ciudad, Rect2(o.p, Vector2.ZERO).grow((o.tam as Vector2).length()))
 		mostrar(o)
 
 func _franja_terreno(g: Geo, a: Vector2, b: Vector2, semiancho: float, col_base: Color, con_bordillo := true) -> void:

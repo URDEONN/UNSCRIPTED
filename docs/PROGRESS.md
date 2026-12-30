@@ -10,6 +10,14 @@ La [guía de integración](INTEGRACION_BUILDER_V3.md) identifica las ramas vial 
 
 Versión de prueba sobre `5dab916`. Incluye barrio aislado de diez viviendas, cercos editables, entrepisos, techos V5 y ajustes del constructor. La verificación en Windows y la galería ampliada quedaron registradas al retomar 02E.4.
 
+## Sprint 02E.1-A · Estabilización vial y construcción
+
+Cruces próximos con recorte conjunto, curvas y miniaturas revisadas, y gestor local de construcción. [Pruebas y mediciones](SPRINT_02E_1_A.md) y [contrato para otros módulos](CONTRATO_HERRAMIENTAS_02E_1.md).
+
+## Sprint 02E-A · Vialidad
+
+[Informe de implementación y pruebas](SPRINT_02E_A_VIAL.md).
+
 ## Sprint 02D · integración general
 
 Viviendas V3, vehículos V2, ambiente y conducción reunidos en la rama local de integración. [Informe de integración](INTEGRACION_02D.md).

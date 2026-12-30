@@ -14,6 +14,14 @@ Con la misma GPU, resolución y VSync desactivado, `render_02e3.gd` midió 1,21 
 
 Con Godot 4.8 disponible, ejecutar `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\Probar-02E3.ps1 -Opcion 2` para el barrio. Omitir `-Opcion 2` abre el menú. Las pruebas de conducción registraron 87 comprobaciones sin fallos y se probaron diez restauraciones del barrio en Linux. Las capturas se generan localmente con la opción 10, Git y Python 3.11.
 
+## Sprint 02E.1-A · Estabilización vial
+
+`tools/Probar-02E-Vial.ps1 -Modo Validar -Grafica` ejecuta la validación del proyecto, las probetas geométricas, la previsualización sobre terreno nivelado, las miniaturas, el laboratorio y la entrada con eventos de la escena jugable. Los modos `Capturas`, `Interaccion -Grafica` y `Benchmark` escriben la evidencia en `captures/02e_1_vial`. [Detalles y comandos](SPRINT_02E_1_A.md).
+
+## Sprint 02E-A · Vialidad
+
+[Informe de implementación y pruebas](SPRINT_02E_A_VIAL.md).
+
 ## Sprint 02D · integración general
 
 El lanzador con el argumento Validar corre las suites integradas. El informe incluye pruebas de guardado, evidencias gráficas y la comparación con 02C. [Informe de integración](INTEGRACION_02D.md).

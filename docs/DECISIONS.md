@@ -8,6 +8,14 @@ Se fija `4643c43` como referencia para repetir las pruebas de arquitectura tras 
 
 El documento V2 incorpora cercos y admite lectura de V1. La conducción usa cajas por tramo y apoyos a cota de terreno, con subpasos adaptativos. El barrio emplea el controlador normal y guarda en `user://02e3/`.
 
+## Sprint 02E.1-A · Estabilización vial
+
+La superficie de veredas se obtiene por diferencia contra las calzadas y los pavimentos de encuentro. El recorte queda en la geometría visual y conserva los identificadores, carriles y reglas de circulación de la red. La escena jugable mantiene el gestor de construcción como nodo local y le entrega los eventos libres de la GUI. [Contrato](CONTRATO_HERRAMIENTAS_02E_1.md).
+
+## Sprint 02E-A · Vialidad
+
+[Informe de implementación y pruebas](SPRINT_02E_A_VIAL.md).
+
 ## Sprint 02D · integración general
 
 Se preservan los tres historiales. La colisión de cercos sigue el avance de obra y los cristales usan el mismo campo de nubes que las carrocerías. [Informe de integración](INTEGRACION_02D.md).

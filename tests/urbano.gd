@@ -85,7 +85,10 @@ func probar() -> void:
 	e.prever(Vector2(17.4,27.1))
 	validar(e.cursor==Vector2(17,27),"cuadrícula opcional")
 	tecla(KEY_M)
-	clic(e.get_global_rect().get_center())
+	await process_frame
+	await process_frame
+	var boton_ambos := e.subbarra.get_child(0) as Button
+	clic(boton_ambos.get_global_transform_with_canvas() * (boton_ambos.size * 0.5))
 	validar(not e.inicio.is_finite(),"clic de interfaz")
 	clic(pantalla(Vector2(0,3)))
 	validar(e.inicio.is_finite(),"inicio desde pantalla")

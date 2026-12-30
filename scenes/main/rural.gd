@@ -8,7 +8,11 @@ const Transito = preload("res://simulation/vehicles/transito.gd")
 const Lab = preload("res://ui/environment_lab.gd")
 const Captura = preload("res://core/persistence/captura.gd")
 const Barrio = preload("res://simulation/urbanismo/barrio.gd")
+const GestorHerramientasConstruccion = preload("res://world/urbanismo/herramientas/gestor_herramientas_construccion.gd")
+const ProyeccionTerreno = preload("res://world/urbanismo/herramientas/proyeccion_terreno.gd")
+const EditorOriginal = preload("res://world/urbanismo/herramientas/editor_original.gd")
 var editor := preload("res://ui/urbanismo.gd").new()
+var gestor_herramientas := GestorHerramientasConstruccion.new()
 @export var barrio := false
 @export var integracion := false
 @export var expansion := false
@@ -147,6 +151,13 @@ func _ready() -> void:
 	editor.montar(self)
 	mando_tiempo.montar(self)
 	menu.montar(self)
+	add_child(gestor_herramientas)
+	gestor_herramientas.configurar(_contexto_construccion)
+	gestor_herramientas.registrar(GestorHerramientasConstruccion.VIAL, EditorOriginal.new(editor))
+	gestor_herramientas.mensaje_estado.connect(_mensaje_construccion)
+	gestor_herramientas.herramienta_cambiada.connect(editor.sincronizar_barra_construccion)
+	menu.visibility_changed.connect(_sincronizar_herramientas)
+	lab.visibility_changed.connect(_sincronizar_herramientas)
 	preferencias.aplicar(self)
 	get_viewport().size_changed.connect(preferencias.escalar.bind(get_window()))
 	if abrir_lab:
@@ -234,6 +245,7 @@ func restaurar(preparado: Dictionary) -> void:
 	estadisticas()
 
 func generar(preparado := {}) -> void:
+	gestor_herramientas.suspender(&"cambio_mundo", true)
 	seleccionado = -1
 	_foco_altura = INF
 	if terreno.is_inside_tree():
@@ -271,6 +283,7 @@ func generar(preparado := {}) -> void:
 	if trafico and trafico.desvio and diagnostico:
 		diagnostico.datos.compartir(trafico.desvio.demanda)
 	capa(guias.modo)
+	gestor_herramientas.suspender(&"cambio_mundo", false)
 
 
 func reiniciar() -> void:
@@ -451,10 +464,9 @@ func _notification(what: int) -> void:
 
 
 func _seleccionar(pos: Vector2) -> bool:
-	var rect := lienzo.get_global_rect()
-	if not rect.has_point(pos):
+	var uv := ProyeccionTerreno.coordenadas_mundo(pos, lienzo, mundo)
+	if not uv.is_finite():
 		return false
-	var uv := (pos-rect.position)/rect.size*Vector2(mundo.size)
 	var previa := seleccionado
 	seleccionado = flota.elegir(camara,uv)
 	if seleccionado<0:
@@ -526,6 +538,7 @@ func _conducir() -> void:
 	pausa_previa = pausado
 	pausado = false
 	interfaz_previa = interfaz.visible
+	gestor_herramientas.suspender(&"conduccion", true)
 	visibilidad(false)
 	menu.aviso.hide()
 	cursor_previo = get_viewport().get_mouse_position()
@@ -580,6 +593,7 @@ func _abandonar() -> void:
 	if raton_previo==Input.MOUSE_MODE_VISIBLE:
 		get_viewport().warp_mouse(cursor_previo)
 	visibilidad(interfaz_previa)
+	gestor_herramientas.suspender(&"conduccion", false)
 	pausado = pausa_previa
 	mando_tiempo.actualizar()
 	menu.cambios = true
@@ -590,6 +604,9 @@ func _abandonar() -> void:
 # Capturar antes de la GUI para que Espacio, R y los clics nunca lleguen al editor.
 func _input(e: InputEvent) -> void:
 	if not trafico or not trafico.conductor:
+		# También llega si la liberación la recibe un panel.
+		if e.is_action_released("arrastre"):
+			camara.arrastrando = false
 		return
 	get_viewport().set_input_as_handled()
 	if e.is_action_pressed("conducir") or e.is_action_pressed("salir"):
@@ -628,22 +645,34 @@ func _unhandled_input(e: InputEvent) -> void:
 		return
 	if menu.visible and not e.is_action_pressed("salir"):
 		return
+	if not menu.visible and not lab.visible:
+		var foco_gui := get_viewport().gui_get_focus_owner()
+		if e is InputEventKey and (foco_gui is LineEdit or foco_gui is TextEdit):
+			return
+		if e is InputEventKey and e.pressed and not e.echo and e.keycode == KEY_B:
+			editor.abrir()
+			get_viewport().set_input_as_handled()
+			return
+		if gestor_herramientas.procesar_evento(e):
+			var inspeccion_original := gestor_herramientas.herramienta_activa() == GestorHerramientasConstruccion.VIAL and editor.modo == 0
+			if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT and seleccionado >= 0 and not inspeccion_original:
+				seleccionado = -1
+				if menu.aviso.text.ends_with("F para conducir"):
+					menu.aviso.hide()
+			get_viewport().set_input_as_handled()
+			return
 	if not menu.visible and not lab.visible and not get_viewport().gui_get_focus_owner() is LineEdit:
 		if e.is_action_pressed("conducir") and seleccionado>=0:
 			_conducir()
 			get_viewport().set_input_as_handled()
 			return
-		if e is InputEventMouseButton and e.pressed and e.button_index==MOUSE_BUTTON_LEFT:
-			if (not editor.is_visible_in_tree() or editor.modo==0) and _seleccionar(e.position):
+		if e is InputEventMouseButton and e.pressed and not e.double_click and e.button_index==MOUSE_BUTTON_LEFT:
+			if _seleccionar(e.position):
 				get_viewport().set_input_as_handled()
 				return
 	if urbano and e is InputEventKey and e.keycode in [KEY_F10,KEY_F11,KEY_F12]:
 		patron.accion(e)
 		return
-	if not menu.visible and not lab.visible and editor.entrada(e):
-		return
-	if e.is_action_released("arrastre"):
-		camara.arrastrando = false
 	if lab.visible and e is InputEventMouse and lab.get_global_rect().has_point(e.position):
 		return
 	if e.is_action_pressed("arrastre"):
@@ -826,6 +855,7 @@ func alternar_lab() -> void:
 
 func visibilidad(activa: bool) -> void:
 	interfaz.visible = activa
+	_sincronizar_herramientas()
 	guias.visible = activa
 	if editor.is_inside_tree():
 		editor.actualizar_reticula()
@@ -836,6 +866,61 @@ func visibilidad(activa: bool) -> void:
 			editor.marcas.hide()
 			editor.fantasma.hide()
 	terreno.material.set_shader_parameter("depurar",guias.modo if activa else 0)
+
+
+func _sincronizar_herramientas() -> void:
+	gestor_herramientas.suspender(&"interfaz", not interfaz.visible or menu.visible or lab.visible)
+
+
+func _contexto_construccion() -> Dictionary:
+	return {
+		mundo = mundo, camara = mundo.get_camera_3d(), terreno = terreno, interfaz = interfaz,
+		proyectar_cursor = proyectar_cursor_construccion, altura_terreno = _altura_construccion,
+		proveedor_parcelas = _parcelas_construccion, proveedor_accesos = _accesos_construccion
+	}
+
+
+func proyectar_cursor_construccion(posicion: Vector2) -> Dictionary:
+	var radio := float(Comarca.RADIO)
+	return ProyeccionTerreno.proyectar(posicion, lienzo, mundo, _altura_construccion, Rect2(-radio, -radio, radio * 2.0, radio * 2.0))
+
+
+func _altura_construccion(posicion: Vector2) -> float:
+	return mapa.altura(posicion.x, posicion.y) if mapa != null else NAN
+
+
+func _parcelas_construccion() -> Array[Dictionary]:
+	var parcelas: Array[Dictionary] = []
+	for objeto: Dictionary in editor.ciudad.objetos.values():
+		if objeto.clase != "solar":
+			continue
+		var medio: Vector2 = objeto.tam * 0.5
+		var perimetro := PackedVector3Array()
+		for esquina: Vector2 in [-medio, Vector2(medio.x, -medio.y), medio, Vector2(-medio.x, medio.y)]:
+			var p: Vector2 = objeto.p + esquina.rotated(float(objeto.giro))
+			perimetro.append(Vector3(p.x, _altura_construccion(p), p.y))
+		parcelas.append({id = int(objeto.id), perimetro = perimetro})
+	return parcelas
+
+
+func _accesos_construccion() -> Array[Dictionary]:
+	var accesos: Array[Dictionary] = []
+	for objeto: Dictionary in editor.ciudad.objetos.values():
+		if not objeto.get("acceso") is Vector2 or not objeto.get("frente") is Vector2:
+			continue
+		var acceso: Vector2 = objeto.acceso
+		var frente: Vector2 = objeto.frente
+		accesos.append({
+			id = int(objeto.id), via = int(objeto.get("via", -1)),
+			posicion = Vector3(acceso.x, _altura_construccion(acceso), acceso.y),
+			frente = Vector3(frente.x, _altura_construccion(frente), frente.y)
+		})
+	return accesos
+
+
+func _mensaje_construccion(id: StringName, texto: String, _nivel: String) -> void:
+	if id != GestorHerramientasConstruccion.VIAL:
+		menu.notificar(texto)
 
 
 func guardar() -> void:

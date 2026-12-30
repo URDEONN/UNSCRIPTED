@@ -1,4 +1,6 @@
 extends RefCounted
+
+const TrazadoVial = preload("res://world/urbanismo/vial_02e/trazado.gd")
 ## XZ en metros. El historial guarda altas, bajas y conversiones por trazado. Las aristas se derivan de las vías.
 signal cambio(objeto: Dictionary, alta: bool)
 signal etapa(obra: Dictionary)
@@ -49,6 +51,7 @@ const CLASES := {
 	"P01":"Pública","P02":"Pública","P03":"Pública","P04":"Pública","P05":"Pública","P06":"Pública","P07":"Pública","P08":"Pública","P09":"Pública","P10":"Pública"
 }
 signal acceso_modificado(o: Dictionary)
+signal acera_modificada(via: Dictionary)
 signal detalle_modificado
 var controles_cruce := {}
 var senales := {}
@@ -151,7 +154,8 @@ func dict_via(c: Curve2D,tipo: String,id: int,perfil := "doble",inversa := false
 	var v := perfil_vial(tipo,perfil,inversa)
 	if v.is_empty():
 		return {error="Perfil incompatible con la superficie o el sentido"}
-	v.merge({id=id,clase="via",curva=c,largo=c.get_baked_length(),caja=caja.grow(maxf(7.,v.ancho*.5+2.)),
+	var radios := Vector2(INF, INF) if id == 0 else TrazadoVial.radios_interiores(c)
+	v.merge({id=id,clase="via",curva=c,largo=c.get_baked_length(),radios_borde=radios,caja=caja.grow(maxf(7.,v.calzada*.5+4.1)),
 		control=Vector2.INF,media=0.,nivelacion=0.,conexiones=0,cortes={},pendiente=0.,
 		error="",aviso="",revision=revision,tramos=[],estado="Abierta",
 		acera_cfg=acera_defecto(tipo,perfil)})
@@ -173,7 +177,14 @@ func cerca(p: Vector2) -> Dictionary:
 func altura(p: Vector2) -> float:
 	return mapa.altura(p.x,p.y)
 
-func trazar(a: Vector2,b: Vector2,tipo := "Calle",control := Vector2.INF,recuperando := false,perfil := "doble",inversa := false) -> Dictionary:
+## Borde de la calzada, borde exterior y altura en metros sobre una via existente.
+func seccion_vial(id: int, estacion: float, lado: float) -> Dictionary:
+	if not vias.has(id) or not is_finite(estacion) or not is_finite(lado):
+		return {}
+	return TrazadoVial.seccion(vias[id], clampf(estacion, 0.0, float(vias[id].largo)), lado, altura)
+
+
+func trazar(a: Vector2,b: Vector2,tipo := "Calle",control := Vector2.INF,recuperando := false,perfil := "doble",inversa := false,cfg_acera := {},asas_guardadas: Array = []) -> Dictionary:
 	if not PERFILES.has(tipo) or not a.is_finite() or not b.is_finite() or (control!=Vector2.INF and not control.is_finite()):
 		return {error="Geometría inválida"}
 	var largo := a.distance_to(b)
@@ -182,19 +193,33 @@ func trazar(a: Vector2,b: Vector2,tipo := "Calle",control := Vector2.INF,recuper
 	for p: Vector2 in [a,b,control] if control.is_finite() else [a,b]:
 		if p.abs().x>512. or p.abs().y>512.:
 			return {error="Fuera del mapa"}
-	if control.is_finite() and (control.distance_to(a)<.05 or control.distance_to(b)<.05 or absf((a-control).angle_to(b-control))<sqrt(.7)):
+	if control.is_finite() and (control.distance_to(a)<.05 or control.distance_to(b)<.05):
 		return {error="Separa el control de los extremos de la curva"}
 	var c := Curve2D.new()
 	c.bake_interval = .5
 	c.add_point(a)
 	c.add_point(b)
-	if control!=Vector2.INF:
-		c.set_point_out(0,(control-a)*2/3)
-		c.set_point_in(1,(control-b)*2/3)
+	if control.is_finite():
+		var salida := (control - a) * (2.0 / 3.0)
+		var entrada := (control - b) * (2.0 / 3.0)
+		c.set_point_out(0, salida)
+		c.set_point_in(1, entrada)
+		if recuperando and asas_guardadas.size() == 2:
+			c.set_point_out(0, asas_guardadas[0])
+			c.set_point_in(1, asas_guardadas[1])
+		elif not recuperando:
+			var ajustada := c.duplicate() as Curve2D
+			ajustada.set_point_out(0, _asa_continua(a, salida))
+			ajustada.set_point_in(1, _asa_continua(b, entrada))
+			if ajustada.get_point_out(0) != salida or ajustada.get_point_in(1) != entrada:
+				var candidata := dict_via(ajustada, tipo, siguiente, perfil, inversa)
+				if not candidata.get("error", "") and TrazadoVial.validar(candidata, cfg_acera).is_empty():
+					c = ajustada
 	var v := dict_via(c,tipo,siguiente,perfil,inversa)
 	if v.error:
 		return v
 	v.control = control
+	v.acera_cfg = TrazadoVial.acera(v, cfg_acera)
 	for extremo: Vector2 in [a,b]:
 		if cerca(extremo).d<=.35:
 			v.conexiones += 1
@@ -223,18 +248,38 @@ func trazar(a: Vector2,b: Vector2,tipo := "Calle",control := Vector2.INF,recuper
 			var ref := cerca(p)
 			if ref.d<minf(4.,(vias[ref.id].ancho+v.ancho)*.5-.01) and absf(ref.t.dot((p-q).normalized()))>.86 and not (ref.id>0 and (ref.s<.05 or ref.s>vias[ref.id].largo-.05) and ref.d>2.8):
 				v.error = "Calzada superpuesta"
-		if i>=3 and i<v.largo-3:
-			var u := p-c.sample_baked(i-3)
-			var w := c.sample_baked(i+3)-p
-			if absf(u.angle_to(w))>.51:
-				v.error = "Curva demasiado cerrada"
 	for extremo: Vector2 in [a,b]:
 		var r := cerca(extremo)
 		if not recuperando and r.d>.35 and r.d<minf(5.,(vias[r.id].ancho+v.ancho)*.5-.01):
 			v.error = "Une el extremo al eje de la vía"
 	if not v.error and not recuperando:
-		v.error = _validar_cortes(v)
+		v.error = TrazadoVial.validar(v)
+		if not v.error:
+			v.error = _validar_cortes(v)
 	return v
+
+func _asa_continua(extremo: Vector2, asa: Vector2) -> Vector2:
+	var elegida := asa
+	var coincidencias := 0
+	const UMBRAL := 0.933 # 21° entre la continuación y el asa propuesta.
+	for via: Dictionary in vias.values():
+		var curva: Curve2D = via.curva
+		if not (via.caja as Rect2).has_point(extremo) or TrazadoVial.cerrada(curva):
+			continue
+		var s := curva.get_closest_offset(extremo)
+		if curva.sample_baked(s).distance_to(extremo) > 0.35:
+			continue
+		coincidencias += 1
+		var inicio_via := s <= 0.35
+		if not inicio_via and s < float(via.largo) - 0.35:
+			continue
+		var tangente := TrazadoVial.marco(curva, 0.0 if inicio_via else float(via.largo))[1]
+		if inicio_via:
+			tangente = -tangente
+		if asa.normalized().dot(tangente) > UMBRAL:
+			elegida = tangente * asa.length()
+	return elegida if coincidencias == 1 else asa
+
 
 func _validar_cortes(v: Dictionary) -> String:
 	var estaciones := [0.,v.largo]
@@ -404,21 +449,30 @@ static func plazas_edificio(o: Dictionary, vias: Dictionary = {}) -> Array[Dicti
 
 static func acera_defecto(tipo: String, perfil := "doble") -> Dictionary:
 	if tipo=="Calle":
-		return {lado="ambos",ancho=ACERA*.5 if perfil=="unica" else ACERA,franja_verde=false}
-	return {lado="ninguno",ancho=0.,franja_verde=false}
+		return {lado="ambos",ancho=ACERA*.5 if perfil=="unica" else ACERA,franja_verde=false,material="hormigon"}
+	return {lado="ninguno",ancho=0.,franja_verde=false,material="hormigon"}
 
 func configurar_acera(via_id: int, cfg: Dictionary) -> bool:
-	if not vias.has(via_id) or via_id<=0:
+	if not vias.has(via_id) or via_id <= 0:
 		return false
-	var v: Dictionary = vias[via_id]
-	var lado: String = str(cfg.get("lado","ambos"))
-	if lado not in ["ambos","izquierda","derecha","ninguno"]:
+	var via: Dictionary = vias[via_id]
+	var anterior := TrazadoVial.acera(via)
+	var nueva := TrazadoVial.acera(via, cfg)
+	if TrazadoVial.validar(via, nueva):
 		return false
-	var ancho_a: float = clampf(float(cfg.get("ancho",ACERA)),0.,3.0)
-	v.acera_cfg = {lado=lado,ancho=0. if lado=="ninguno" else ancho_a,franja_verde=bool(cfg.get("franja_verde",false))}
-	revision += 1
-	detalle_modificado.emit()
+	if nueva != anterior:
+		_registrar({id = via_id, clase = "acera", cfg = nueva}, true,
+			{id = via_id, clase = "acera", cfg = anterior})
 	return true
+
+
+func _aplicar_acera(operacion: Dictionary) -> void:
+	var via: Dictionary = vias[operacion.id]
+	via.acera_cfg = operacion.cfg.duplicate()
+	revision += 1
+	acera_modificada.emit(via)
+	detalle_modificado.emit()
+
 
 func configurar_cruce(nodo: Vector2i, cfg: Dictionary) -> bool:
 	var tipo_c: String = str(cfg.get("tipo","ninguno"))
@@ -817,12 +871,16 @@ func convertir(id: int,tipo: String,perfil: String,inversa := false) -> Dictiona
 	nueva.cortes = base.cortes.duplicate()
 	nueva.tramos = base.tramos.duplicate()
 	nueva.conversion = true
+	if tipo == base.tipo:
+		nueva.acera_cfg = TrazadoVial.acera(base)
 	if tipo==base.tipo and perfil==base.perfil and inversa==base.inversa:
 		nueva.error = "Esta vía ya tiene ese perfil"
 	elif ocupacion.is_valid() and ocupacion.call(id):
 		nueva.error = OCUPADA
 	elif nueva.ancho>base.ancho:
 		nueva.error = _validar_ampliacion(nueva)
+	if not nueva.error:
+		nueva.error = TrazadoVial.validar(nueva)
 	if not nueva.error:
 		nueva.error = _validar_red(nueva)
 	return nueva
@@ -930,7 +988,9 @@ func _registrar(o: Dictionary,alta: bool,anterior := {}) -> void:
 	historial.append([o,alta] if anterior.is_empty() else [o,alta,anterior])
 	if historial.size()>30:
 		historial.pop_front()
-	if anterior.is_empty():
+	if o.clase == "acera":
+		_aplicar_acera(o)
+	elif anterior.is_empty():
 		_aplicar(o,alta)
 	else:
 		_reemplazar(o)
@@ -955,6 +1015,11 @@ func revertir(rehacer := false) -> void:
 	var destino := historial if rehacer else futuros
 	if not origen.is_empty():
 		var paso: Array = origen.back()
+		if paso[0].clase == "acera":
+			origen.pop_back()
+			destino.append(paso)
+			_aplicar_acera(paso[0] if rehacer else paso[2])
+			return
 		var conversion := paso.size()==3
 		if (conversion or bool(paso[1])!=rehacer) and ocupacion.is_valid() and ocupacion.call(paso[0].id):
 			return
@@ -1055,20 +1120,47 @@ func _dividir(v: Dictionary) -> void:
 			inicio=estaciones[a],fin=estaciones[b],desde=a,hasta=b,largo=b-a,
 			cotas=Vector2(altura(inicio),altura(fin))})
 
-func _conectar(a: Dictionary,b: Dictionary) -> void:
-	for q: Vector2 in _encuentros(a,b):
-		var k := Vector2i(q.round())
-		for curva: Curve2D in [a.curva,b.curva]:
-			for extremo: Vector2 in [curva.sample_baked(0),curva.sample_baked(curva.get_baked_length())]:
-				if extremo.distance_to(q)<.6:
-					k = Vector2i(extremo.round())
-		if not nodos.has(k):
-			nodos[k] = {}
-		for v: Dictionary in [a,b]:
-			var d: float = v.curva.get_closest_offset(q)
-			var corte: float = 0 if d<.6 else (v.largo if d>v.largo-.6 else d)
-			nodos[k][v.id] = corte
-			v.cortes[k] = corte
+func red_previa(v: Dictionary) -> Dictionary:
+	var candidatas := vias.duplicate()
+	var uniones := nodos.duplicate(true)
+	var via := v.duplicate()
+	via.cortes = v.cortes.duplicate()
+	candidatas[v.id] = via
+	if v.get("conversion", false):
+		return {vias = candidatas, nodos = uniones}
+	for otra: Dictionary in vias.values():
+		if otra.id == via.id or not (via.caja as Rect2).intersects(otra.caja):
+			continue
+		var puntos := _encuentros(via, otra)
+		if puntos.is_empty():
+			continue
+		var vecina := otra.duplicate()
+		vecina.cortes = otra.cortes.duplicate()
+		candidatas[otra.id] = vecina
+		for p: Vector2 in puntos:
+			_registrar_cruce(via, vecina, p, uniones)
+	return {vias = candidatas, nodos = uniones}
+
+
+func _conectar(a: Dictionary, b: Dictionary) -> void:
+	for q: Vector2 in _encuentros(a, b):
+		_registrar_cruce(a, b, q, nodos)
+
+
+func _registrar_cruce(a: Dictionary, b: Dictionary, q: Vector2, uniones: Dictionary) -> void:
+	var nodo := Vector2i(q.round())
+	for curva: Curve2D in [a.curva, b.curva]:
+		for extremo: Vector2 in [curva.sample_baked(0), curva.sample_baked(curva.get_baked_length())]:
+			if extremo.distance_to(q) < 0.6:
+				nodo = Vector2i(extremo.round())
+	if not uniones.has(nodo):
+		uniones[nodo] = {}
+	for via: Dictionary in [a, b]:
+		var s: float = via.curva.get_closest_offset(q)
+		var corte: float = 0.0 if s < 0.6 else (via.largo if s > via.largo - 0.6 else s)
+		uniones[nodo][via.id] = corte
+		via.cortes[nodo] = corte
+
 
 func _encuentros(a: Dictionary,b: Dictionary) -> PackedVector2Array:
 	var puntos := PackedVector2Array()

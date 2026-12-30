@@ -1,6 +1,7 @@
 extends RefCounted
 ## Contribuciones dispersas por vértice. Se recalculan desde la altura original.
 const Ciudad = preload("res://simulation/urbanismo/ciudad.gd")
+const Trazado = preload("res://world/urbanismo/vial_02e/trazado.gd")
 const CatEdif = preload("res://simulation/urbanismo/catalogo_edificios.gd")
 var ciudad: Ciudad
 var terreno: Node3D
@@ -19,6 +20,7 @@ func _init(c: Ciudad,t: Node3D,b: Node3D) -> void:
 	original = c.mapa.altitudes.duplicate()
 	c.cambio.connect(aplicar)
 	c.acceso_modificado.connect(reconectar)
+	c.acera_modificada.connect(actualizar_acera)
 
 func reconectar(o: Dictionary) -> void:
 	aplicar(o,false)
@@ -37,18 +39,9 @@ func aplicar(o: Dictionary,alta: bool) -> void:
 			if alta:
 				var capa := Vector4.ZERO # altura, peso, distancia al eje, estación o clase de obra
 				if via:
-					var c: Curve2D = o.curva
-					var s := c.get_closest_offset(p)
-					var d := p.distance_to(c.sample_baked(s))
-					var limite := maxf(7.,o.ancho*.5+2.)
-					if d>limite:
+					capa = _capa_via(o, p, k)
+					if capa.w < 0.0:
 						continue
-					for i in [-4,-2,0,2,4]:
-						var q := c.sample_baked(s+i*float(ciudad.PERFILES[o.tipo][2])*.5)
-						capa.x += ciudad.mapa._muestra(original,q.x,q.y)*.2
-					capa.y = (1.-smoothstep(o.calzada*.5+.2,limite,d))*smoothstep(3.,8.,ciudad.mapa.distancias[k])
-					capa.z = d
-					capa.w = s
 				else:
 					var d := ciudad.distancia(o,p)
 					var var_o: int = int(o.get("variante", int(o.id) % 6))
@@ -138,11 +131,7 @@ func aplicar(o: Dictionary,alta: bool) -> void:
 			else:
 				continue
 			_combinar(k)
-			terreno.marcar(x,z)
-			for dz in [-1,1]:
-				for dx in [-1,1]:
-					var r := Vector2i(clampi(x+dx,-256,255),clampi(z+dz,-256,255))
-					regiones[Vector2i(floori(r.x/32.)*32,floori(r.y/32.)*32)] = true
+			_marcar(x, z)
 
 	tiempos["via_us" if via else "nivelacion_us"] += Time.get_ticks_usec()-inicio
 
@@ -157,13 +146,90 @@ func aplicar_terraformacion_vertices(vertices: Dictionary) -> void:
 		var z := floori(float(k) / 513.0) - 256
 		var x := (k % 513) - 256
 		_combinar(k)
-		terreno.marcar(x, z)
-		for dz in [-1, 1]:
-			for dx in [-1, 1]:
-				var r := Vector2i(clampi(x + dx, -256, 255), clampi(z + dz, -256, 255))
-				regiones[Vector2i(floori(r.x / 32.0) * 32, floori(r.y / 32.0) * 32)] = true
+		_marcar(x, z)
 	refrescar()
 	tiempos["nivelacion_us"] += Time.get_ticks_usec() - inicio
+
+
+func _capa_via(via: Dictionary, p: Vector2, k: int) -> Vector4:
+	var c: Curve2D = via.curva
+	var s := c.get_closest_offset(p)
+	var d := p.distance_to(c.sample_baked(s))
+	var limite := maxf(7.0, float(via.calzada) * 0.5 + 4.1)
+	if d > limite:
+		return Vector4(0.0, 0.0, 0.0, -3.0)
+	var h := 0.0
+	for i: int in [-4, -2, 0, 2, 4]:
+		var q := c.sample_baked(s + i * float(Ciudad.PERFILES[via.tipo][2]) * 0.5)
+		h += ciudad.mapa._muestra(original, q.x, q.y) * 0.2
+	var peso := (1.0 - smoothstep(float(via.calzada) * 0.5 + 0.2, limite, d)) * smoothstep(3.0, 8.0, ciudad.mapa.distancias[k])
+	return Vector4(h, peso, d, s)
+
+
+func altura_previa(via: Dictionary) -> Callable:
+	var caja: Rect2 = via.caja
+	var inferior := caja.position.floor()
+	var superior := caja.end.ceil()
+	var memoria := {}
+	return func(p: Vector2) -> float:
+		if not Rect2(inferior - Vector2.ONE, superior - inferior + Vector2.ONE * 2.0).has_point(p):
+			return ciudad.altura(p)
+		var q := p.clamp(Vector2(-256, -256), Vector2(255.999, 255.999))
+		var celda := Vector2i(q.floor())
+		var f := q - Vector2(celda)
+		var a := _altura_vertice_previa(celda, via, memoria)
+		var b := _altura_vertice_previa(celda + Vector2i.RIGHT, via, memoria)
+		var c := _altura_vertice_previa(celda + Vector2i.DOWN, via, memoria)
+		if f.x + f.y <= 1.0:
+			return a + (b - a) * f.x + (c - a) * f.y
+		var d := _altura_vertice_previa(celda + Vector2i.ONE, via, memoria)
+		return d + (c - d) * (1.0 - f.x) + (b - d) * (1.0 - f.y)
+
+
+func _altura_vertice_previa(p: Vector2i, via: Dictionary, memoria: Dictionary) -> float:
+	var k := (p.y + 256) * 513 + p.x + 256
+	if memoria.has(k):
+		return memoria[k]
+	var peso := 0.0
+	var suma := 0.0
+	var apoyo := INF
+	var aportes: Dictionary = capas.get(k, {})
+	for id: int in aportes:
+		if id == int(via.id):
+			continue
+		var parte: Vector4 = aportes[id]
+		if parte.w == -1.0 and parte.y > 0.999:
+			apoyo = parte.x
+		peso += parte.y
+		suma += parte.x * parte.y
+	if is_finite(apoyo):
+		memoria[k] = apoyo
+		return apoyo
+	var candidato := _capa_via(via, Vector2(p), k)
+	peso += candidato.y
+	suma += candidato.x * candidato.y
+	var h := lerpf(original[k], suma / peso, minf(peso, 1.0)) if peso > 0.0 else original[k]
+	memoria[k] = h
+	return h
+
+
+func actualizar_acera(via: Dictionary) -> void:
+	var caja: Rect2 = via.caja
+	for z in range(maxi(-256, floori(caja.position.y)), mini(256, ceili(caja.end.y)) + 1):
+		for x in range(maxi(-256, floori(caja.position.x)), mini(256, ceili(caja.end.x)) + 1):
+			var k := (z + 256) * 513 + x + 256
+			if capas.has(k) and capas[k].has(via.id):
+				_combinar(k)
+				_marcar(x, z)
+
+
+func _marcar(x: int, z: int) -> void:
+	terreno.marcar(x, z)
+	for dz: int in [-1, 1]:
+		for dx: int in [-1, 1]:
+			var r := Vector2i(clampi(x + dx, -256, 255), clampi(z + dz, -256, 255))
+			regiones[Vector2i(floori(r.x / 32.0) * 32, floori(r.y / 32.0) * 32)] = true
+
 
 func _combinar(k: int) -> void:
 	var h := original[k]
@@ -196,12 +262,22 @@ func _combinar(k: int) -> void:
 		var d: float = capa.z+RADIO_BASE-v.calzada*.5
 		if capa.z<v.ancho*.5+.8:
 			calzadas += 1
-		if capa.z<maxf(v.ancho*.5+.8,v.calzada*.5+2.3):
+		var acera: Dictionary = v.acera_cfg
+		var margen := float(v.calzada) * 0.5 + float(v.berma) + 0.55
+		if acera.lado != "ninguno" and capa.z <= margen + float(acera.ancho) + Trazado.FRANJA:
+			var eje: Curve2D = v.curva
+			var estacion := capa.w
+			var centro := eje.sample_baked(estacion)
+			var tangente := eje.sample_baked(estacion - 0.35).direction_to(eje.sample_baked(estacion + 0.35))
+			var lado := 1.0 if tangente.cross(p - centro) >= 0.0 else -1.0
+			margen = maxf(margen, float(v.calzada) * 0.5 + Trazado.ancho_efectivo(v, acera, lado) + 0.40)
+		if capa.z < margen:
 			bosque.exclusion[k] = true
 		if v.tipo=="Calle":
-			if d<perfil.x:
-				# Las calles urbanas renderizan veredas 3D reales en veredas.gd; ocultar banda 2D legacy para evitar z-fighting.
-				vereda = 0.0
+			# Una solera elevada oculta la transici?n subm?trica del asfalto
+			# interpolado sobre la cuadr?cula del terreno.
+			if str(acera.get("lado", "ninguno")) != "ninguno":
+				d -= 0.14
 			# Unión suave de calzadas de distinto ancho.
 			const RADIO := 1.65
 			var mezcla := maxf(0,RADIO-absf(perfil.x-d))
@@ -221,7 +297,7 @@ func _combinar(k: int) -> void:
 			elif v.tipo=="Ruta" and d<ruta:
 				ruta = d
 				berma = v.berma
-		if calzadas==1 and capa.z<v.ancho*.5+.8 and (v.tipo=="Ruta" or (v.tipo=="Calle" and v.perfil in ["par","unica"])):
+		if calzadas==1 and capa.z<v.ancho*.5+.8 and v.tipo=="Ruta":
 			marca = _pintura(v,p,capa.w)
 	if peso>0:
 		h = lerpf(h,suma/peso,minf(1,peso))

@@ -1,6 +1,7 @@
 extends RefCounted
 const Estilo = preload("res://ui/estilo_comarca.gd")
 const Ficha = preload("res://ui/previews/ficha.gd")
+const GestorConstruccion = preload("res://world/urbanismo/herramientas/gestor_herramientas_construccion.gd")
 const FORMAS := [
 	"cursor",
 	'<path fill="white" fill-rule="evenodd" d="M1 21L8 3H16L23 21ZM11.5 4h1v3h-1ZM11.3 9h1.4v4h-1.4ZM11 15h2v5h-2Z"/>',
@@ -63,7 +64,7 @@ func instalar(e: Node) -> void:
 		if e.visible:
 			Estilo.aparecer(columna))
 	for i in e.MODOS.size():
-		var b: Button = e.boton(e.barra,e.MODOS[i].to_upper(),e.elegir.bind(i))
+		var b: Button = e.boton(e.barra,e.MODOS[i].to_upper(),e.elegir_desde_barra.bind(i))
 		Estilo.plano(b)
 		b.icon = Estilo.svg(FORMAS[i],128) if FORMAS[i].begins_with("<") else load("res://ui/icons/"+FORMAS[i]+".svg")
 		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -78,11 +79,11 @@ func instalar(e: Node) -> void:
 		b.set_meta("pista",b.tooltip_text)
 		b.draw.connect(_indicador.bind(b,i))
 	for item: Array in [
-		["deshacer","Deshacer · Ctrl + Z",e.historia.bind(false)],
-		["rehacer","Rehacer · Ctrl + Y",e.historia.bind(true)],
+		["deshacer","Deshacer · Ctrl + Z",e.juego.gestor_herramientas.deshacer],
+		["rehacer","Rehacer · Ctrl + Y",e.juego.gestor_herramientas.rehacer],
 		["ajuste","Ajuste magnético · G",e.alternar],
 		["","Información de la ciudad y de la herramienta",_detalles],
-		["","Rotar ±15° · R / Mayús + R",_rotar],["","Cancelar · Esc",e.cancelar],
+		["","Rotar ±15° · R / Mayús + R",_rotar],["","Cancelar · Esc",e.juego.gestor_herramientas.cancelar_operacion],
 		["cerrar","Cerrar construcción · B",e.abrir]]:
 		var b: Button = e.boton(auxiliar,"",item[2])
 		b.add_theme_font_size_override("font_size",16)
@@ -118,16 +119,19 @@ func _rotar() -> void:
 
 func actualizar() -> void:
 	var e := editor
-	auxiliar.get_child(4).visible = e.modo in [2,3,4,5,8,9]
+	var usar_opciones: bool = e.automatico or e.juego.gestor_herramientas.herramienta_activa() == GestorConstruccion.VIAL
+	auxiliar.get_child(2).visible = usar_opciones
+	auxiliar.get_child(3).visible = usar_opciones
+	auxiliar.get_child(4).visible = usar_opciones and e.modo in [2,3,4,5,8,9]
 	if auxiliar.position.y!=72:
 		auxiliar.set_anchors_preset(Control.PRESET_CENTER_TOP)
 		auxiliar.grow_horizontal = Control.GROW_DIRECTION_BOTH
 		auxiliar.position = Vector2((e.get_viewport_rect().size.x-auxiliar.size.x)*.5,72)
 	e.estado.visible = abrir_info or Time.get_ticks_msec()<e.aviso_vial_hasta
 	e.detalle.visible = abrir_info or e.conversion or e.modo in [2,6,7] or e.seleccion>0 and e.modo==0 or e.inicio.is_finite() or e.propuesta.get("error","")!="" or Time.get_ticks_msec()<e.mostrar_hasta
-	datos.visible = e.estado.visible or e.detalle.visible
-	e.subbarra.visible = e.subbarra.get_child_count()>0
-	e.panel.visible = e.panel.get_child_count()>0
+	datos.visible = usar_opciones and (e.estado.visible or e.detalle.visible)
+	e.subbarra.visible = usar_opciones and e.subbarra.get_child_count()>0
+	e.panel.visible = usar_opciones and e.panel.get_child_count()>0
 
 func adaptar() -> void:
 	var w: float = editor.get_viewport_rect().size.x
