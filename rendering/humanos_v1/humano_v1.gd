@@ -32,6 +32,7 @@ var _direccion: Vector3 = Vector3.FORWARD * -1.0
 var _yaw_actual: float = 0.0
 var _giro_inicializado: bool = false
 var _firma_config: String = ""
+var _escala_tiempo: float = 1.0
 var _stats := {"generado_ms": 0.0, "mallas": 0, "triangulos": 0}
 
 
@@ -77,7 +78,20 @@ func establecer_lod(nivel: int) -> void:
 	if n == _lod:
 		return
 	_lod = n
-	_construir()
+	if _visual != null and is_instance_valid(_visual) and not _esq.is_empty() and not _perfil.is_empty():
+		var t0 := Time.get_ticks_usec()
+		CONSTR.actualizar_lod(_esq, _perfil, _lod, _visual)
+		_skel = _esq.get("skel") as Skeleton3D
+		_recalcular_stats(float(Time.get_ticks_usec() - t0) / 1000.0)
+		_visual.rotation.y = _yaw_actual
+		if _skel != null and is_instance_valid(_skel) and _lod < 2:
+			_actualizar_animacion(0.0)
+	else:
+		_construir()
+
+
+func establecer_escala_tiempo(escala: float) -> void:
+	_escala_tiempo = clampf(escala, 0.0, 10.0)
 
 
 func obtener_perfil() -> Dictionary:
@@ -102,24 +116,28 @@ func _construir() -> void:
 	if not _perfil.is_empty():
 		_esq = CONSTR.construir(_perfil, _lod, _visual)
 		_skel = _esq.get("skel") as Skeleton3D
-		var lod2: MeshInstance3D = _esq.get("lod2")
-		if lod2 != null and lod2.mesh != null:
-			_stats["mallas"] = 1
-			_stats["triangulos"] = _contar_tris(lod2.mesh)
-		elif _skel != null:
-			var n := 0
-			for att in _skel.get_children():
-				for mi in att.get_children():
-					var m := mi as MeshInstance3D
-					if m != null and m.mesh != null:
-						n += 1
-						_stats["triangulos"] += _contar_tris(m.mesh)
-			_stats["mallas"] = n
-	_stats["generado_ms"] = float(Time.get_ticks_msec() - t0)
+		_recalcular_stats(float(Time.get_ticks_msec() - t0))
 	if _visual != null and is_instance_valid(_visual):
 		_visual.rotation.y = _yaw_actual
 	if _skel != null and is_instance_valid(_skel) and _lod < 2:
 		_actualizar_animacion(0.0)
+
+
+func _recalcular_stats(gen_ms: float) -> void:
+	_stats = {"generado_ms": gen_ms, "mallas": 0, "triangulos": 0}
+	var lod2: MeshInstance3D = _esq.get("lod2")
+	if _lod >= 2 and lod2 != null and is_instance_valid(lod2) and lod2.mesh != null:
+		_stats["mallas"] = 1
+		_stats["triangulos"] = _contar_tris(lod2.mesh)
+	elif _skel != null and is_instance_valid(_skel):
+		var n := 0
+		var mallas_p: Dictionary = _esq.get("mallas_parte", {})
+		for mi_v: Variant in mallas_p.values():
+			var m := mi_v as MeshInstance3D
+			if m != null and is_instance_valid(m) and m.mesh != null:
+				n += 1
+				_stats["triangulos"] += _contar_tris(m.mesh)
+		_stats["mallas"] = n
 
 
 func _contar_tris(m: Mesh) -> int:
@@ -136,16 +154,17 @@ func _contar_tris(m: Mesh) -> int:
 
 
 func _process(delta: float) -> void:
-	_tiempo += delta
+	var dt_sim := delta * _escala_tiempo
+	_tiempo += dt_sim
 	# LOD2 es malla estática fusionada (esqueleto oculto): no animar huesos.
-	# El resto se actualiza a ~30 Hz: la mitad de coste de pose sin pérdida
-	# visible en low-poly (la interpolación es interna del esqueleto).
-	if _skel != null and is_instance_valid(_skel) and _lod < 2:
-		_acum_anim = minf(_acum_anim + delta, 0.1)
+	# El resto se actualiza a ~30 Hz escalado al tiempo de simulación.
+	if _skel != null and is_instance_valid(_skel) and _lod < 2 and dt_sim > 0.0:
+		_acum_anim = minf(_acum_anim + dt_sim, 0.25)
 		if _acum_anim >= 1.0 / 30.0:
 			_actualizar_animacion(_acum_anim)
 			_acum_anim = 0.0
-	_actualizar_orientacion(delta)
+	if dt_sim > 0.0:
+		_actualizar_orientacion(dt_sim)
 
 
 func _actualizar_animacion(delta: float) -> void:
