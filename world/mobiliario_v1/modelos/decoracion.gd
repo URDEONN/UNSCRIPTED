@@ -186,9 +186,10 @@ static func planta_interior_002(lod: int, v: int) -> Dictionary:
 	var mac := [Vector2(0.001, 0.0), Vector2(0.11, 0.0), Vector2(0.13, -0.12),
 		Vector2(0.14, -0.16), Vector2(0.12, -0.18), Vector2(0.001, -0.14)]
 	g.lathe(Vector3.ZERO, mac, 10 if lod == 0 else 8, maceta)
-	# Cadenas (2).
+	# Cadenas hacia arriba hasta el punto de colgado (origen = techo).
 	for sx in [-1.0, 1.0]:
-		g.cilindro_eje(Vector3(sx * 0.08, -0.18, 0), Vector3.DOWN, 0.004, 0.15, 4, maceta)
+		g.cilindro_eje(Vector3(sx * 0.08, -0.15, 0), Vector3.UP, 0.004, 0.15, 4, maceta)
+	g.disco(Vector3(0, -0.005, 0), Vector3.UP, 0.02, 0.01, 6, maceta)
 	# Hojas colgantes: cajas orientadas hacia abajo-afuera.
 	var n := 6 if lod == 0 else 4
 	for i in n:
@@ -198,10 +199,10 @@ static func planta_interior_002(lod: int, v: int) -> Dictionary:
 		var b := Basis.looking_at(dir, Vector3.UP)
 		g.caja_orientada(centro, Vector3(0.06, 0.25, 0.025), b, hoja if i % 2 == 0 else hoja2)
 	return _spec(g, {
-		"dimensiones_m": Vector3(0.35, 0.55, 0.35), "huella_xz": Vector2(0.10, 0.10),
+		"dimensiones_m": Vector3(0.32, 0.42, 0.32), "huella_xz": Vector2(0.10, 0.10),
 		"categoria": "decoracion", "interacciones": ["decorar", "colgar"],
 		"anclajes": {
-			"techo": Transform3D(Basis(), Vector3(0, 0.18, 0)),
+			"techo": Transform3D(Basis(), Vector3(0, 0, 0)),
 		},
 		"colisiones": [],
 		"capacidad": 0, "soporte": "tierra", "movilidad": "fijo", "masa_kg": 2.0,
@@ -291,7 +292,7 @@ static func cortinas_001(lod: int, v: int) -> Dictionary:
 	for sx in [-1.0, 1.0]:
 		C.caja(g, Vector3(sx * w * 0.34, 0.15, 0), Vector3(w * 0.32, 0.12, 0.03), C.cla(tela, -0.1), lod, 0.004)
 	return _spec(g, {
-		"dimensiones_m": Vector3(w, h, 0.12), "huella_xz": Vector2(w, 0.12),
+		"dimensiones_m": Vector3(2.56, 2.62, 0.10), "huella_xz": Vector2(2.56, 0.10),
 		"categoria": "decoracion", "interacciones": ["correr", "decorar"],
 		"anclajes": {
 			"techo": Transform3D(Basis(), Vector3(0, h, 0)),

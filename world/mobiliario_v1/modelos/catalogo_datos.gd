@@ -35,7 +35,7 @@ const ENTRADAS := {
 	&"sofa_02": {"s": SALAS, "f": "sofa_002", "n": "Sofá compacto 2 plazas", "c": "sofa"},
 	&"sofa_03": {"s": SALAS, "f": "sofa_003", "n": "Sofá largo 4 plazas", "c": "sofa"},
 	&"sofa_04": {"s": SALAS, "f": "sofa_004", "n": "Sofá cama convertible", "c": "sofa"},
-	&"sofa_05": {"s": SALAS, "f": "sofa_001", "n": "Sofá 3 plazas variante", "c": "sofa"},
+	&"sofa_05": {"s": SALAS, "f": "sofa_005", "n": "Sofá 3 plazas con chaise", "c": "sofa"},
 	&"sofa_esquinero_01": {"s": SALAS, "f": "sofa_esquinero_001", "n": "Sofá en L grande", "c": "sofa"},
 	&"sofa_esquinero_02": {"s": SALAS, "f": "sofa_esquinero_002", "n": "Sofá en L compacto", "c": "sofa"},
 	&"sillon_01": {"s": SILLAS, "f": "sillon_01", "n": "Sillón tapizado", "c": "sofa"},

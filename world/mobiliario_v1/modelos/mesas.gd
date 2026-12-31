@@ -178,7 +178,7 @@ static func velador_01(lod: int, v: int) -> Dictionary:
 	C.caja(g, Vector3(0, 0.045, 0), Vector3(w - 0.06, 0.09, d - 0.06), p.metal, lod, 0.008)
 	# Cajón superior + puerta inferior.
 	C.cajón(g, Vector3(0, h - 0.10, -d * 0.5 - 0.008), w - 0.10, 0.11, 0.014, p.puerta, p.metal, lod)
-	C.puerta_mueble(g, Vector3(0, h * 0.5 + 0.02, -d * 0.5 - 0.004), Vector3(w - 0.09, h - 0.30, 0.016), p.cuerpo, p.puerta, lod)
+	C.puerta_mueble(g, Vector3(0, h * 0.5 + 0.02, -d * 0.5 - 0.004), Vector3(w - 0.09, h - 0.38, 0.016), p.cuerpo, p.puerta, lod)
 	# Tablero superior en voladizo.
 	C.caja(g, Vector3(0, h + 0.012, 0), Vector3(w + 0.04, 0.025, d + 0.04), p.puerta, lod, 0.01)
 	return _spec(g, {
@@ -206,11 +206,11 @@ static func velador_02(lod: int, v: int) -> Dictionary:
 	var h := 0.55
 	var pts := C.puntos_patas(w, d, 0.04)
 	for pt in pts:
-		C.pata_tubo(g, pt.x, pt.y, 0.0, h, 0.012, p.oscuro, lod)
+		C.pata_tubo(g, pt.x, pt.y, 0.0, h - 0.03, 0.012, p.oscuro, lod)
 	C.caja(g, Vector3(0, h - 0.03, 0), Vector3(w, 0.025, d), p.claro, lod, 0.008)
 	C.caja(g, Vector3(0, h - 0.09, 0), Vector3(w - 0.05, 0.025, d - 0.05), p.medio, lod, 0.006)
 	return _spec(g, {
-		"dimensiones_m": Vector3(w, h, d), "huella_xz": Vector2(w, d),
+		"dimensiones_m": Vector3(w, h - 0.005, d), "huella_xz": Vector2(w, d),
 		"categoria": "mesa", "interacciones": ["apoyar"],
 		"anclajes": {
 			"superficie": Transform3D(Basis(), Vector3(0, h, 0)),

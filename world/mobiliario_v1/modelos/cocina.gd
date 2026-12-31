@@ -28,7 +28,7 @@ static func lavaplatos_001(lod: int, v: int) -> Dictionary:
 	g.cilindro_eje(Vector3(0, h + 0.26, -0.02 + 0.18), Vector3.FORWARD, 0.014, 0.20, 8, p.metal)
 	g.disco(Vector3(0, h + 0.27, -0.02 - 0.005), Vector3.FORWARD, 0.016, 0.015, 8, p.metal)
 	return _spec(g, {
-		"dimensiones_m": Vector3(w, h + 0.12, d), "huella_xz": Vector2(w, d),
+		"dimensiones_m": Vector3(w, 1.14, 0.64), "huella_xz": Vector2(w, 0.64),
 		"categoria": "cocina", "interacciones": ["lavar", " preparar", "almacenar"],
 		"anclajes": {
 			"superficie": Transform3D(Basis(), Vector3(0, h + 0.03, -0.02)),
@@ -68,7 +68,7 @@ static func lavaplatos_002(lod: int, v: int) -> Dictionary:
 	g.cilindro_eje(Vector3(0, h + 0.26, -0.02 + 0.18), Vector3.FORWARD, 0.014, 0.22, 8, p.metal)
 	g.disco(Vector3(0, h + 0.27, -0.02 - 0.01), Vector3.FORWARD, 0.016, 0.015, 8, p.metal)
 	return _spec(g, {
-		"dimensiones_m": Vector3(w, h + 0.12, d), "huella_xz": Vector2(w, d),
+		"dimensiones_m": Vector3(w, 1.14, 0.64), "huella_xz": Vector2(w, 0.64),
 		"categoria": "cocina", "interacciones": ["lavar", "preparar"],
 		"anclajes": {
 			"superficie": Transform3D(Basis(), Vector3(0, h + 0.03, -0.02)),
@@ -188,7 +188,8 @@ static func mueble_aereo_001(lod: int, v: int) -> Dictionary:
 		"dimensiones_m": Vector3(w, h, d), "huella_xz": Vector2(w, d),
 		"categoria": "cocina", "interacciones": ["almacenar"],
 		"anclajes": {
-			"acceso": Transform3D(Basis(), Vector3(0, 0, -d * 0.5 - 0.5)),
+			"acceso": Transform3D(Basis(), Vector3(0, y + h * 0.5, -d * 0.5 - 0.5)),
+			"montaje_pared": Transform3D(Basis(), Vector3(0, y + h * 0.5, d * 0.5)),
 		},
 		"colisiones": [
 			{"forma": "box", "tam": Vector3(w, h, d), "transform": Transform3D(Basis(), Vector3(0, y + h * 0.5, 0))},
@@ -219,7 +220,8 @@ static func mueble_aereo_002(lod: int, v: int) -> Dictionary:
 		"dimensiones_m": Vector3(w, h + 0.03, d), "huella_xz": Vector2(w, d),
 		"categoria": "cocina", "interacciones": ["almacenar"],
 		"anclajes": {
-			"acceso": Transform3D(Basis(), Vector3(0, 0, -d * 0.5 - 0.5)),
+			"acceso": Transform3D(Basis(), Vector3(0, y + h * 0.5, -d * 0.5 - 0.5)),
+			"montaje_pared": Transform3D(Basis(), Vector3(0, y + h * 0.5, d * 0.5)),
 		},
 		"colisiones": [
 			{"forma": "box", "tam": Vector3(w, h, d), "transform": Transform3D(Basis(), Vector3(0, y + h * 0.5, 0))},
@@ -242,10 +244,12 @@ static func isla_cocina_001(lod: int, v: int) -> Dictionary:
 		C.pata_cuadrada(g, pt.x, pt.y, 0.0, y_tope - 0.08, 0.06, p.oscuro, lod)
 	# Cuerpo con cajones en ambos lados.
 	C.caja(g, Vector3(0, y_tope - 0.30, 0), Vector3(w - 0.08, 0.50, d - 0.08), p.medio, lod, 0.015)
-	for sx in [-1.0, 1.0]:
-		for i in 2:
-			C.cajón(g, Vector3(sx * (w * 0.5 - 0.20), y_tope - 0.15 - i * 0.20, -d * 0.5 + 0.03), 0.36, 0.14, 0.015, p.claro, p.oscuro, lod)
-			C.cajón(g, Vector3(sx * (w * 0.5 - 0.20), y_tope - 0.15 - i * 0.20, d * 0.5 - 0.03), 0.36, 0.14, 0.015, p.claro, p.oscuro, lod)
+	# Cajones en ambas caras: frente (-Z) y fondo (+Z).
+	for i in 2:
+		var cy := y_tope - 0.15 - i * 0.20
+		for sx in [-1.0, 1.0]:
+			C.cajón(g, Vector3(sx * (w * 0.5 - 0.20), cy, -d * 0.5 + 0.03), 0.36, 0.14, 0.015, p.claro, p.oscuro, lod)
+			C.cajón(g, Vector3(sx * (w * 0.5 - 0.20), cy, d * 0.5 - 0.03), 0.36, 0.14, 0.015, p.claro, p.oscuro, lod, 1.0)
 	# Tablero grueso.
 	C.caja(g, Vector3(0, y_tope - 0.025, 0), Vector3(w, 0.05, d), p.claro, lod, 0.015)
 	# Repisa trasera baja.
@@ -277,8 +281,12 @@ static func despensa_001(lod: int, v: int) -> Dictionary:
 	var w := 0.90
 	var d := 0.40
 	var h := 2.00
-	var y := 0.30
-	C.caja(g, Vector3(0, y + h * 0.5, 0), Vector3(w, h, d), p.cuerpo, lod, 0.015)
+	var y := 0.0
+	# Patas cortas para que la alacena respire sobre el suelo.
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			C.caja(g, Vector3(sx * (w * 0.5 - 0.05), 0.06, sz * (d * 0.5 - 0.05)), Vector3(0.06, 0.12, 0.06), p.oscuro, lod, 0.006)
+	C.caja(g, Vector3(0, y + h * 0.5 + 0.06, 0), Vector3(w, h - 0.10, d), p.cuerpo, lod, 0.015)
 	# 2 puertas superiores + repisas abiertas inferiores.
 	for sx in [-1.0, 1.0]:
 		C.puerta_mueble(g, Vector3(sx * w * 0.26, y + h * 0.72, -d * 0.5 - 0.004), Vector3(w * 0.42, h * 0.50, 0.015), p.cuerpo, p.puerta, lod)
@@ -287,7 +295,7 @@ static func despensa_001(lod: int, v: int) -> Dictionary:
 	# Franja inferior con puerta.
 	C.puerta_mueble(g, Vector3(0, y + 0.15, -d * 0.5 - 0.004), Vector3(w - 0.10, 0.30, 0.015), p.cuerpo, p.puerta, lod)
 	return _spec(g, {
-		"dimensiones_m": Vector3(w, h + y, d), "huella_xz": Vector2(w, d),
+		"dimensiones_m": Vector3(w, h + 0.02, d), "huella_xz": Vector2(w, d),
 		"categoria": "cocina", "interacciones": ["almacenar"],
 		"anclajes": {
 			"acceso": Transform3D(Basis(), Vector3(0, 0, -d * 0.5 - 0.5)),

@@ -62,86 +62,160 @@ static func sofa_004(lod: int, v: int) -> Dictionary:
 	})
 
 
-## sofa_esquinero_001 — sofá en L de 2+2 plazas.
+## sofa_esquinero_001 — sofá en L de 2+2 plazas (2.3 x 2.3 m).
 static func sofa_esquinero_001(lod: int, v: int) -> Dictionary:
+	return _sofa_esquinero(lod, v, 2.30, 2.30, 0.95, 2, 2)
+
+
+## sofa_esquinero_002 — sofá en L compacto (1.9 x 1.9 m).
+static func sofa_esquinero_002(lod: int, v: int) -> Dictionary:
+	return _sofa_esquinero(lod, v, 1.90, 1.90, 0.82, 2, 2)
+
+
+## Sofá en L genérico: brazo A a lo largo de X con respaldo en +Z,
+## brazo B a lo largo de Z con respaldo en -X. `arm` = fondo de cada brazo.
+static func _sofa_esquinero(lod: int, v: int, w: float, d: float, arm: float, na: int, nb: int) -> Dictionary:
 	var p := MAT.paleta_tapizado(v)
 	var g := GINFRA.new()
-	var w := 2.30
-	var d := 2.30
-	var h := 0.86
-	# Base en L.
-	C.cojín(g, Vector3(-0.30, 0.24, 0.30), Vector3(w * 0.75, 0.20, d * 0.75), C.osc(p.tela, 0.85), lod, 0.25)
-	C.cojín(g, Vector3(0.60, 0.24, -0.30), Vector3(w * 0.40, 0.20, d * 0.75), C.osc(p.tela, 0.85), lod, 0.25)
-	# Patas solo en las esquinas visibles.
-	for pt in [Vector2(-w * 0.35, -d * 0.35), Vector2(w * 0.42, -d * 0.35), Vector2(-w * 0.35, d * 0.35), Vector2(w * 0.42, d * 0.35)]:
-		C.pata_cuadrada(g, pt.x, pt.y, 0.0, 0.14, 0.05, p.pata, lod)
-	# Cojines de asiento en dos brazos.
+	var h := 0.84
+	var base_y := 0.14
+	var x_in := -w * 0.5 + arm   # borde interior del brazo B (en X)
+	var z_in := d * 0.5 - arm    # borde interior del brazo A (en Z)
+	# Base tapizada en L: dos cajas que se encuentran en el plano z = z_in
+	# sin solaparse (la costura queda interior, invisible).
+	C.cojín(g, Vector3(0, base_y + 0.10, (z_in + d * 0.5) * 0.5), Vector3(w - 0.04, 0.20, d * 0.5 - z_in), C.osc(p.tela, 0.85), lod, 0.25)
+	C.cojín(g, Vector3((-w * 0.5 + x_in) * 0.5, base_y + 0.10, (-d * 0.5 + z_in) * 0.5), Vector3(x_in + w * 0.5 - 0.04, 0.20, z_in + d * 0.5), C.osc(p.tela, 0.85), lod, 0.25)
+	# Patas en las 4 esquinas exteriores e interior.
+	for pt in [Vector2(-w * 0.44, -d * 0.44), Vector2(w * 0.44, -d * 0.44), Vector2(-w * 0.44, d * 0.44), Vector2(w * 0.44, d * 0.44), Vector2(x_in - 0.06, z_in + 0.06)]:
+		C.pata_cuadrada(g, pt.x, pt.y, 0.0, base_y, 0.05, p.pata, lod)
 	var anclajes := {}
 	var idx := 1
-	for i in 2:
-		var cx := -w * 0.30 + i * 0.85
-		C.cojín(g, Vector3(cx, 0.38, 0.10), Vector3(0.78, 0.12, 0.85), p.tela2, lod, 0.40)
-		anclajes["asiento_%d" % idx] = Transform3D(Basis(), Vector3(cx, 0.45, 0.10))
+	# Cojines del brazo A (frente -Z), en la zona z > z_in.
+	var z_asiento_a := (z_in + d * 0.5 - 0.12) * 0.5
+	var prof_a := d * 0.5 - 0.12 - z_in
+	var cw_a := (w - 0.24) / na
+	for i in na:
+		var cx := -w * 0.5 + 0.12 + cw_a * (i + 0.5)
+		C.cojín(g, Vector3(cx, base_y + 0.22, z_asiento_a), Vector3(cw_a - 0.03, 0.13, prof_a), p.tela2, lod, 0.40)
+		anclajes["asiento_%d" % idx] = Transform3D(Basis(), Vector3(cx, base_y + 0.29, z_asiento_a))
 		idx += 1
-	for i in 2:
-		var cz := -d * 0.30 + i * 0.85
-		C.cojín(g, Vector3(-0.70, 0.38, cz), Vector3(0.85, 0.12, 0.78), p.tela2, lod, 0.40)
-		anclajes["asiento_%d" % idx] = Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3(-0.70, 0.45, cz))
+	# Cojines del brazo B (frente +X), en la zona x < x_in y z < z_in - 0.05.
+	var z_lim_b := z_in - 0.10
+	var prof_b := (z_lim_b + d * 0.5) / nb
+	var cw_b := (x_in + w * 0.5 - 0.16) / nb
+	for i in nb:
+		var cz := -d * 0.5 + 0.10 + prof_b * (i + 0.5)
+		var cx_b := x_in - 0.06 - cw_b * 0.5
+		C.cojín(g, Vector3(cx_b, base_y + 0.22, cz), Vector3(cw_b - 0.03, 0.13, prof_b - 0.03), p.tela2, lod, 0.40)
+		anclajes["asiento_%d" % idx] = Transform3D(Basis(Vector3.UP, -PI * 0.5), Vector3(cx_b, base_y + 0.29, cz))
 		idx += 1
-	# Respaldos en ambos brazos + esquina.
-	C.respaldo_inclinado(g, Vector3(-0.30, 0.72, d * 0.42), Vector3(w * 0.75, 0.45, 0.16), deg_to_rad(-8.0), p.tela, lod)
-	C.respaldo_inclinado(g, Vector3(-w * 0.42, 0.72, -0.30), Vector3(d * 0.75, 0.45, 0.16), deg_to_rad(8.0), p.tela, lod)
-	# Apoyabrazos en las puntas.
-	for pos in [Vector3(-w * 0.35, 0.55, 0.30), Vector3(0.60, 0.55, -0.30), Vector3(-w * 0.42, 0.55, -0.30), Vector3(0.42, 0.55, d * 0.42)]:
-		C.cojín(g, pos, Vector3(0.18, 0.30, 0.40), p.tela, lod, 0.3)
+	# Respaldo del brazo A: a lo largo de X en z = +d/2, inclinado hacia -Z.
+	var rb_a_c := Vector3(0, base_y + 0.40, d * 0.5 - 0.10)
+	g.caja_orientada(rb_a_c, Vector3(w - 0.10, 0.46, 0.16), Basis(Vector3.RIGHT, deg_to_rad(-8.0)), C.osc(p.tela, 0.9))
+	# Respaldo del brazo B: a lo largo de Z en x = -w/2, inclinado hacia -X.
+	var rb_b_c := Vector3(-w * 0.5 + 0.10, base_y + 0.40, 0)
+	g.caja_orientada(rb_b_c, Vector3(0.16, 0.46, d - 0.10), Basis(Vector3.BACK, deg_to_rad(8.0)), C.osc(p.tela, 0.9))
+	# Cojines de respaldo en ambos brazos.
+	for i in na:
+		var cx := -w * 0.5 + 0.12 + cw_a * (i + 0.5)
+		C.cojín(g, Vector3(cx, base_y + 0.44, d * 0.5 - 0.20), Vector3(cw_a - 0.05, 0.40, 0.12), p.tela2 if i != 0 else C.cla(p.tela2, 0.08), lod, 0.38)
+	for i in nb:
+		var cz := -d * 0.5 + 0.10 + prof_b * (i + 0.5)
+		var cx_b := x_in - 0.14
+		g.caja_orientada(Vector3(cx_b, base_y + 0.44, cz), Vector3(0.12, 0.40, prof_b - 0.05), Basis(Vector3.UP, -PI * 0.5) * Basis(Vector3.RIGHT, deg_to_rad(-8.0)), p.tela2 if i != 0 else C.cla(p.tela2, 0.08))
+	# Postes de esquina y apoyabrazos en las puntas exteriores.
+	C.caja(g, Vector3(x_in - 0.10, base_y + 0.30, z_in + 0.10), Vector3(0.20, 0.52, 0.20), p.tela, lod, 0.04)
+	C.cojín(g, Vector3(w * 0.5 - 0.10, base_y + 0.26, z_asiento_a), Vector3(0.20, 0.28, prof_a - 0.02), p.tela, lod, 0.30)
+	C.cojín(g, Vector3((-w * 0.5 + x_in) * 0.5, base_y + 0.26, -d * 0.5 + 0.11), Vector3(x_in + w * 0.5 - 0.06, 0.28, 0.20), p.tela, lod, 0.30)
+	# Faldones: frente del brazo A (arista en z = z_in) y frente del brazo B
+	# (arista en x = x_in), solo sobre su tramo respectivo.
+	C.caja(g, Vector3((x_in + w * 0.5) * 0.5, base_y + 0.03, z_in + 0.015), Vector3(w * 0.5 - x_in - 0.06, 0.13, 0.03), C.osc(p.tela, 0.75), lod, 0.008)
+	C.caja(g, Vector3(x_in - 0.015, base_y + 0.03, (-d * 0.5 + z_in) * 0.5), Vector3(0.03, 0.13, z_in + d * 0.5 - 0.06), C.osc(p.tela, 0.75), lod, 0.008)
 	return _spec(g, {
 		"dimensiones_m": Vector3(w, h, d), "huella_xz": Vector2(w, d),
 		"categoria": "sofa", "interacciones": ["sentarse", "recostarse"],
-		"anclajes": anclajes.merged({"acceso": Transform3D(Basis(), Vector3(-0.2, 0, -d * 0.5 - 0.55))}),
+		"anclajes": anclajes.merged({"acceso": Transform3D(Basis(), Vector3(0, 0, -d * 0.5 - 0.55))}),
 		"colisiones": [
-			{"forma": "box", "tam": Vector3(w * 0.75, 0.35, d * 0.75), "transform": Transform3D(Basis(), Vector3(-0.30, 0.175, 0.30))},
-			{"forma": "box", "tam": Vector3(w * 0.40, 0.35, d * 0.75), "transform": Transform3D(Basis(), Vector3(0.60, 0.175, -0.30))},
-			{"forma": "box", "tam": Vector3(w * 0.75, 0.45, 0.16), "transform": Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-8.0)), Vector3(-0.30, 0.72, d * 0.42))},
-			{"forma": "box", "tam": Vector3(d * 0.75, 0.45, 0.16), "transform": Transform3D(Basis(Vector3.RIGHT, deg_to_rad(8.0)), Vector3(-w * 0.42, 0.72, -0.30))},
+			{"forma": "box", "tam": Vector3(w - 0.04, 0.35, d * 0.5 - z_in + 0.04), "transform": Transform3D(Basis(), Vector3(0, 0.30, (z_in + d * 0.5) * 0.5))},
+			{"forma": "box", "tam": Vector3(x_in + w * 0.5 - 0.04, 0.35, z_in + d * 0.5 + 0.04), "transform": Transform3D(Basis(), Vector3((-w * 0.5 + x_in) * 0.5, 0.30, 0))},
+			{"forma": "box", "tam": Vector3(w - 0.10, 0.46, 0.16), "transform": Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-8.0)), rb_a_c)},
+			{"forma": "box", "tam": Vector3(0.16, 0.46, d - 0.10), "transform": Transform3D(Basis(Vector3.BACK, deg_to_rad(8.0)), rb_b_c)},
 		],
-		"capacidad": 4, "soporte": "tapizado", "movilidad": "movil", "masa_kg": 95.0,
-		"colocacion": "esquina", "espacio_libre": Vector3(2.4, 0, 2.4),
+		"capacidad": na + nb, "soporte": "tapizado", "movilidad": "movil", "masa_kg": 45.0 * (na + nb),
+		"colocacion": "esquina", "espacio_libre": Vector3(w + 0.4, 0, d + 0.4),
 		"destruccion": {"material": "tela_espuma_madera", "combustible": true, "resistencia": "media", "piezas": 12},
 	})
 
 
-## sofa_esquinero_002 — sofá en L más compacto (1.8 plazas).
-static func sofa_esquinero_002(lod: int, v: int) -> Dictionary:
+## sofa_005 — sofá de 3 plazas con chaise longue (asiento extendido abierto).
+## Huella 2.62 x 1.58: 3 asientos a lo largo de X, respaldo solo en el tramo
+## de asientos; la chaise (extremo +X) prolonga el asiento hacia -Z sin respaldo.
+static func sofa_005(lod: int, v: int) -> Dictionary:
 	var p := MAT.paleta_tapizado(v)
 	var g := GINFRA.new()
-	var w := 1.90
-	var d := 1.90
+	var w := 2.60
+	var d := 1.55
 	var h := 0.86
-	C.cojín(g, Vector3(-0.25, 0.24, 0.25), Vector3(w * 0.70, 0.20, d * 0.70), C.osc(p.tela, 0.85), lod, 0.25)
-	C.cojín(g, Vector3(0.50, 0.24, -0.25), Vector3(w * 0.40, 0.20, d * 0.70), C.osc(p.tela, 0.85), lod, 0.25)
-	for pt in [Vector2(-w * 0.33, -d * 0.33), Vector2(w * 0.38, -d * 0.33), Vector2(-w * 0.33, d * 0.33), Vector2(w * 0.38, d * 0.33)]:
-		C.pata_cuadrada(g, pt.x, pt.y, 0.0, 0.14, 0.05, p.pata, lod)
+	var base_y := 0.14
+	var x_chaise := 0.55   # borde entre asientos y chaise
+	# Patas en las esquinas de la huella en L + esquina interior.
+	for pt in [Vector2(-w * 0.5 + 0.06, -d * 0.5 + 0.30), Vector2(-w * 0.5 + 0.06, d * 0.5 - 0.06),
+			Vector2(w * 0.5 - 0.06, d * 0.5 - 0.06), Vector2(w * 0.5 - 0.06, -d * 0.5 + 0.06),
+			Vector2(x_chaise - 0.04, -d * 0.5 + 0.30)]:
+		C.pata_cuadrada(g, pt.x, pt.y, 0.0, base_y, 0.05, p.pata, lod)
+	# Base tapizada: cuerpo principal + chaise (solape interior mínimo).
+	var z_frente := -0.32
+	var z_fondo := d * 0.5 - 0.02
+	var cx_main := (-w * 0.5 + x_chaise) * 0.5
+	var w_main := x_chaise + w * 0.5
+	C.cojín(g, Vector3(cx_main, base_y + 0.10, (z_frente + z_fondo) * 0.5), Vector3(w_main - 0.04, 0.20, z_fondo - z_frente), C.osc(p.tela, 0.85), lod, 0.25)
+	var cx_ch := (x_chaise + w * 0.5) * 0.5
+	var w_ch := w * 0.5 - x_chaise
+	C.cojín(g, Vector3(cx_ch, base_y + 0.10, 0.0), Vector3(w_ch - 0.02, 0.20, d - 0.10), C.osc(p.tela, 0.85), lod, 0.25)
+	# Cojines de asiento: 3 en el cuerpo principal.
+	var n := 3
+	var cw := (w_main - 0.16) / n
+	var z_asiento := -0.02
+	var asiento_y := base_y + 0.22
 	var anclajes := {}
-	for i in 2:
-		var cx := -w * 0.25 + i * 0.75
-		C.cojín(g, Vector3(cx, 0.38, 0.08), Vector3(0.70, 0.12, 0.75), p.tela2, lod, 0.40)
-		anclajes["asiento_%d" % (i + 1)] = Transform3D(Basis(), Vector3(cx, 0.45, 0.08))
-	for i in 2:
-		var cz := -d * 0.25 + i * 0.75
-		C.cojín(g, Vector3(-0.60, 0.38, cz), Vector3(0.75, 0.12, 0.70), p.tela2, lod, 0.40)
-		anclajes["asiento_%d" % (i + 3)] = Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3(-0.60, 0.45, cz))
-	C.respaldo_inclinado(g, Vector3(-0.25, 0.72, d * 0.38), Vector3(w * 0.70, 0.45, 0.16), deg_to_rad(-8.0), p.tela, lod)
-	C.respaldo_inclinado(g, Vector3(-w * 0.38, 0.72, -0.25), Vector3(d * 0.70, 0.45, 0.16), deg_to_rad(8.0), p.tela, lod)
+	for i in n:
+		var cx := -w * 0.5 + 0.09 + cw * (i + 0.5)
+		C.cojín(g, Vector3(cx, asiento_y, z_asiento), Vector3(cw - 0.03, 0.13, 0.58), p.tela2, lod, 0.42)
+		anclajes["asiento_%d" % (i + 1)] = Transform3D(Basis(), Vector3(cx, asiento_y + 0.07, z_asiento))
+	# Chaise: cojín largo profundo (sin respaldo detrás).
+	var z_chaise_c := (z_frente - 0.10 + 0.30) * 0.5
+	C.cojín(g, Vector3(cx_ch, asiento_y, z_chaise_c), Vector3(w_ch - 0.06, 0.13, 0.30 - z_frente + 0.10), p.tela2, lod, 0.42)
+	anclajes["acostarse"] = Transform3D(Basis(), Vector3(cx_ch, asiento_y + 0.07, z_chaise_c))
+	# Respaldo solo sobre el tramo de asientos (termina en x_chaise).
+	var rb_z := d * 0.5 - 0.11
+	var rb_c := Vector3((-w * 0.5 + x_chaise) * 0.5 - 0.02, base_y + 0.38, rb_z)
+	var rb_tam := Vector3(w_main - 0.08, 0.50, 0.20)
+	C.respaldo_inclinado(g, rb_c, rb_tam, deg_to_rad(-9.0), C.osc(p.tela, 0.9), lod)
+	for i in n:
+		var cx := -w * 0.5 + 0.09 + cw * (i + 0.5)
+		C.cojín(g, Vector3(cx, base_y + 0.42, rb_z - 0.105), Vector3(cw - 0.05, 0.42, 0.13), p.tela2 if i != 1 else C.cla(p.tela2, 0.08), lod, 0.4)
+	# Apoyabrazos: izquierdo en el cuerpo, derecho en el extremo de la chaise.
+	var ax_l := -w * 0.5 + 0.10
+	var ax_r := w * 0.5 - 0.10
+	C.cojín(g, Vector3(ax_l, base_y + 0.26, 0.20), Vector3(0.20, 0.28, 1.00), p.tela, lod, 0.35)
+	C.cojín(g, Vector3(ax_r, base_y + 0.26, 0.0), Vector3(0.20, 0.28, d - 0.30), p.tela, lod, 0.35)
+	for sx in [ax_l, ax_r]:
+		C.caja(g, Vector3(sx, base_y + 0.55, 0.0), Vector3(0.22, 0.16, 0.24), p.tela, lod, 0.05)
+	# Faldón frontal sobre el cuerpo principal (la chaise queda abierta).
+	C.caja(g, Vector3(cx_main, base_y + 0.03, z_frente + 0.015), Vector3(w_main - 0.10, 0.13, 0.03), C.osc(p.tela, 0.75), lod, 0.008)
 	return _spec(g, {
-		"dimensiones_m": Vector3(w, h, d), "huella_xz": Vector2(w, d),
-		"categoria": "sofa", "interacciones": ["sentarse", "recostarse"],
-		"anclajes": anclajes.merged({"acceso": Transform3D(Basis(), Vector3(-0.15, 0, -d * 0.5 - 0.55))}),
+		"dimensiones_m": Vector3(w + 0.04, h, d + 0.04), "huella_xz": Vector2(w + 0.04, d + 0.04),
+		"categoria": "sofa", "interacciones": ["sentarse", "recostarse", "acostarse"],
+		"anclajes": anclajes.merged({"acceso": Transform3D(Basis(), Vector3(0, 0, -d * 0.5 - 0.55))}),
 		"colisiones": [
-			{"forma": "box", "tam": Vector3(w * 0.70, 0.35, d * 0.70), "transform": Transform3D(Basis(), Vector3(-0.25, 0.175, 0.25))},
-			{"forma": "box", "tam": Vector3(w * 0.40, 0.35, d * 0.70), "transform": Transform3D(Basis(), Vector3(0.50, 0.175, -0.25))},
+			{"forma": "box", "tam": Vector3(w_main - 0.02, 0.35, z_fondo - z_frente + 0.04), "transform": Transform3D(Basis(), Vector3(cx_main, 0.30, (z_frente + z_fondo) * 0.5))},
+			{"forma": "box", "tam": Vector3(w_ch - 0.02, 0.35, d - 0.06), "transform": Transform3D(Basis(), Vector3(cx_ch, 0.30, 0.0))},
+			{"forma": "box", "tam": Vector3(w_main - 0.10, 0.46, 0.18), "transform": Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-9.0)), rb_c)},
+			{"forma": "box", "tam": Vector3(0.22, 0.60, 1.00), "transform": Transform3D(Basis(), Vector3(ax_l, base_y + 0.30, 0.20))},
+			{"forma": "box", "tam": Vector3(0.22, 0.60, d - 0.30), "transform": Transform3D(Basis(), Vector3(ax_r, base_y + 0.30, 0.0))},
 		],
-		"capacidad": 4, "soporte": "tapizado", "movilidad": "movil", "masa_kg": 80.0,
-		"colocacion": "esquina", "espacio_libre": Vector3(2.0, 0, 2.0),
+		"capacidad": 4, "soporte": "tapizado", "movilidad": "movil", "masa_kg": 85.0,
+		"colocacion": "contra_pared", "espacio_libre": Vector3(1.4, 0, 1.4),
 		"destruccion": {"material": "tela_espuma_madera", "combustible": true, "resistencia": "media", "piezas": 10},
 	})
 
@@ -161,13 +235,13 @@ static func sillon_002(lod: int, v: int) -> Dictionary:
 	C.cojín(g, Vector3(0, base_y + 0.23, asiento_z), Vector3(w - 0.10, 0.13, d * 0.55), p.tela2, lod, 0.40)
 	# Respaldo alto + orejas laterales.
 	var rb_z := d * 0.5 - 0.10
-	C.respaldo_inclinado(g, Vector3(0, base_y + 0.50, rb_z), Vector3(w - 0.04, 0.55, 0.20), deg_to_rad(-12.0), p.tela, lod)
+	C.respaldo_inclinado(g, Vector3(0, base_y + 0.54, rb_z), Vector3(w - 0.04, 0.58, 0.20), deg_to_rad(-12.0), p.tela, lod)
 	for sx in [-1.0, 1.0]:
 		var ax: float = sx * (w * 0.5 - 0.07)
 		# Oreja: respaldo lateral alto.
-		C.respaldo_inclinado(g, Vector3(ax, base_y + 0.42, -d * 0.05), Vector3(0.16, 0.50, d * 0.85), deg_to_rad(-10.0), p.tela, lod)
+		C.respaldo_inclinado(g, Vector3(ax, base_y + 0.50, -d * 0.05), Vector3(0.16, 0.58, d * 0.85), deg_to_rad(-10.0), p.tela, lod)
 	return _spec(g, {
-		"dimensiones_m": Vector3(w, h, d), "huella_xz": Vector2(w, d),
+		"dimensiones_m": Vector3(0.97, h, 0.98), "huella_xz": Vector2(0.97, 0.98),
 		"categoria": "sofa", "interacciones": ["sentarse", "recostarse"],
 		"anclajes": {
 			"asiento": Transform3D(Basis(), Vector3(0, base_y + 0.30, asiento_z)),
@@ -175,7 +249,7 @@ static func sillon_002(lod: int, v: int) -> Dictionary:
 		},
 		"colisiones": [
 			{"forma": "box", "tam": Vector3(w, base_y + 0.20, d), "transform": Transform3D(Basis(), Vector3(0, (base_y + 0.20) * 0.5, 0))},
-			{"forma": "box", "tam": Vector3(w - 0.02, 0.50, 0.18), "transform": Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-12.0)), Vector3(0, base_y + 0.55, rb_z + 0.02))},
+			{"forma": "box", "tam": Vector3(w - 0.02, 0.50, 0.18), "transform": Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-12.0)), Vector3(0, base_y + 0.60, rb_z + 0.02))},
 		],
 		"capacidad": 1, "soporte": "tapizado", "movilidad": "movil", "masa_kg": 40.0,
 		"colocacion": "contra_pared", "espacio_libre": Vector3(0.8, 0, 0.8),
@@ -189,7 +263,6 @@ static func futon_001(lod: int, v: int) -> Dictionary:
 	var g := GINFRA.new()
 	var w := 1.10
 	var d := 1.90
-	var h := 0.45
 	# Base baja + colchón.
 	C.caja(g, Vector3(0, 0.10, 0), Vector3(w - 0.04, 0.20, d - 0.04), p.madera, lod, 0.012)
 	C.cojín(g, Vector3(0, 0.26, 0), Vector3(w - 0.06, 0.16, d - 0.06), p.tela, lod, 0.3)
@@ -197,7 +270,7 @@ static func futon_001(lod: int, v: int) -> Dictionary:
 	# Almohadón.
 	g.caja_orientada(Vector3(0, 0.42, -d * 0.42), Vector3(0.45, 0.12, 0.30), Basis(Vector3.RIGHT, deg_to_rad(-15.0)), Color("f0ece2"))
 	return _spec(g, {
-		"dimensiones_m": Vector3(w, h, d), "huella_xz": Vector2(w, d),
+		"dimensiones_m": Vector3(w, 0.56, d), "huella_xz": Vector2(w, d),
 		"categoria": "sofa", "interacciones": ["sentarse", "acostarse", "dormir"],
 		"anclajes": {
 			"acostarse": Transform3D(Basis(), Vector3(0, 0.34, 0)),
@@ -205,7 +278,7 @@ static func futon_001(lod: int, v: int) -> Dictionary:
 			"acceso": Transform3D(Basis(), Vector3(0, 0, -d * 0.5 - 0.4)),
 		},
 		"colisiones": [
-			{"forma": "box", "tam": Vector3(w, h, d), "transform": Transform3D(Basis(), Vector3(0, h * 0.5, 0))},
+			{"forma": "box", "tam": Vector3(w, 0.56, d), "transform": Transform3D(Basis(), Vector3(0, 0.28, 0))},
 		],
 		"capacidad": 1, "soporte": "colchon_bajo", "movilidad": "movil", "masa_kg": 30.0,
 		"colocacion": "libre", "espacio_libre": Vector3(0.8, 0, 0.8),
@@ -219,7 +292,6 @@ static func butaca_001(lod: int, v: int) -> Dictionary:
 	var g := GINFRA.new()
 	var w := 0.60
 	var d := 0.60
-	var h := 0.85
 	for pt in C.puntos_patas(w, d, 0.06):
 		C.pata_cuadrada(g, pt.x, pt.y, 0.0, 0.42, 0.04, p.oscuro, lod)
 	# Asiento + respaldo (curvo simple con 2 tablillas).
@@ -234,14 +306,14 @@ static func butaca_001(lod: int, v: int) -> Dictionary:
 		C.caja(g, Vector3(sx * (w * 0.5 - 0.05), 0.62, 0), Vector3(0.06, 0.06, d - 0.12), p.medio, lod, 0.008)
 		C.caja(g, Vector3(sx * (w * 0.5 - 0.05), 0.48, 0), Vector3(0.06, 0.20, 0.05), p.oscuro, lod, 0.006)
 	return _spec(g, {
-		"dimensiones_m": Vector3(w, h, d), "huella_xz": Vector2(w, d),
+		"dimensiones_m": Vector3(w, 0.90, d), "huella_xz": Vector2(w, d),
 		"categoria": "sofa", "interacciones": ["sentarse", "recostarse"],
 		"anclajes": {
 			"asiento": Transform3D(Basis(), Vector3(0, 0.47, 0.02)),
 			"acceso": Transform3D(Basis(), Vector3(0, 0, -d * 0.5 - 0.4)),
 		},
 		"colisiones": [
-			{"forma": "box", "tam": Vector3(w, h, d), "transform": Transform3D(Basis(), Vector3(0, h * 0.5, 0))},
+			{"forma": "box", "tam": Vector3(w, 0.90, d), "transform": Transform3D(Basis(), Vector3(0, 0.45, 0))},
 		],
 		"capacidad": 1, "soporte": "madera", "movilidad": "movil", "masa_kg": 14.0,
 		"colocacion": "libre", "espacio_libre": Vector3(0.7, 0, 0.7),

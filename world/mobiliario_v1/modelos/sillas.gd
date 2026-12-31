@@ -64,8 +64,8 @@ static func silla_01(lod: int, v: int) -> Dictionary:
 	# Media travesaño bajo el asiento (refuerzo frontal).
 	C.travesaño(g, Vector3(-w * 0.32, y_asiento - 0.035, -d * 0.32), Vector3(w * 0.32, y_asiento - 0.035, -d * 0.32), 0.018, madera_osc, lod)
 	return _spec(g, {
-		"dimensiones_m": Vector3(w, 0.92, d),
-		"huella_xz": Vector2(w, d),
+		"dimensiones_m": Vector3(w, 0.90, 0.48),
+		"huella_xz": Vector2(w, 0.48),
 		"categoria": "silla",
 		"interacciones": ["sentarse"],
 		"anclajes": {
@@ -120,7 +120,7 @@ static func silla_02(lod: int, v: int) -> Dictionary:
 	C.travesaño(g, Vector3(xs[0], y_trav, zs[0]), Vector3(xs[0], y_trav, zs[1]), 0.020, osc_osc(madera), lod)
 	C.travesaño(g, Vector3(xs[1], y_trav, zs[0]), Vector3(xs[1], y_trav, zs[1]), 0.020, osc_osc(madera), lod)
 	return _spec(g, {
-		"dimensiones_m": Vector3(w, 0.92, d), "huella_xz": Vector2(w, d),
+		"dimensiones_m": Vector3(0.44, 0.90, 0.42), "huella_xz": Vector2(0.44, 0.42),
 		"categoria": "silla", "interacciones": ["sentarse"],
 		"anclajes": {
 			"asiento": Transform3D(Basis(), Vector3(0, y_asiento + 0.034, 0)),
@@ -155,8 +155,8 @@ static func sillon_01(lod: int, v: int) -> Dictionary:
 	C.cojín(g, Vector3(0, base_y + 0.22, asiento_z), Vector3(w - 0.10, 0.13, d * 0.52), p.tela2, lod, 0.4)
 	# Respaldo alto inclinado.
 	var rb_z := d * 0.5 - 0.10
-	var rb_c := Vector3(0, base_y + 0.42, rb_z)
-	var rb_tam := Vector3(w - 0.04, h_total - base_y - 0.30, 0.20)
+	var rb_c := Vector3(0, base_y + 0.46, rb_z)
+	var rb_tam := Vector3(w - 0.04, h_total - base_y - 0.22, 0.20)
 	C.respaldo_inclinado(g, rb_c, rb_tam, deg_to_rad(-10.0), p.tela, lod)
 	# Almohadones decorativos (2 pequeños).
 	for i in 2:
@@ -260,7 +260,7 @@ static func silla_03(lod: int, v: int) -> Dictionary:
 	for z in [-d * 0.5 + 0.05, d * 0.5 - 0.05]:
 		C.travesaño(g, Vector3(-w * 0.5 + 0.05, 0.18, z), Vector3(w * 0.5 - 0.05, 0.18, z), 0.018, osc_osc(p.pata), lod)
 	return _spec(g, {
-		"dimensiones_m": Vector3(w, 0.92, d), "huella_xz": Vector2(w, d),
+		"dimensiones_m": Vector3(0.44, 0.98, 0.50), "huella_xz": Vector2(0.44, 0.50),
 		"categoria": "silla", "interacciones": ["sentarse"],
 		"anclajes": {
 			"asiento": Transform3D(Basis(), Vector3(0, y_asiento + 0.11, 0.01)),
@@ -297,7 +297,7 @@ static func silla_04(lod: int, v: int) -> Dictionary:
 	C.travesaño(g, Vector3(-w * 0.40, y_asiento + 0.28, rb_z - 0.015), Vector3(w * 0.40, y_asiento + 0.28, rb_z - 0.015), 0.022, p.oscuro, lod)
 	C.travesaño(g, Vector3(-w * 0.40, y_asiento + 0.10, rb_z - 0.015), Vector3(w * 0.40, y_asiento + 0.10, rb_z - 0.015), 0.022, p.oscuro, lod)
 	return _spec(g, {
-		"dimensiones_m": Vector3(w, 0.90, d), "huella_xz": Vector2(w, d),
+		"dimensiones_m": Vector3(0.44, 0.88, 0.44), "huella_xz": Vector2(0.44, 0.44),
 		"categoria": "silla", "interacciones": ["sentarse"],
 		"anclajes": {
 			"asiento": Transform3D(Basis(), Vector3(0, y_asiento + 0.045, 0)),
@@ -321,16 +321,20 @@ static func silla_oficina_001(lod: int, v: int) -> Dictionary:
 	var w := 0.52
 	var d := 0.52
 	var y_asiento := 0.46
-	# Base de 5 patas con ruedas.
+	# Base de 5 patas con ruedas (estrella + columna hasta el suelo).
 	for i in 5:
 		var ang := TAU * i / 5.0 + 0.3
 		var dir := Vector3(cos(ang), 0, sin(ang))
-		var a := Vector3(0, 0.06, 0) + dir * 0.22
-		var b := Vector3(dir.x * 0.10, 0.06, dir.z * 0.10)
-		g.prisma_entre(a, b, 0.022, 0.022, negro)
-		g.disco(a, Vector3.UP, 0.035, 0.025, 8 if lod == 0 else 6, gris)
-	# Columna + asiento.
-	g.cilindro_eje(Vector3(0, 0.06, 0), Vector3.UP, 0.028, 0.40, 8, negro)
+		var b: Vector3 = dir * 0.20
+		g.prisma_entre(Vector3(0, 0.07, 0), Vector3(b.x, 0.07, b.z), 0.022, 0.022, negro)
+		# Rueda orientada tangencialmente: rueda de casquillo.
+		var eje_rueda := Vector3.UP.cross(dir).normalized()
+		var c_roda: Vector3 = dir * 0.235 + Vector3(0, 0.033, 0)
+		g.disco(c_roda, eje_rueda, 0.034, 0.026, 8 if lod == 0 else 6, gris)
+		g.cilindro_eje(c_roda - eje_rueda * 0.012, eje_rueda, 0.014, 0.024, 6, negro)
+	# Columna de gas visible desde el suelo hasta el asiento.
+	g.cilindro_eje(Vector3(0, 0.03, 0), Vector3.UP, 0.030, y_asiento - 0.03, 8, negro)
+	g.cilindro_eje(Vector3(0, y_asiento - 0.10, 0), Vector3.UP, 0.024, 0.16, 8, gris)
 	if lod == 0:
 		g.caja_biselada(Vector3(0, y_asiento + 0.02, 0), Vector3(w - 0.06, 0.08, d - 0.06), 0.03, Color("3a3f45"))
 	else:
@@ -375,7 +379,7 @@ static func silla_oficina_002(lod: int, v: int) -> Dictionary:
 		for sz in [-1.0, 1.0]:
 			var x: float = sx * (w * 0.5 - 0.05)
 			var z: float = sz * (d * 0.5 - 0.05)
-			g.prisma_entre(Vector3(x, y_asiento, z), Vector3(sx * (w * 0.5 + 0.06), 0.03, sz * (d * 0.5 + 0.06)), 0.025, 0.025, p.pata)
+			g.prisma_entre(Vector3(x, y_asiento, z), Vector3(sx * (w * 0.5 + 0.06), 0.005, sz * (d * 0.5 + 0.06)), 0.025, 0.025, p.pata)
 	# Asiento tapizado grueso.
 	C.cojín(g, Vector3(0, y_asiento + 0.05, 0), Vector3(w - 0.08, 0.12, d - 0.08), p.tela2, lod, 0.4)
 	# Respaldo tapizado alto.
@@ -407,35 +411,37 @@ static func silla_oficina_002(lod: int, v: int) -> Dictionary:
 ## silla_plastica_001 — silla plástica apilable (monobloc).
 static func silla_plastica_001(lod: int, v: int) -> Dictionary:
 	var g := GINFRA.new()
-	# Monobloc: asiento + respaldo en una pieza curva (aprox con 2 cajas orientadas + travesaños).
 	var color: Color = [Color("d8d2c4"), Color("7ab8d0"), Color("d0a05a"), Color("9ac86a")][v % 4]
-	var w := 0.42
-	var d := 0.40
-	var y_asiento := 0.44
-	# Asiento.
-	C.caja(g, Vector3(0, y_asiento, 0), Vector3(w, 0.035, d), color, lod, 0.012)
-	# Patas delanteras y traseras (curvas simples con 2 segmentos).
+	var w := 0.44
+	var d := 0.42
+	var y_asiento := 0.45
+	# Asiento con leve voladizo frontal.
+	C.caja(g, Vector3(0, y_asiento, 0.01), Vector3(w, 0.045, d), color, lod, 0.015)
+	# Patas delanteras: desde el borde anterior del asiento hasta el suelo, leve abertura.
 	for sx in [-1.0, 1.0]:
-		for sz in [-1.0, 1.0]:
-			var x: float = sx * (w * 0.5 - 0.025)
-			var z: float = sz * (d * 0.5 - 0.025)
-			var y_top := y_asiento - 0.02 if sz < 0 else y_asiento + 0.45
-			g.prisma_entre(Vector3(x, y_asiento - 0.015, z * 0.7), Vector3(x, y_top, z), 0.022, 0.022, color)
-	# Respaldo.
-	C.caja(g, Vector3(0, y_asiento + 0.30, d * 0.5 - 0.04), Vector3(w, 0.42, 0.035), color, lod, 0.012)
-	# Refuerzo trasero.
+		var x: float = sx * (w * 0.5 - 0.045)
+		g.prisma_entre(Vector3(x, y_asiento - 0.02, -d * 0.5 + 0.07), Vector3(sx * (w * 0.5 - 0.01), 0.015, -d * 0.5 + 0.01), 0.026, 0.026, color)
+	# Traversa delantera entre patas.
+	C.travesaño(g, Vector3(-(w * 0.5 - 0.045), 0.16, -d * 0.5 + 0.045), Vector3(w * 0.5 - 0.045, 0.16, -d * 0.5 + 0.045), 0.018, color, lod)
+	# Patas traseras: suben formando el respaldo (monobloc).
+	var rb_base_z := d * 0.5 - 0.02
 	for sx in [-1.0, 1.0]:
-		g.prisma_entre(Vector3(sx * (w * 0.5 - 0.05), y_asiento + 0.02, d * 0.5 - 0.02), Vector3(sx * (w * 0.5 - 0.05), y_asiento + 0.44, d * 0.5 - 0.02), 0.018, 0.018, color)
+		var x: float = sx * (w * 0.5 - 0.04)
+		g.prisma_entre(Vector3(x, y_asiento - 0.02, rb_base_z - 0.06), Vector3(sx * (w * 0.5 - 0.045), y_asiento + 0.46, rb_base_z + 0.01), 0.028, 0.028, color)
+	# Panel de respaldo inclinado uniendo ambos montantes.
+	C.respaldo_inclinado(g, Vector3(0, y_asiento + 0.29, rb_base_z + 0.005), Vector3(w - 0.02, 0.40, 0.032), deg_to_rad(-9.0), color, lod)
+	# Traversa trasera baja (refuerzo entre montantes).
+	C.travesaño(g, Vector3(-(w * 0.5 - 0.075), y_asiento + 0.10, rb_base_z - 0.005), Vector3(w * 0.5 - 0.075, y_asiento + 0.10, rb_base_z - 0.005), 0.016, color, lod)
 	return _spec(g, {
-		"dimensiones_m": Vector3(w, 0.92, d), "huella_xz": Vector2(w, d),
+		"dimensiones_m": Vector3(w + 0.01, 0.94, d + 0.02), "huella_xz": Vector2(w + 0.01, d + 0.02),
 		"categoria": "silla", "interacciones": ["sentarse"],
 		"anclajes": {
-			"asiento": Transform3D(Basis(), Vector3(0, y_asiento + 0.02, 0)),
+			"asiento": Transform3D(Basis(), Vector3(0, y_asiento + 0.025, 0.01)),
 			"acceso": Transform3D(Basis(), Vector3(0, 0, -d * 0.5 - 0.3)),
 		},
 		"colisiones": [
-			{"forma": "box", "tam": Vector3(w, y_asiento + 0.03, d), "transform": Transform3D(Basis(), Vector3(0, (y_asiento + 0.03) * 0.5, 0))},
-			{"forma": "box", "tam": Vector3(w - 0.02, 0.45, 0.04), "transform": Transform3D(Basis(), Vector3(0, y_asiento + 0.30, d * 0.5 - 0.04))},
+			{"forma": "box", "tam": Vector3(w, y_asiento + 0.03, d), "transform": Transform3D(Basis(), Vector3(0, (y_asiento + 0.03) * 0.5, 0.01))},
+			{"forma": "box", "tam": Vector3(w - 0.02, 0.44, 0.05), "transform": Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-9)), Vector3(0, y_asiento + 0.30, rb_base_z + 0.005))},
 		],
 		"capacidad": 1, "soporte": "plastico", "movilidad": "movil", "masa_kg": 2.5,
 		"colocacion": "libre", "espacio_libre": Vector3(0.5, 0, 0.5),
@@ -494,13 +500,16 @@ static func taburete_001(lod: int, v: int) -> Dictionary:
 		Vector2(r, y_asiento - 0.005), Vector2(r, y_asiento + 0.005),
 		Vector2(r - 0.02, y_asiento + 0.02), Vector2(0.001, y_asiento + 0.02)]
 	g.lathe(Vector3(0, 0, 0), perfil, 14 if lod == 0 else 10, p.claro)
-	# Anillo de refuerzo bajo el asiento.
+	# Anillo de refuerzo bajo el asiento: cuadrado que une las 4 patas.
+	var rr := r - 0.03
+	var y_anillo := y_asiento - 0.10
+	var esquinas := [Vector2(-rr, -rr), Vector2(rr, -rr), Vector2(rr, rr), Vector2(-rr, rr)]
 	for i in 4:
-		var ang := TAU * i / 4.0 + PI * 0.25
-		var dir := Vector3(cos(ang), 0, sin(ang))
-		g.prisma_entre(dir * (r - 0.03) + Vector3(0, y_asiento - 0.10, 0), dir * (r - 0.03) + Vector3(0, y_asiento - 0.10, 0) - dir * 0.0, 0.012, 0.012, p.oscuro)
+		var a2: Vector2 = esquinas[i]
+		var b2: Vector2 = esquinas[(i + 1) % 4]
+		C.travesaño(g, Vector3(a2.x, y_anillo, a2.y), Vector3(b2.x, y_anillo, b2.y), 0.018, p.oscuro, lod)
 	return _spec(g, {
-		"dimensiones_m": Vector3(r * 2 + 0.06, y_asiento + 0.03, r * 2 + 0.06), "huella_xz": Vector2(r * 2 + 0.06, r * 2 + 0.06),
+		"dimensiones_m": Vector3(0.36, y_asiento + 0.03, 0.36), "huella_xz": Vector2(0.36, 0.36),
 		"categoria": "silla", "interacciones": ["sentarse"],
 		"anclajes": {
 			"asiento": Transform3D(Basis(), Vector3(0, y_asiento + 0.02, 0)),
@@ -523,14 +532,15 @@ static func piso_bar_001(lod: int, v: int) -> Dictionary:
 	var w := 0.40
 	var d := 0.38
 	var y_asiento := 0.75
-	# Base de 4 patas + anillo reposapiés.
-	for pt in C.puntos_patas(w, d, 0.06):
+	# Base de 4 patas + anillo reposapiés cuadrado que une las patas.
+	var pts: Array = C.puntos_patas(w, d, 0.06)
+	for pt in pts:
 		C.pata_tubo(g, pt.x, pt.y, 0.0, y_asiento - 0.04, 0.018, metal, lod)
-	for sx in [-1.0, 1.0]:
-		for sz in [-1.0, 1.0]:
-			var x: float = sx * (w * 0.5 - 0.06)
-			var z: float = sz * (d * 0.5 - 0.06)
-			g.prisma_entre(Vector3(x, 0.25, z), Vector3(x * 0.85, 0.25, z * 0.85), 0.012, 0.012, metal)
+	var y_anillo := 0.26
+	for i in 4:
+		var a: Vector2 = pts[i]
+		var b: Vector2 = pts[(i + 1) % 4]
+		C.travesaño(g, Vector3(a.x, y_anillo, a.y), Vector3(b.x, y_anillo, b.y), 0.014, metal, lod)
 	# Asiento con borde.
 	C.caja(g, Vector3(0, y_asiento, 0), Vector3(w, 0.04, d), asiento, lod, 0.015)
 	C.caja(g, Vector3(0, y_asiento + 0.02, 0), Vector3(w - 0.06, 0.012, d - 0.06), C.cla(asiento, 0.1), lod, 0.008)

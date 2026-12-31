@@ -120,12 +120,12 @@ static func comoda_001(lod: int, v: int) -> Dictionary:
 		C.pata_cuadrada(g, pt.x, pt.y, 0.0, 0.10, 0.04, p.oscuro, lod)
 	C.caja(g, Vector3(0, h * 0.5 + 0.05, 0), Vector3(w, h, d), p.medio, lod, 0.015)
 	C.caja(g, Vector3(0, h + 0.04, 0), Vector3(w + 0.03, 0.04, d + 0.03), p.oscuro, lod, 0.006)
-	# 4 cajones (2 columnas x 2 filas).
+	# 4 cajones (2 columnas x 2 filas) dentro del cuerpo.
 	for c in 2:
 		for f in 2:
 			var cx := -w * 0.25 + c * w * 0.5
-			var cy := h * 0.5 + 0.05 + (0.5 - f) * (h - 0.16) * 0.5
-			C.cajón(g, Vector3(cx, cy, -d * 0.5 - 0.004), w * 0.44, (h - 0.16) * 0.5 - 0.02, 0.015, p.claro, p.oscuro, lod)
+			var cy := 0.30 + (1 - f) * 0.36
+			C.cajón(g, Vector3(cx, cy, -d * 0.5 - 0.004), w * 0.44, 0.34, 0.015, p.claro, p.oscuro, lod)
 	return _spec(g, {
 		"dimensiones_m": Vector3(w + 0.03, h + 0.06, d + 0.03), "huella_xz": Vector2(w + 0.03, d + 0.03),
 		"categoria": "almacen", "interacciones": ["abrir_cajon", "guardar"],
@@ -153,10 +153,10 @@ static func comoda_002(lod: int, v: int) -> Dictionary:
 		C.pata_cuadrada(g, pt.x, pt.y, 0.0, 0.10, 0.04, p.oscuro, lod)
 	C.caja(g, Vector3(0, h * 0.5 + 0.05, 0), Vector3(w, h, d), p.medio, lod, 0.015)
 	C.caja(g, Vector3(0, h + 0.035, 0), Vector3(w + 0.03, 0.035, d + 0.03), p.oscuro, lod, 0.006)
-	# 2 puertas + 1 cajón superior.
+	# 2 puertas + 1 cajón superior, sin solapes.
 	for sx in [-1.0, 1.0]:
-		C.puerta_mueble(g, Vector3(sx * w * 0.26, h * 0.5 + 0.05, -d * 0.5 - 0.004), Vector3(w * 0.44, h - 0.30, 0.015), p.medio, p.claro, lod)
-	C.cajón(g, Vector3(0, h - 0.08, -d * 0.5 - 0.004), w - 0.10, 0.12, 0.015, p.claro, p.oscuro, lod)
+		C.puerta_mueble(g, Vector3(sx * w * 0.26, h * 0.5 + 0.05, -d * 0.5 - 0.004), Vector3(w * 0.44, h - 0.35, 0.015), p.medio, p.claro, lod)
+	C.cajón(g, Vector3(0, h - 0.06, -d * 0.5 - 0.004), w - 0.10, 0.12, 0.015, p.claro, p.oscuro, lod)
 	return _spec(g, {
 		"dimensiones_m": Vector3(w + 0.03, h + 0.05, d + 0.03), "huella_xz": Vector2(w + 0.03, d + 0.03),
 		"categoria": "almacen", "interacciones": ["abrir", "guardar"],
@@ -225,13 +225,17 @@ static func estanteria_002(lod: int, v: int) -> Dictionary:
 	# Estructura de cubos: montantes + travesaños horizontales.
 	var cols := 3
 	var rows := 3
-	var cw := w / cols
+	var cw := (w - 0.03) / cols
 	var ch := h / rows
 	for c in cols + 1:
-		var x := -w * 0.5 + c * cw
+		var x := -w * 0.5 + 0.015 + c * cw
 		C.caja(g, Vector3(x, h * 0.5, 0), Vector3(0.03, h, d), p.medio, lod, 0.005)
 	for r in rows + 1:
 		var y := r * ch
+		if r == 0:
+			y = 0.015
+		elif r == rows:
+			y = h - 0.015
 		C.caja(g, Vector3(0, y, -d * 0.5 + 0.015), Vector3(w, 0.03, 0.03), p.medio, lod, 0.005)
 		C.caja(g, Vector3(0, y, d * 0.5 - 0.015), Vector3(w, 0.03, 0.03), p.medio, lod, 0.005)
 		C.caja(g, Vector3(-w * 0.5 + 0.015, y, 0), Vector3(0.03, 0.03, d), p.medio, lod, 0.005)

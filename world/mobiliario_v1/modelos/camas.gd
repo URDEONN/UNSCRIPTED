@@ -24,13 +24,13 @@ static func cama_simple_01(lod: int, v: int) -> Dictionary:
 	# Base del somier (marco).
 	var marco_y := 0.10
 	C.caja(g, Vector3(0, marco_y + 0.05, 0), Vector3(w - 0.04, 0.10, l - 0.04), p.medio, lod, 0.015)
-	# Cabecera: panel con marco.
+	# Cabecera: panel con marco (alta, ~0.92 m).
 	var cab_w := w - 0.02
-	var cab_h := 0.55
+	var cab_h := 0.74
 	var cab_y := marco_y + 0.05 + cab_h * 0.5 + 0.04
 	C.caja(g, Vector3(0, cab_y, z_head - 0.02), Vector3(cab_w, cab_h, 0.05), p.oscuro, lod, 0.015)
 	# Panel central de la cabecera (diseño).
-	C.caja(g, Vector3(0, cab_y, z_head - 0.048), Vector3(cab_w - 0.10, cab_h - 0.12, 0.018), p.claro, lod, 0.008)
+	C.caja(g, Vector3(0, cab_y, z_head - 0.048), Vector3(cab_w - 0.10, cab_h - 0.14, 0.018), p.claro, lod, 0.008)
 	# Pie de cama bajo.
 	C.caja(g, Vector3(0, marco_y + 0.05 + 0.18, z_foot + 0.03), Vector3(w - 0.10, 0.36, 0.05), p.oscuro, lod, 0.012)
 	# Somier: manta de tela (parte visible bajo el colchón).
@@ -57,7 +57,7 @@ static func cama_simple_01(lod: int, v: int) -> Dictionary:
 	# Doblez de la manta (borde superior más grueso).
 	C.caja(g, Vector3(0, mant_y + 0.005, mant_c.z - mant_l * 0.5 + 0.01), Vector3(w - 0.12, 0.06, 0.05), C.cla(Color("8a6a58"), 0.1), lod, 0.015)
 	return _spec(g, {
-		"dimensiones_m": Vector3(w, 0.95, l), "huella_xz": Vector2(w, l),
+		"dimensiones_m": Vector3(w, 0.93, l), "huella_xz": Vector2(w, l),
 		"categoria": "cama", "interacciones": ["acostarse", "dormir"],
 		"anclajes": {
 			"acostarse": Transform3D(Basis(), Vector3(0, mat_y + 0.22, -0.05)),
@@ -65,6 +65,7 @@ static func cama_simple_01(lod: int, v: int) -> Dictionary:
 		},
 		"colisiones": [
 			{"forma": "box", "tam": Vector3(w, h_cama + 0.05, l), "transform": Transform3D(Basis(), Vector3(0, (h_cama + 0.05) * 0.5, 0))},
+			{"forma": "box", "tam": Vector3(w - 0.02, 0.75, 0.06), "transform": Transform3D(Basis(), Vector3(0, 0.62, z_head - 0.02))},
 		],
 		"capacidad": 1, "soporte": "colchon", "movilidad": "fijo", "masa_kg": 45.0,
 		"colocacion": "contra_pared", "espacio_libre": Vector3(0.6, 0, 0.6),
@@ -101,7 +102,7 @@ static func cama_doble_01(lod: int, v: int) -> Dictionary:
 	for sx in [-1.0, 1.0]:
 		var mc := Vector3(sx * (w * 0.25 - 0.01), mat_y + 0.235, -l * 0.5 + mant_l * 0.5 + 0.05)
 		C.cojín(g, mc, Vector3(w * 0.5 - 0.02, 0.05, mant_l), p.tela2, lod, 0.22)
-	C.caja(g, Vector3(0, mat_y + 0.24, -l * 0.5 + 0.04), Vector3(0.03, 0.055, mant_l), C.cla(p.tela, 0.15), lod, 0.008)
+	C.caja(g, Vector3(0, mat_y + 0.24, -0.45), Vector3(0.03, 0.055, mant_l), C.cla(p.tela, 0.15), lod, 0.008)
 	return _spec(g, {
 		"dimensiones_m": Vector3(w, 1.05, l), "huella_xz": Vector2(w, l),
 		"categoria": "cama", "interacciones": ["acostarse", "dormir"],
@@ -162,10 +163,10 @@ static func cama_camarote_01(lod: int, v: int) -> Dictionary:
 	for i in n_pel:
 		var t := float(i) / float(n_pel - 1)
 		var yy := 0.30 + t * (nivel + 0.30 - 0.30)
-		var zz := -l * 0.5 - 0.05 - t * 0.55
+		var zz := -l * 0.5 - 0.04 - t * 0.48
 		C.caja(g, Vector3(0, yy, zz), Vector3(0.40, 0.03, 0.16), p.medio, lod, 0.008)
 	return _spec(g, {
-		"dimensiones_m": Vector3(w, nivel + 0.80, l + 0.60), "huella_xz": Vector2(w, l + 0.60),
+		"dimensiones_m": Vector3(w, nivel + 0.80, l + 0.65), "huella_xz": Vector2(w, l + 0.65),
 		"categoria": "cama", "interacciones": ["acostarse", "dormir", "subir"],
 		"anclajes": {
 			"acostarse_inf": Transform3D(Basis(), Vector3(0, 0.55, -0.05)),
@@ -195,19 +196,20 @@ static func cama_nido_01(lod: int, v: int) -> Dictionary:
 		C.pata_cuadrada(g, pt.x, pt.y, 0.0, 0.16, 0.05, p.oscuro, lod)
 	C.caja(g, Vector3(0, 0.21, 0.05), Vector3(w - 0.04, 0.10, l - 0.08), p.medio, lod, 0.015)
 	# Cajón frontal (asiento extraíble).
-	C.caja(g, Vector3(0, 0.30, -l * 0.5 + 0.28), Vector3(w - 0.12, 0.16, 0.55), C.cla(p.tela, -0.05), lod, 0.02)
-	C.tirador_barra(g, Vector3(0, 0.36, -l * 0.5 + 0.02), Vector3.RIGHT, 0.14, p.oscuro, lod)
-	# Colchón + almohada + manta (reutiliza silueta de simple).
+	C.caja(g, Vector3(0, 0.58, -l * 0.5 + 0.28), Vector3(w - 0.12, 0.16, 0.55), C.cla(p.tela, -0.05), lod, 0.02)
+	C.tirador_barra(g, Vector3(0, 0.36, -l * 0.5), Vector3.RIGHT, 0.14, p.oscuro, lod)
+	# Colchón + almohada + manta (reutiliza silueta de simple). El colchón
+	# termina antes del pie para dejar libre el cajón convertible.
 	var mat_y := 0.30
-	var mat_tam := Vector3(w - 0.08, 0.20, l - 0.10)
+	var mat_tam := Vector3(w - 0.08, 0.20, l - 0.65)
 	if lod == 0:
-		g.caja_biselada(Vector3(0, mat_y + 0.10, 0.02), mat_tam, 0.045, Color("e8e4da"))
+		g.caja_biselada(Vector3(0, mat_y + 0.10, 0.28), mat_tam, 0.045, Color("e8e4da"))
 	else:
-		C.caja(g, Vector3(0, mat_y + 0.10, 0.02), mat_tam, Color("e8e4da"), lod)
+		C.caja(g, Vector3(0, mat_y + 0.10, 0.28), mat_tam, Color("e8e4da"), lod)
 	g.caja_orientada(Vector3(0, mat_y + 0.23, l * 0.5 - 0.28), Vector3(0.50, 0.10, 0.32), Basis(Vector3.RIGHT, deg_to_rad(-5.0)), Color("f0ece2"))
-	C.cojín(g, Vector3(0, mat_y + 0.215, -l * 0.5 + 0.45), Vector3(w - 0.12, 0.05, 0.85), p.tela2, lod, 0.22)
+	C.cojín(g, Vector3(0, mat_y + 0.215, -0.05), Vector3(w - 0.12, 0.05, 0.70), p.tela2, lod, 0.22)
 	# Cabecera baja.
-	C.caja(g, Vector3(0, 0.55, l * 0.5 - 0.03), Vector3(w - 0.06, 0.50, 0.05), p.oscuro, lod, 0.015)
+	C.caja(g, Vector3(0, 0.58, l * 0.5 - 0.03), Vector3(w - 0.06, 0.52, 0.05), p.oscuro, lod, 0.015)
 	return _spec(g, {
 		"dimensiones_m": Vector3(w, 0.85, l), "huella_xz": Vector2(w, l),
 		"categoria": "cama", "interacciones": ["acostarse", "dormir", "sillon_convertible"],
@@ -237,8 +239,8 @@ static func cama_simple_002(lod: int, v: int) -> Dictionary:
 		C.pata_cuadrada(g, pt.x, pt.y, 0.0, 0.10, 0.05, p.oscuro, lod)
 	C.caja(g, Vector3(0, 0.17, 0), Vector3(w - 0.04, 0.10, l - 0.04), p.medio, lod, 0.015)
 	# Cabecera con panel central.
-	C.caja(g, Vector3(0, 0.60, z_head - 0.02), Vector3(w - 0.02, 0.55, 0.05), p.oscuro, lod, 0.015)
-	C.caja(g, Vector3(0, 0.60, z_head - 0.048), Vector3(w - 0.12, 0.42, 0.018), p.claro, lod, 0.008)
+	C.caja(g, Vector3(0, 0.64, z_head - 0.02), Vector3(w - 0.02, 0.58, 0.05), p.oscuro, lod, 0.015)
+	C.caja(g, Vector3(0, 0.64, z_head - 0.048), Vector3(w - 0.12, 0.44, 0.018), p.claro, lod, 0.008)
 	# Baulera: frente con 2 cajones (pie de cama).
 	var z_foot := -l * 0.5 + 0.06
 	C.caja(g, Vector3(0, 0.28, z_foot + 0.28), Vector3(w - 0.06, 0.28, 0.55), p.medio, lod, 0.015)
@@ -287,8 +289,8 @@ static func cama_simple_003(lod: int, v: int) -> Dictionary:
 	C.caja(g, Vector3(mx, 0.30, z_head - 0.44), Vector3(0.30, 0.44, 0.04), p.oscuro, lod, 0.006)
 	# Tablero principal.
 	C.caja(g, Vector3(-0.05, 0.17, 0), Vector3(w - 0.03, 0.10, l - 0.03), p.medio, lod, 0.015)
-	C.caja(g, Vector3(0, 0.60, z_head - 0.02), Vector3(w - 0.02, 0.55, 0.05), p.oscuro, lod, 0.015)
-	C.caja(g, Vector3(0, 0.60, z_head - 0.048), Vector3(w - 0.12, 0.42, 0.018), p.claro, lod, 0.008)
+	C.caja(g, Vector3(0, 0.64, z_head - 0.02), Vector3(w - 0.02, 0.58, 0.05), p.oscuro, lod, 0.015)
+	C.caja(g, Vector3(0, 0.64, z_head - 0.048), Vector3(w - 0.12, 0.44, 0.018), p.claro, lod, 0.008)
 	var mat_y := 0.30
 	if lod == 0:
 		g.caja_biselada(Vector3(0, mat_y + 0.10, -0.02), Vector3(w - 0.10, 0.20, l - 0.20), 0.05, Color("e8e4da"))
@@ -297,7 +299,7 @@ static func cama_simple_003(lod: int, v: int) -> Dictionary:
 	g.caja_orientada(Vector3(0, mat_y + 0.235, z_head - 0.30), Vector3(0.55, 0.11, 0.34), Basis(Vector3.RIGHT, deg_to_rad(-6.0)), Color("f0ece2"))
 	C.cojín(g, Vector3(0, mat_y + 0.215, -l * 0.5 + 0.50), Vector3(w - 0.12, 0.05, 0.95), p.tela2, lod, 0.25)
 	return _spec(g, {
-		"dimensiones_m": Vector3(w + 0.36, 0.95, l), "huella_xz": Vector2(w + 0.36, l),
+		"dimensiones_m": Vector3(1.42, 0.95, l), "huella_xz": Vector2(1.42, l),
 		"categoria": "cama", "interacciones": ["acostarse", "dormir"],
 		"anclajes": {
 			"acostarse": Transform3D(Basis(), Vector3(0, mat_y + 0.21, -0.02)),
@@ -305,7 +307,8 @@ static func cama_simple_003(lod: int, v: int) -> Dictionary:
 			"acceso": Transform3D(Basis(), Vector3(0, 0, -l * 0.5 - 0.45)),
 		},
 		"colisiones": [
-			{"forma": "box", "tam": Vector3(w + 0.36, 0.95, l), "transform": Transform3D(Basis(), Vector3(0.10, 0.475, 0))},
+			{"forma": "box", "tam": Vector3(1.30, 0.95, l), "transform": Transform3D(Basis(), Vector3(0.075, 0.475, 0))},
+			{"forma": "box", "tam": Vector3(0.34, 0.55, 0.40), "transform": Transform3D(Basis(), Vector3(mx, 0.30, z_head - 0.28))},
 		],
 		"capacidad": 1, "soporte": "colchon", "movilidad": "fijo", "masa_kg": 55.0,
 		"colocacion": "contra_pared", "espacio_libre": Vector3(0.6, 0, 0.6),
@@ -323,11 +326,11 @@ static func cama_doble_002(lod: int, v: int) -> Dictionary:
 	for pt in C.puntos_patas(w, l, 0.10):
 		C.pata_cuadrada(g, pt.x, pt.y, 0.0, 0.12, 0.06, p.oscuro, lod)
 	C.caja(g, Vector3(0, 0.17, 0), Vector3(w - 0.03, 0.10, l - 0.03), p.medio, lod, 0.015)
-	# Cabecera de listones verticales (estilo nórdico).
-	C.caja(g, Vector3(0, 0.60, z_head - 0.06), Vector3(w - 0.02, 0.72, 0.04), p.oscuro, lod, 0.01)
+	# Cabecera de listones verticales (estilo nórdico, ~1.05 m).
+	C.caja(g, Vector3(0, 0.66, z_head - 0.06), Vector3(w - 0.02, 0.78, 0.04), p.oscuro, lod, 0.01)
 	for i in 7:
 		var x := -w * 0.5 + 0.15 + i * (w - 0.30) / 6.0
-		C.caja(g, Vector3(x, 0.62, z_head - 0.095), Vector3(0.07, 0.62, 0.025), p.claro, lod, 0.006)
+		C.caja(g, Vector3(x, 0.68, z_head - 0.095), Vector3(0.07, 0.68, 0.025), p.claro, lod, 0.006)
 	var mat_y := 0.30
 	if lod == 0:
 		g.caja_biselada(Vector3(0, mat_y + 0.11, -0.02), Vector3(w - 0.08, 0.22, l - 0.16), 0.05, Color("ece8de"))
@@ -424,14 +427,14 @@ static func cama_camarote_002(lod: int, v: int) -> Dictionary:
 		g.caja_orientada(Vector3(0, base_y + 0.21, l * 0.5 - 0.30), Vector3(0.42, 0.09, 0.28), Basis(Vector3.RIGHT, deg_to_rad(-5.0)), Color("f0ece2"))
 		if nivel_i == 1:
 			# Baranda completa en el nivel superior.
-			var rb_y := nivel + 0.40
+			var rb_y := nivel + 0.46
 			for z in zs:
-				C.caja(g, Vector3(0, rb_y + 0.13, z), Vector3(w - 0.04, 0.04, 0.03), p.medio, lod, 0.008)
+				C.caja(g, Vector3(0, rb_y + 0.19, z), Vector3(w - 0.04, 0.04, 0.03), p.medio, lod, 0.008)
 				for x in xs:
-					C.caja(g, Vector3(x, rb_y + 0.065, z), Vector3(0.03, 0.13, 0.03), p.medio, lod, 0.006)
+					C.caja(g, Vector3(x, rb_y + 0.10, z), Vector3(0.03, 0.20, 0.03), p.medio, lod, 0.006)
 			for x in xs:
-				C.caja(g, Vector3(x, rb_y + 0.13, 0), Vector3(0.03, 0.04, l - 0.04), p.medio, lod, 0.008)
-				C.caja(g, Vector3(x, rb_y + 0.065, 0), Vector3(0.03, 0.13, 0.03), p.medio, lod, 0.006)
+				C.caja(g, Vector3(x, rb_y + 0.19, 0), Vector3(0.03, 0.04, l - 0.04), p.medio, lod, 0.008)
+				C.caja(g, Vector3(x, rb_y + 0.10, 0), Vector3(0.03, 0.20, 0.03), p.medio, lod, 0.006)
 	# Escalera lateral (+X) con 6 peldaños.
 	for i in 6:
 		var t := float(i) / 5.0
@@ -439,12 +442,12 @@ static func cama_camarote_002(lod: int, v: int) -> Dictionary:
 		var xx := w * 0.5 + 0.10 + t * 0.45
 		C.caja(g, Vector3(xx, yy, l * 0.5 - 0.15), Vector3(0.42, 0.03, 0.16), p.medio, lod, 0.008)
 	return _spec(g, {
-		"dimensiones_m": Vector3(w + 0.95, nivel + 0.75, l), "huella_xz": Vector2(w + 0.95, l),
+		"dimensiones_m": Vector3(1.70, 1.77, 1.97), "huella_xz": Vector2(1.70, 1.97),
 		"categoria": "cama", "interacciones": ["acostarse", "dormir", "subir"],
 		"anclajes": {
 			"acostarse_inf": Transform3D(Basis(), Vector3(0, 0.55, -0.05)),
 			"acostarse_sup": Transform3D(Basis(), Vector3(0, nivel + 0.55, -0.05)),
-			"acceso": Transform3D(Basis(), Vector3(w * 0.5 + 0.40, 0, l * 0.5 - 0.15)),
+			"acceso": Transform3D(Basis(), Vector3(1.30, 0, l * 0.5 - 0.15)),
 		},
 		"colisiones": [
 			{"forma": "box", "tam": Vector3(w, 0.35, l), "transform": Transform3D(Basis(), Vector3(0, 0.175, 0))},
@@ -469,6 +472,10 @@ static func cama_madera_001(lod: int, v: int) -> Dictionary:
 	for i in 4:
 		var yy := 0.55 + i * 0.22
 		C.caja(g, Vector3(0, yy, z_head - 0.085), Vector3(w - 0.16, 0.16, 0.03), p.claro, lod, 0.008)
+	# Patas hasta el suelo en las 4 esquinas.
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			C.pata_cuadrada(g, sx * (w * 0.5 - 0.09), sz * (l * 0.5 - 0.12), 0.0, 0.24, 0.07, p.oscuro, lod)
 	# Barras laterales gruesas + pie.
 	for sx in [-1.0, 1.0]:
 		C.caja(g, Vector3(sx * (w * 0.5 - 0.05), 0.30, 0), Vector3(0.09, 0.14, l - 0.10), p.oscuro, lod, 0.01)

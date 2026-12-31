@@ -71,10 +71,13 @@ static func travesaño(g, a: Vector3, b: Vector3, seccion: float, color: Color, 
 	g.prisma_entre(a, b, seccion, seccion, color)
 
 
-## Asiento tapizado: caja biselada con costuras sugeridas por tono.
+## Asiento tapizado: caja biselada con corona superior y costuras sugeridas por tono.
 static func cojín(g, centro: Vector3, tam: Vector3, color: Color, lod := 0, redondez := 0.35) -> void:
 	if lod == 0:
 		g.caja_biselada(centro, tam, minf(tam.x, minf(tam.y, tam.z)) * redondez * 0.5, color)
+		# Corona: panel superior ligeramente más claro que sugiere la costura de la tapa.
+		if tam.y >= 0.09:
+			caja(g, centro + Vector3(0, tam.y * 0.5 - 0.004, 0), Vector3(tam.x * 0.84, 0.010, tam.z * 0.84), cla(color, 0.12), lod, minf(0.008, tam.x * 0.06))
 	else:
 		g.caja(centro, tam, color)
 
@@ -82,15 +85,12 @@ static func cojín(g, centro: Vector3, tam: Vector3, color: Color, lod := 0, red
 ## Respaldo inclinado: caja orientada por Basis (rotación sobre X).
 static func respaldo_inclinado(g, centro: Vector3, tam: Vector3, angulo_x: float, color: Color, lod := 0) -> void:
 	var b := Basis(Vector3.RIGHT, angulo_x)
-	if lod == 0:
-		# Caja orientada sin bisel real: se aproxima con caja_orientada + panel fino.
-		g.caja_orientada(centro, tam, b, color)
-	else:
-		g.caja_orientada(centro, tam, b, color)
+	g.caja_orientada(centro, tam, b, color)
 
 
 ## Tirador tipo barra (dos soportes + barra) sobre una puerta/cajón.
-## `eje` = dirección de la barra (normalmente Vector3.RIGHT en espacio local del frente).
+## `eje` = dirección de la barra en espacio local (ej. Vector3.RIGHT horizontal,
+## Vector3.FORWARD para una barra vertical en un frente -Z).
 static func tirador_barra(g, centro: Vector3, eje: Vector3, largo: float, color: Color, lod := 0) -> void:
 	var z := eje.normalized()
 	var x := Vector3.UP.cross(z).normalized()
@@ -99,9 +99,9 @@ static func tirador_barra(g, centro: Vector3, eje: Vector3, largo: float, color:
 	var sep := largo * 0.32
 	for s in [-1.0, 1.0]:
 		var p: Vector3 = centro + z * (s * sep)
-		caja(g, p + y * 0.012, Vector3(0.012, 0.024, 0.012), color, lod, 0.003)
-	# Barra principal.
-	caja(g, centro + y * 0.028, Vector3(0.010, 0.010, largo), color, lod, 0.003)
+		g.caja_orientada(p + y * 0.012, Vector3(0.012, 0.024, 0.012), basis, color)
+	# Barra principal (su eje largo sigue `eje` gracias a la base orientada).
+	g.caja_orientada(centro + y * 0.028, Vector3(0.010, 0.010, largo), basis, color)
 
 
 ## Tirador tipo perilla: cilindro + vástago.
@@ -134,13 +134,15 @@ static func puerta_mueble(g, centro: Vector3, tam: Vector3, color_madera: Color,
 		caja(g, pc, Vector3(pw, ph, grosor * 0.6), Color("b8d0d8"), lod, 0.002)
 	else:
 		caja(g, pc, Vector3(pw, ph, grosor), color_panel, lod, minf(0.006, grosor * 0.3))
-	tirador_perilla(g, centro + Vector3(tam.x * 0.5 - mw * 0.7, 0, -tam.z * 0.5 - 0.02), Vector3.BACK, osc(color_madera, 0.7), lod)
+	tirador_perilla(g, centro + Vector3(tam.x * 0.5 - mw * 0.7, 0, -tam.z * 0.5 - 0.02), Vector3.FORWARD, osc(color_madera, 0.7), lod)
 
 
-## Cajón frontal: panel + tirador, sobre un mueble (x = centro, y = base).
-static func cajón(g, centro: Vector3, ancho: float, alto: float, fondo: float, color: Color, color_tirador: Color, lod := 0) -> void:
+## Cajón frontal: panel + tirador. `facing` = -1 si el frente mira a -Z,
+## +1 si mira a +Z (cajones en el dorso de una isla, por ejemplo).
+static func cajón(g, centro: Vector3, ancho: float, alto: float, fondo: float, color: Color, color_tirador: Color, lod := 0, facing := -1.0) -> void:
 	caja(g, centro, Vector3(ancho - 0.02, alto - 0.015, fondo), color, lod, minf(0.005, fondo * 0.3))
-	tirador_barra(g, centro + Vector3(0, 0, -fondo * 0.5 - 0.015), Vector3.RIGHT, minf(0.12, ancho * 0.4), color_tirador, lod)
+	var eje := Vector3.RIGHT if facing < 0.0 else Vector3.LEFT
+	tirador_barra(g, centro + Vector3(0, 0, facing * (fondo * 0.5 + 0.015)), eje, minf(0.12, ancho * 0.4), color_tirador, lod)
 
 
 ## Estante horizontal dentro de un mueble (tablero fino).

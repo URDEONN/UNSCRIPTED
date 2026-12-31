@@ -20,11 +20,11 @@ static func escritorio_001(lod: int, v: int) -> Dictionary:
 	C.caja(g, Vector3(w * 0.5 - 0.04, y_tope - 0.14, 0), Vector3(0.05, 0.18, d - 0.10), p.medio, lod, 0.008)
 	C.caja(g, Vector3(0, y_tope - 0.24, -d * 0.5 + 0.06), Vector3(w - 0.14, 0.05, 0.04), p.medio, lod, 0.006)
 	C.caja(g, Vector3(0, y_tope - 0.05, 0), Vector3(w, 0.04, d), p.claro, lod, 0.01)
-	# Cajonera derecha: 3 cajones.
+	# Cajonera derecha: pedestal bajo el tablero con 3 cajones.
 	var cx := w * 0.5 - 0.30
-	C.caja(g, Vector3(cx, y_tope - 0.15, -0.02), Vector3(0.44, 0.55, d - 0.12), p.medio, lod, 0.01)
+	C.caja(g, Vector3(cx, 0.38, -0.02), Vector3(0.44, 0.56, d - 0.12), p.medio, lod, 0.01)
 	for i in 3:
-		var cy := y_tope - 0.10 - i * 0.17
+		var cy := 0.55 - i * 0.17
 		C.cajón(g, Vector3(cx, cy, -d * 0.5 + 0.04), 0.40, 0.13, 0.015, p.claro, p.oscuro, lod)
 	return _spec(g, {
 		"dimensiones_m": Vector3(w, y_tope, d), "huella_xz": Vector2(w, d),
@@ -91,20 +91,24 @@ static func escritorio_esquinero_001(lod: int, v: int) -> Dictionary:
 	var w := 1.50
 	var d := 1.50
 	var y_tope := 0.74
-	# Dos tableros en L: principal + retorno.
-	C.caja(g, Vector3(-w * 0.25, y_tope - 0.02, -d * 0.25), Vector3(w, 0.04, d * 0.55), p.claro, lod, 0.012)
-	C.caja(g, Vector3(w * 0.28, y_tope - 0.02, d * 0.30), Vector3(w * 0.42, 0.04, d * 0.75), p.claro, lod, 0.012)
-	# Patas en los extremos.
-	for pt in [Vector2(-w * 0.48, -d * 0.48), Vector2(w * 0.02, -d * 0.48), Vector2(-w * 0.48, -d * 0.02), Vector2(w * 0.48, d * 0.05), Vector2(-w * 0.05, d * 0.62)]:
+	# Dos tableros en L dentro de la huella w x d: fondo a lo largo de X,
+	# retorno a lo largo de Z; el notch queda libre al frente-derecha.
+	C.caja(g, Vector3(-0.15, y_tope - 0.02, -0.35), Vector3(w * 0.80, 0.04, d * 0.53), p.claro, lod, 0.012)
+	C.caja(g, Vector3(w * 0.20, y_tope - 0.02, d * 0.20), Vector3(w * 0.60, 0.04, d * 0.60), p.claro, lod, 0.012)
+	# Patas en las 4 esquinas exteriores + una en la unión de la L.
+	for pt in [Vector2(-w * 0.48, -d * 0.48), Vector2(w * 0.28, -d * 0.48), Vector2(-w * 0.48, d * 0.48), Vector2(w * 0.48, d * 0.48), Vector2(w * 0.18, -d * 0.02)]:
 		C.pata_cuadrada(g, pt.x, pt.y, 0.0, y_tope - 0.05, 0.045, p.oscuro, lod)
-	# Torre con cajones en el rincón.
-	var tx := -w * 0.42
-	var tz := -d * 0.42
-	C.caja(g, Vector3(tx, y_tope + 0.35, tz), Vector3(0.40, 0.75, 0.40), p.medio, lod, 0.012)
+	# Torre con cajones en el rincón, desde el suelo hasta sobre el tablero.
+	var tx := -w * 0.30
+	var tz := -d * 0.30
+	var torre_h := y_tope + 0.72
+	C.caja(g, Vector3(tx, torre_h * 0.5, tz), Vector3(0.40, torre_h, 0.40), p.medio, lod, 0.012)
+	for i in 2:
+		C.cajón(g, Vector3(tx, 0.32 + i * 0.22, tz - 0.205), 0.34, 0.15, 0.015, p.claro, p.oscuro, lod)
 	for i in 3:
-		C.cajón(g, Vector3(tx, y_tope + 0.12 + i * 0.20, tz - 0.205), 0.34, 0.15, 0.015, p.claro, p.oscuro, lod)
+		C.cajón(g, Vector3(tx, y_tope + 0.22 + i * 0.21, tz - 0.205), 0.34, 0.16, 0.015, p.claro, p.oscuro, lod)
 	return _spec(g, {
-		"dimensiones_m": Vector3(w, y_tope + 0.75, d), "huella_xz": Vector2(w, d),
+		"dimensiones_m": Vector3(w, torre_h, d), "huella_xz": Vector2(w, d),
 		"categoria": "escritorio", "interacciones": ["trabajar", "escribir", "almacenar"],
 		"anclajes": {
 			"superficie": Transform3D(Basis(), Vector3(-w * 0.25, y_tope, -d * 0.25)),
@@ -116,7 +120,7 @@ static func escritorio_esquinero_001(lod: int, v: int) -> Dictionary:
 			{"forma": "box", "tam": Vector3(0.06, y_tope - 0.05, 0.06), "transform": Transform3D(Basis(), Vector3(w * 0.02, (y_tope - 0.05) * 0.5, -d * 0.45))},
 			{"forma": "box", "tam": Vector3(0.06, y_tope - 0.05, 0.06), "transform": Transform3D(Basis(), Vector3(-w * 0.45, (y_tope - 0.05) * 0.5, -d * 0.02))},
 			{"forma": "box", "tam": Vector3(0.06, y_tope - 0.05, 0.06), "transform": Transform3D(Basis(), Vector3(w * 0.45, (y_tope - 0.05) * 0.5, d * 0.05))},
-			{"forma": "box", "tam": Vector3(0.40, 0.75, 0.40), "transform": Transform3D(Basis(), Vector3(tx, y_tope + 0.35, tz))},
+			{"forma": "box", "tam": Vector3(0.40, torre_h, 0.40), "transform": Transform3D(Basis(), Vector3(tx, torre_h * 0.5, tz))},
 		],
 		"capacidad": 1, "soporte": "madera", "movilidad": "movil", "masa_kg": 60.0,
 		"colocacion": "esquina", "espacio_libre": Vector3(1.5, 0, 1.5),
@@ -188,7 +192,7 @@ static func escritorio_estudiante_001(lod: int, v: int) -> Dictionary:
 	for i in 3:
 		C.caja(g, Vector3(-0.15 + i * 0.09, y_tope + 0.19 + (i % 2) * 0.02, d * 0.5 - 0.06), Vector3(0.06, 0.10 + i * 0.015, 0.16), libros[i], lod, 0.004)
 	return _spec(g, {
-		"dimensiones_m": Vector3(w, y_tope + 0.24, d), "huella_xz": Vector2(w, d),
+		"dimensiones_m": Vector3(w, 1.00, 0.60), "huella_xz": Vector2(w, 0.60),
 		"categoria": "escritorio", "interacciones": ["estudiar", "escribir"],
 		"anclajes": {
 			"superficie": Transform3D(Basis(), Vector3(0, y_tope, 0)),

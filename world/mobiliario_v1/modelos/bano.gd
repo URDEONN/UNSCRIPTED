@@ -13,19 +13,21 @@ static func inodoro_01(lod: int, v: int) -> Dictionary:
 	var g := GINFRA.new()
 	var ceramica: Color = p.blanco
 	var ceramica_osc := C.osc(ceramica, 0.88)
-	# Estanque: caja biselada alta al fondo (+Z).
+	# Estanque: caja alta al fondo (+Z), desde el lomo del bowl hasta ~0.78 m.
 	var tank_w := 0.38
 	var tank_d := 0.16
-	var tank_h := 0.42
 	var tank_z := 0.22
+	var tank_bot := 0.34
+	var tank_top := 0.78
+	var tank_h := tank_top - tank_bot
+	var tank_cy := (tank_bot + tank_top) * 0.5
 	if lod == 0:
-		g.caja_biselada(Vector3(0, tank_h * 0.5 + 0.02, tank_z), Vector3(tank_w, tank_h, tank_d), 0.03, ceramica)
+		g.caja_biselada(Vector3(0, tank_cy, tank_z), Vector3(tank_w, tank_h, tank_d), 0.03, ceramica)
 	else:
-		C.caja(g, Vector3(0, tank_h * 0.5 + 0.02, tank_z), Vector3(tank_w, tank_h, tank_d), ceramica, lod)
-	# Tapa del estanque.
-	C.caja(g, Vector3(0, tank_h + 0.035, tank_z), Vector3(tank_w - 0.02, 0.03, tank_d - 0.02), ceramica_osc, lod, 0.01)
-	# Botón de descarga.
-	g.disco(Vector3(0, tank_h + 0.052, tank_z - 0.02), Vector3.UP, 0.025, 0.012, 10 if lod == 0 else 8, ceramica_osc)
+		C.caja(g, Vector3(0, tank_cy, tank_z), Vector3(tank_w, tank_h, tank_d), ceramica, lod)
+	# Tapa del estanque + botón de descarga.
+	C.caja(g, Vector3(0, tank_top + 0.015, tank_z), Vector3(tank_w - 0.02, 0.03, tank_d - 0.02), ceramica_osc, lod, 0.01)
+	g.disco(Vector3(0, tank_top + 0.032, tank_z - 0.02), Vector3.UP, 0.025, 0.012, 10 if lod == 0 else 8, ceramica_osc)
 	# Taza: perfil lathe que une pedestal con bowl.
 	var bowl_perfil := [
 		Vector2(0.001, 0.0), Vector2(0.16, 0.0), Vector2(0.17, 0.02),
@@ -43,11 +45,11 @@ static func inodoro_01(lod: int, v: int) -> Dictionary:
 	# como origen del eje; el radio se expande en XZ simétrico — la taza es
 	# radialmente simétrica, correcto para inodoro.
 	g.lathe(bowl_c, bowl_perfil, 14 if lod == 0 else 10, ceramica)
-	# Asiento: aro sobre el bowl (lathe bajo perfil de anillo).
+	# Asiento: aro apoyado sobre el rim del bowl (lathe bajo perfil de anillo).
 	var asiento_perfil := [
-		Vector2(0.09, 0.40), Vector2(0.15, 0.405), Vector2(0.175, 0.415),
-		Vector2(0.18, 0.43), Vector2(0.17, 0.44), Vector2(0.12, 0.435),
-		Vector2(0.10, 0.425), Vector2(0.09, 0.41),
+		Vector2(0.09, 0.355), Vector2(0.15, 0.36), Vector2(0.175, 0.37),
+		Vector2(0.18, 0.385), Vector2(0.17, 0.395), Vector2(0.12, 0.39),
+		Vector2(0.10, 0.38), Vector2(0.09, 0.365),
 	]
 	g.lathe(bowl_c, asiento_perfil, 14 if lod == 0 else 10, ceramica)
 	# Tapa levantada (posición abierta, apoyada contra el estanque).
@@ -58,7 +60,7 @@ static func inodoro_01(lod: int, v: int) -> Dictionary:
 			Vector2(0.16, 0.03), Vector2(0.10, 0.025), Vector2(0.001, 0.02),
 		]
 		tapa_g.lathe(Vector3(0, 0, 0), tapa_perfil, 12, ceramica)
-		var piv := Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-100.0)), Vector3(0, 0.42, tank_z - tank_d * 0.5))
+		var piv := Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-100.0)), Vector3(0, 0.385, tank_z - tank_d * 0.5))
 		var pieza := {"nombre": "tapa_inodoro", "malla": tapa_g.malla(), "pivote": piv, "eje": "x"}
 		return _spec(g, [pieza], _meta_common(lod))
 	return _spec(g, [], _meta_common(lod))
@@ -66,10 +68,10 @@ static func inodoro_01(lod: int, v: int) -> Dictionary:
 
 static func _meta_common(lod: int) -> Dictionary:
 	return {
-		"dimensiones_m": Vector3(0.42, 0.75, 0.68), "huella_xz": Vector2(0.42, 0.68),
+		"dimensiones_m": Vector3(0.40, 0.82, 0.56), "huella_xz": Vector2(0.40, 0.56),
 		"categoria": "bano", "interacciones": ["usar", "descargar", "limpiar"],
 		"anclajes": {
-			"asiento": Transform3D(Basis(), Vector3(0, 0.43, -0.02)),
+			"asiento": Transform3D(Basis(), Vector3(0, 0.40, -0.02)),
 			"acceso": Transform3D(Basis(), Vector3(0, 0, -0.65)),
 			"interaccion": Transform3D(Basis(), Vector3(0, 0, -0.55)),
 		},
@@ -106,16 +108,16 @@ static func inodoro_002(lod: int, v: int) -> Dictionary:
 	]
 	g.lathe(bowl_c, bowl_perfil, 12 if lod == 0 else 8, ceramica)
 	var asiento_perfil := [
-		Vector2(0.085, 0.375), Vector2(0.145, 0.38), Vector2(0.17, 0.39),
-		Vector2(0.175, 0.405), Vector2(0.16, 0.415), Vector2(0.11, 0.41),
-		Vector2(0.09, 0.395), Vector2(0.085, 0.38),
+		Vector2(0.085, 0.335), Vector2(0.145, 0.34), Vector2(0.17, 0.35),
+		Vector2(0.175, 0.365), Vector2(0.16, 0.375), Vector2(0.11, 0.37),
+		Vector2(0.09, 0.355), Vector2(0.085, 0.34),
 	]
 	g.lathe(bowl_c, asiento_perfil, 12 if lod == 0 else 8, ceramica)
 	return _spec(g, [], {
-		"dimensiones_m": Vector3(0.42, 0.88, 0.68), "huella_xz": Vector2(0.42, 0.68),
+		"dimensiones_m": Vector3(0.40, 0.88, 0.56), "huella_xz": Vector2(0.40, 0.56),
 		"categoria": "bano", "interacciones": ["usar", "descargar"],
 		"anclajes": {
-			"asiento": Transform3D(Basis(), Vector3(0, 0.415, -0.03)),
+			"asiento": Transform3D(Basis(), Vector3(0, 0.375, -0.03)),
 			"acceso": Transform3D(Basis(), Vector3(0, 0, -0.65)),
 		},
 		"colisiones": [
@@ -136,10 +138,10 @@ static func lavamanos_001(lod: int, v: int) -> Dictionary:
 	# Pedestal: lathe perfil de columna.
 	var ped := [Vector2(0.001, 0.0), Vector2(0.16, 0.0), Vector2(0.15, 0.04),
 		Vector2(0.09, 0.10), Vector2(0.065, 0.16), Vector2(0.055, 0.30),
-		Vector2(0.07, 0.42), Vector2(0.10, 0.50), Vector2(0.11, 0.55)]
+		Vector2(0.07, 0.45), Vector2(0.09, 0.58), Vector2(0.11, 0.68), Vector2(0.13, 0.70)]
 	g.lathe(Vector3.ZERO, ped, 12 if lod == 0 else 8, ceramica)
-	# Cubeta: caja biselada hundida + agua.
-	var cb := Vector3(0, 0.80, 0)
+	# Cubeta: caja biselada apoyada sobre el pedestal + agua.
+	var cb := Vector3(0, 0.76, 0)
 	if lod == 0:
 		g.caja_biselada(cb + Vector3(0, 0.02, 0), Vector3(0.56, 0.14, 0.42), 0.05, ceramica)
 	else:
@@ -196,7 +198,7 @@ static func lavamanos_002(lod: int, v: int) -> Dictionary:
 		g.cilindro_eje(cb + Vector3(0, 0.185, 0.11), Vector3.BACK, 0.012, 0.11, 8, p.metal)
 		g.disco(cb + Vector3(0, 0.19, 0.055), Vector3.BACK, 0.015, 0.015, 8, p.metal)
 	return _spec(g, [], {
-		"dimensiones_m": Vector3(w + 0.02, h + 0.12, d + 0.02), "huella_xz": Vector2(w + 0.02, d + 0.02),
+		"dimensiones_m": Vector3(w + 0.02, 1.06, 0.56), "huella_xz": Vector2(w + 0.02, 0.56),
 		"categoria": "bano", "interacciones": ["lavarse", "usar", "almacenar"],
 		"anclajes": {
 			"superficie": Transform3D(Basis(), Vector3(0, top_y + 0.025, 0)),
@@ -283,7 +285,7 @@ static func ducha_002(lod: int, v: int) -> Dictionary:
 	# Ducha de mano al final de la manguera.
 	g.disco(Vector3(0, 0.68, d * 0.5 - 0.33), Vector3.UP, 0.055, 0.02, 10 if lod == 0 else 8, p.metal)
 	return _spec(g, [], {
-		"dimensiones_m": Vector3(w, 1.4, d), "huella_xz": Vector2(w, d),
+		"dimensiones_m": Vector3(w, 1.25, d), "huella_xz": Vector2(w, d),
 		"categoria": "bano", "interacciones": ["ducharse"],
 		"anclajes": {
 			"acostarse": Transform3D(Basis(), Vector3(0, 0.07, 0)),

@@ -28,18 +28,13 @@ static func refrigerador_01(lod: int, v: int) -> Dictionary:
 	C.caja(g, Vector3(w * 0.5 - 0.025, y0 + h - 0.025, 0), Vector3(0.05, 0.05, d - 0.04), C.osc(p.cuerpo, 0.9), lod, 0.008)
 	# Junta central entre freezer y refrigerador.
 	C.caja(g, Vector3(0, y_freezer, -d * 0.5 - 0.003), Vector3(w - 0.06, 0.012, 0.015), p.metal, lod, 0.003)
-	# Manija del congelador (horizontal, bajo la junta).
+	# Manija horizontal del congelador (simétrica sobre el frente).
 	var hy := y_freezer - 0.045
-	g.cilindro_eje(Vector3(-w * 0.5 + 0.10, hy, -d * 0.5 - 0.035), Vector3.RIGHT, 0.011, w - 0.20, 8 if lod == 0 else 6, p.metal)
+	g.cilindro_eje(Vector3(-(w - 0.20) * 0.5, hy, -d * 0.5 - 0.035), Vector3.RIGHT, 0.011, w - 0.20, 8 if lod == 0 else 6, p.metal)
 	for sx in [-1.0, 1.0]:
 		var px: float = sx * (w * 0.5 - 0.10)
 		g.cilindro_eje(Vector3(px, hy, -d * 0.5 - 0.035), Vector3.UP, 0.008, 0.035, 6, p.metal)
-	# Manija principal (vertical, lado izquierdo).
-	var mh_y := y0 + h * 0.38
-	g.cilindro_eje(Vector3(-w * 0.5 + 0.06, mh_y - 0.22, -d * 0.5 - 0.035), Vector3.UP, 0.012, 0.55, 8 if lod == 0 else 6, p.metal)
-	g.cilindro_eje(Vector3(-w * 0.5 + 0.06, mh_y + 0.25, -d * 0.5 - 0.035), Vector3.UP, 0.008, 0.05, 6, p.metal)
-	g.cilindro_eje(Vector3(-w * 0.5 + 0.06, mh_y - 0.26, -d * 0.5 - 0.035), Vector3.UP, 0.008, 0.05, 6, p.metal)
-	# Manija freezer ya está; detalles: rejilla inferior + placa de marca.
+	# Detalles: rejilla inferior + placa de marca.
 	for i in 5:
 		C.caja(g, Vector3(0, y0 + 0.12 + i * 0.018, -d * 0.5 - 0.004), Vector3(w - 0.20, 0.008, 0.01), C.osc(p.cuerpo, 0.8), lod, 0.002)
 	C.caja(g, Vector3(w * 0.5 - 0.10, y0 + h * 0.55, -d * 0.5 - 0.006), Vector3(0.06, 0.20, 0.012), C.osc(p.metal, 0.9), lod, 0.003)
@@ -51,20 +46,20 @@ static func refrigerador_01(lod: int, v: int) -> Dictionary:
 		var pg := GINFRA.new()
 		var puerta_w := w - 0.03
 		var puerta_h := y_freezer - y0 - 0.03
-		var pc := Vector3(-puerta_w * 0.5, y0 + puerta_h * 0.5, -d * 0.5 - 0.02)
+		var pc := Vector3(-0.01, y0 + puerta_h * 0.5, -d * 0.5 - 0.02)
 		C.caja(pg, pc, Vector3(puerta_w, puerta_h, 0.045), p.puerta, lod, 0.015)
-		# Manija de la puerta (vertical, lado izquierdo de la puerta).
+		# Manija de la puerta (vertical, lado izquierdo) — parte de la pieza móvil.
 		var dh_y := y0 + puerta_h * 0.5
-		g.cilindro_eje(Vector3(-w * 0.5 + 0.10, dh_y - 0.24, -d * 0.5 - 0.055), Vector3.UP, 0.012, 0.52, 8, p.metal)
-		g.cilindro_eje(Vector3(-w * 0.5 + 0.10, dh_y + 0.27, -d * 0.5 - 0.055), Vector3.UP, 0.008, 0.05, 6, p.metal)
-		g.cilindro_eje(Vector3(-w * 0.5 + 0.10, dh_y - 0.28, -d * 0.5 - 0.055), Vector3.UP, 0.008, 0.05, 6, p.metal)
+		pg.cilindro_eje(Vector3(-w * 0.5 + 0.10, dh_y - 0.24, -d * 0.5 - 0.055), Vector3.UP, 0.012, 0.52, 8, p.metal)
+		pg.cilindro_eje(Vector3(-w * 0.5 + 0.10, dh_y + 0.27, -d * 0.5 - 0.055), Vector3.UP, 0.008, 0.05, 6, p.metal)
+		pg.cilindro_eje(Vector3(-w * 0.5 + 0.10, dh_y - 0.28, -d * 0.5 - 0.055), Vector3.UP, 0.008, 0.05, 6, p.metal)
 		# Junta de la puerta.
 		C.caja(pg, Vector3(w * 0.5 - 0.045, y0 + puerta_h * 0.5, -d * 0.5 - 0.012), Vector3(0.012, puerta_h - 0.04, 0.02), C.osc(p.cuerpo, 0.75), lod, 0.003)
 		var pivote := Transform3D(Basis(), Vector3(w * 0.5 - 0.015, y0 + puerta_h * 0.5, -d * 0.5 - 0.02))
 		piezas.append({"nombre": "puerta_refrigerador", "malla": pg.malla(), "pivote": pivote, "eje": "y"})
 	# Colisión: carcasa completa (la puerta abierta la gestiona el sistema).
 	return _spec(g, piezas, {
-		"dimensiones_m": Vector3(w, y0 + h, d), "huella_xz": Vector2(w, d),
+		"dimensiones_m": Vector3(w, y0 + h, 0.75), "huella_xz": Vector2(w, 0.72),
 		"categoria": "electrodomestico", "interacciones": ["abrir_puerta", "guardar"],
 		"anclajes": {
 			"acceso": Transform3D(Basis(), Vector3(-w * 0.5 - 0.55, 0, 0)),
@@ -141,7 +136,7 @@ static func cocina_01(lod: int, v: int) -> Dictionary:
 	C.caja(g, Vector3(0, oven_y, -d * 0.5 - 0.004), Vector3(w - 0.08, oven_h, 0.02), p.metal, lod, 0.006)
 	C.caja(g, Vector3(0, oven_y, -d * 0.5 - 0.012), Vector3(w - 0.12, oven_h - 0.06, 0.012), Color("3a3f45"), lod, 0.004)
 	C.caja(g, Vector3(0, oven_y + oven_h * 0.28, -d * 0.5 - 0.016), Vector3(w - 0.20, 0.12, 0.008), Color("565c62"), lod, 0.003)
-	g.cilindro_eje(Vector3(0, oven_y + oven_h * 0.5 + 0.03, -d * 0.5 - 0.03), Vector3.RIGHT, 0.010, w - 0.16, 8, p.metal)
+	g.cilindro_eje(Vector3(-(w - 0.16) * 0.5, oven_y + oven_h * 0.5 + 0.03, -d * 0.5 - 0.045), Vector3.RIGHT, 0.010, w - 0.16, 8, p.metal)
 	# Perillas de control (3).
 	for i in 3:
 		var px: float = -w * 0.22 + i * w * 0.22
@@ -170,6 +165,10 @@ static func microondas_01(lod: int, v: int) -> Dictionary:
 	var d := 0.40
 	var h := 0.30
 	var y0 := 0.10  # normalmente sobre mesón; base de apoyo incluida
+	# Patas de goma: el cuerpo parte en y0.
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			C.caja(g, Vector3(sx * (w * 0.5 - 0.05), 0.05, sz * (d * 0.5 - 0.05)), Vector3(0.04, 0.10, 0.04), Color("2a2d30"), lod, 0.006)
 	# Cuerpo.
 	C.caja(g, Vector3(0, y0 + h * 0.5, 0), Vector3(w, h, d), p.cuerpo, lod, 0.015)
 	# Frente: ventana del horno + panel de control.
@@ -338,7 +337,7 @@ static func cocina_002(lod: int, v: int) -> Dictionary:
 	C.caja(g, Vector3(0, oven_y, -d * 0.5 - 0.004), Vector3(w - 0.08, oven_h, 0.02), p.metal, lod, 0.006)
 	C.caja(g, Vector3(0, oven_y, -d * 0.5 - 0.012), Vector3(w - 0.14, oven_h - 0.05, 0.012), Color("2e3134"), lod, 0.004)
 	C.caja(g, Vector3(0, oven_y + oven_h * 0.25, -d * 0.5 - 0.017), Vector3(w - 0.24, 0.18, 0.008), Color("6a7078"), lod, 0.003)
-	g.cilindro_eje(Vector3(0, oven_y + oven_h * 0.5 + 0.035, -d * 0.5 - 0.035), Vector3.RIGHT, 0.011, w - 0.14, 8, p.metal)
+	g.cilindro_eje(Vector3(-(w - 0.14) * 0.5, oven_y + oven_h * 0.5 + 0.035, -d * 0.5 - 0.05), Vector3.RIGHT, 0.011, w - 0.14, 8, p.metal)
 	# Perillas de control (4).
 	for i in 4:
 		var px: float = -w * 0.30 + i * w * 0.20

@@ -101,7 +101,31 @@ recomendada.
 - **J. Decoración (10)**: lampara_pie/mensa/techo_01, alfombra_01/02,
   planta_interior_01/02, cuadro_01, espejo_01, cortinas_01.
 
-`sofa_05` es un extra sobre el objetivo de 90 (variante 3 plazas).
+`sofa_05` es un extra sobre el objetivo de 90: sofá de 3 plazas con
+chaise longue (asiento extendido sin respaldo, anclaje `acostarse`).
+
+## Pasada de calidad (diagnóstico geométrico)
+
+`tests/mobiliario_v1/diagnostico.gd` mide el AABB real de cada modelo
+contra `dimensiones_m` declaradas, `min_y` (base en suelo), anclajes y
+piezas vacías: **DIAG_FALLOS=0** en los 91 ids. Correcciones aplicadas:
+
+- `componentes.gd`: `tirador_barra` respeta la orientación del eje;
+  `puerta_mueble` orienta la perilla hacia fuera (estaba embebida);
+  `cojín` gana corona de tapizado; `cajón` acepta `facing` para islas.
+- Modelos que flotaban corregidos: `silla_plastica_01` (0.41 m),
+  `silla_oficina_01/002` (~0.05 m), `despensa_01` (0.30 m),
+  `microondas_01` (0.10 m), `cama_madera_01` (0.05 m).
+- `cilindro_eje` mal usado (va de `a` a `a+eje*largo`, no centrado):
+  mangos de horno en `cocina_01/02` ya no sobresalen 0.44 m; puerta y
+  manija de `refrigerador_01` re-centradas respecto a la bisagra.
+- Sofás escuñeros reescritos como L reales sin solapes; `sofa_05`
+  convertido de variante de color a chaise longue.
+- Baño: perfil del inodoro corregido (estanque ~0.82 m); pedestal del
+  lavamanos ya no deja la cubeta suspendida.
+- Escritorios, almacenamiento, mesas, decoración: cajones/patras que
+  sobresalían o solapaban, plantas colgantes con cadenas invertidas,
+  dims declaradas ajustadas a la geometría real.
 
 ### Pilotos (los 6 obligatorios)
 
@@ -116,7 +140,7 @@ biselado, 4 patas, estructura inferior, anclajes de 6 asientos).
 ## LODs y rendimiento (headless, RTX 3050 no medida en GPU)
 
 - LOD0: inspección cercana. LOD1: vista intermedia. LOD2: isométrica.
-- Catálogo: tris media ≈ 598, mín 116, máx 1804 (LOD0).
+- Catálogo: tris media ≈ 616, mín 116, máx 1376 (LOD0); LOD2 total 20 494.
 - `benchmark.gd`: 1/100/500/1000 muebles → generación 0.63 ms/mueble
   amortizada (cache de specs + ArrayMesh compartida), frame lógico
   ≈ 6.9 ms con 1000 nodos (baseline del motor ~6.8 ms).
@@ -128,6 +152,8 @@ biselado, 4 patas, estructura inferior, anclajes de 6 asientos).
 - `check.gd`: **1396 OK / 0 fallos** — contrato, descriptors, mallas,
   colisiones, anclajes, determinismo, LODs, variantes, piezas móviles,
   base en suelo.
+- `diagnostico.gd`: **DIAG_FALLOS=0** — AABB real vs dimensiones,
+  min_y, anclajes (sin modelos flotantes ni sobredimensionados).
 - `benchmark.gd`: 0 fallos (cifras arriba).
 - `Validar-Proyecto.ps1`: **VALIDACION_OK** (354 scripts).
 - `capturas.gd`: 136 PNG reales 1280×720 en `captures/03e_mobiliario/`
