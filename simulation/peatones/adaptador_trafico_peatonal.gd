@@ -1,16 +1,19 @@
 extends RefCounted
 class_name AdaptadorTraficoPeatonal
-## Adaptador externo de lectura vehicular y cesión de paso en cruces reales 02E.4.
+## Adaptador externo de lectura vehicular y arbitraje de cruces en 02E.4 (Sprint 03A.2).
 ## - Lee posición, orientación, velocidad y dimensiones reales desde Transito y Desvio.
-## - Reconoce también el vehículo conducido manualmente por el jugador (sin alterar su control).
+## - Reconoce el vehículo conducido manualmente por el jugador sin alterar nunca su control.
 ## - Sincroniza fases semafóricas reales desde ControlTrafico.
-## - Solicita frenado progresivo únicamente a vehículos controlados por IA ante peatones
-##   esperando o cruzando en pasos peatonales, sin modificar transito.gd ni desvio.gd.
+## - Delega el arbitraje de ocupación, línea de detención, despeje e interbloqueos a
+##   CoordinadorCruces (Reglas A..I) sin reescribir transito.gd ni desvio.gd.
 
 const ControlTrafico = preload("res://simulation/urbanismo/control_trafico.gd")
+const CoordinadorCruces = preload("res://simulation/peatones/coordinador_cruces.gd")
 
 var _ctrl_trafico := ControlTrafico.new()
+var coordinador := CoordinadorCruces.new()
 var _acum_semaforos: float = 0.0
+var _ultimos_snapshots: Array[Dictionary] = []
 
 # Métricas verificables
 var vehiculos_leidos: int = 0
@@ -20,8 +23,12 @@ var cesiones_totales: int = 0
 var cruces_ocupados: int = 0
 
 
-## Actualiza las instantáneas vehiculares en NavegacionPeatonal, sincroniza semáforos
-## y aplica cesión progresiva a vehículos IA cuando hay peatones cruzando/esperando.
+func obtener_vehiculos_snapshots() -> Array[Dictionary]:
+	return _ultimos_snapshots
+
+
+## Actualiza instantáneas vehiculares en NavegacionPeatonal, sincroniza semáforos
+## y ejecuta arbitraje anti-interbloqueo para vehículos IA ante peatones en cruces.
 func actualizar(
 	nav: Node,
 	ciudad: RefCounted,
@@ -48,7 +55,6 @@ func actualizar(
 	if trafico != null:
 		var flota: Array = trafico.flota if "flota" in trafico else []
 		var libres: Dictionary = trafico.libres if "libres" in trafico else {}
-		var desvio: Variant = trafico.desvio if "desvio" in trafico else null
 		var largos: Array = trafico.LARGOS if "LARGOS" in trafico else []
 
 		for v: Variant in flota:
@@ -86,7 +92,7 @@ func actualizar(
 
 			var tipo_v := int(v.tipo)
 			var largo := float(largos[tipo_v]) if (tipo_v >= 0 and tipo_v < largos.size()) else 4.8
-			var ancho := 2.05
+			var ancho := 2.45 if largo >= 8.5 else 2.05
 
 			var snap := {
 				"id": vid,
@@ -104,10 +110,11 @@ func actualizar(
 			if not es_jugador:
 				refs_ia.append({"veh": v, "snap": snap})
 
+	_ultimos_snapshots = snapshots
 	nav.call("actualizar_vehiculos_activos", snapshots)
 
-	# 3. Cesión de paso progresiva para vehículos IA ante peatones en cruces.
-	_aplicar_cesion_ia(nav, refs_ia, agentes, dt)
+	# 3. Arbitraje de cruces con geometría real, línea de detención y resolución de interbloqueos.
+	_aplicar_arbitraje_ia(nav, refs_ia, snapshots, agentes, dt)
 
 
 func _sincronizar_semaforos(nav: Node, ciudad: RefCounted, tiempo_sim: float) -> void:
@@ -138,89 +145,65 @@ func _sincronizar_semaforos(nav: Node, ciudad: RefCounted, tiempo_sim: float) ->
 			nav.call("actualizar_fase_cruce", cid, luz_via == "rojo", luz_via)
 
 
+## Compatibilidad con tests de 03A.1 que invocan `_aplicar_cesion_ia` directamente.
 func _aplicar_cesion_ia(nav: Node, refs_ia: Array[Dictionary], agentes: Array, dt: float) -> void:
+	var snaps: Array[Dictionary] = []
+	for it: Dictionary in refs_ia:
+		if it.has("snap"):
+			snaps.append(it.snap)
+	_aplicar_arbitraje_ia(nav, refs_ia, snaps, agentes, dt)
+
+
+func _aplicar_arbitraje_ia(
+	nav: Node,
+	refs_ia: Array[Dictionary],
+	snapshots: Array[Dictionary],
+	agentes: Array,
+	dt: float
+) -> void:
 	cesiones_activas = 0
 	cruces_ocupados = 0
-	if refs_ia.is_empty() or agentes.is_empty():
-		return
-
 	var grafo: RefCounted = nav.call("obtener_grafo")
 	if grafo == null:
 		return
 
-	# Recolectar cruces donde hay peatones cruzando o esperando (en paso de cebra sin semáforo rojo).
-	var cruces_con_peatones := {} # cruce_id -> {cruce, prioridad_cruzando: bool}
-	for a: Dictionary in agentes:
-		var est := str(a.get("estado", ""))
-		var cid := str(a.get("cruce_actual_id", ""))
-		if cid.is_empty() or not grafo.cruces_por_id.has(cid):
-			continue
-		if est == "CRUZANDO":
-			cruces_con_peatones[cid] = {"cruce": grafo.cruces_por_id[cid], "cruzando": true}
-		elif est == "ESPERANDO_CRUCE":
-			var c_info: Dictionary = grafo.cruces_por_id[cid]
-			# Solo pedir cesión por espera si es cebra y el peatón NO tiene semáforo en rojo.
-			if bool(c_info.get("tiene_cebra", false)) and bool(c_info.get("fase_verde_peatonal", true)):
-				if not cruces_con_peatones.has(cid):
-					cruces_con_peatones[cid] = {"cruce": c_info, "cruzando": false}
-
-	cruces_ocupados = cruces_con_peatones.size()
-	if cruces_ocupados == 0:
-		return
+	var decisiones := coordinador.arbitrar(grafo.cruces_por_id, refs_ia, snapshots, agentes, dt)
+	cruces_ocupados = coordinador.cruces_ocupados
 
 	for item: Dictionary in refs_ia:
 		var veh: Variant = item.veh
 		var snap: Dictionary = item.snap
-		var vp3: Vector3 = snap.posicion
-		var vp := Vector2(vp3.x, vp3.z)
-		var vf3: Vector3 = snap.direccion
-		var vf := Vector2(vf3.x, vf3.z)
-		var vel := float(snap.rapidez)
-		var freno := maxf(3.0, float(veh.freno)) if "freno" in veh else 6.0
-		var semi_largo := float(snap.largo) * 0.5
+		var vid := int(snap.id)
+		var dec: Dictionary = decisiones.get(vid, {})
+		var accion := str(dec.get("accion", "LIBRE"))
 
-		var debe_ceder := false
-		var vel_objetivo := INF
-
-		for cid: String in cruces_con_peatones:
-			var reg: Dictionary = cruces_con_peatones[cid]
-			var c: Dictionary = reg.cruce
-			var c3: Vector3 = c.get("centro", Vector3.ZERO)
-			var cc := Vector2(c3.x, c3.z)
-			var rel := cc - vp
-			var dist_adelante := rel.dot(vf)
-			# Solo considerar vehículos que se aproximan por delante al cruce (entre 1.5 m y 20 m).
-			if dist_adelante < 0.8 or dist_adelante > 22.0:
-				continue
-			var lat := absf(rel.cross(vf))
-			var semi_calz := float(c.get("calzada", 6.8)) * 0.5 + 1.2
-			if lat > semi_calz:
-				continue
-
-			var dist_linea := maxf(0.0, dist_adelante - semi_largo - 2.2)
-			var dist_frenado := (vel * vel) / (2.0 * freno)
-			# Si puede frenar de forma segura o ya hay peatón en la calzada, reducir suavemente hasta detenerse.
-			if bool(reg.cruzando) or dist_linea >= dist_frenado * 0.75:
-				debe_ceder = true
-				var v_seg := sqrt(maxf(0.0, 2.0 * (freno * 0.75) * maxf(0.0, dist_linea - 0.6)))
-				if dist_linea <= 1.2:
-					v_seg = 0.0
-				vel_objetivo = minf(vel_objetivo, v_seg)
-
-		if debe_ceder:
+		if accion == "CEDER":
+			var vel_act := float(snap.rapidez)
+			var vel_obj := float(dec.get("vel_objetivo", 0.0))
+			var freno := maxf(3.0, float(veh.freno)) if "freno" in veh else 6.0
+			var nueva_v := move_toward(vel_act, vel_obj, freno * maxf(dt, 1.0 / 30.0))
 			cesiones_activas += 1
 			cesiones_totales += 1
-			var nueva_v := move_toward(vel, vel_objetivo, freno * maxf(dt, 1.0 / 30.0))
 			veh.limite_manual = minf(float(veh.limite_manual), nueva_v)
 			if float(veh.velocidad) > nueva_v:
 				veh.velocidad = nueva_v
+		elif accion == "DESPEJAR":
+			# Regla B & E: si el vehículo ya invadió el paso y no tiene peatón delante,
+			# garantizar que no quede retenido por un limite_manual previo.
+			if "limite_manual" in veh and float(veh.limite_manual) < 4.5:
+				veh.limite_manual = INF
 
 
 func obtener_metricas() -> Dictionary:
+	var mc := coordinador.obtener_metricas()
 	return {
 		"vehiculos_leidos": vehiculos_leidos,
 		"vehiculo_jugador_detectado": vehiculo_jugador_detectado,
 		"cesiones_activas": cesiones_activas,
 		"cesiones_totales": cesiones_totales,
 		"cruces_ocupados": cruces_ocupados,
+		"vehiculos_cediendo": int(mc.get("vehiculos_cediendo", 0)),
+		"vehiculos_despejando": int(mc.get("vehiculos_despejando", 0)),
+		"interbloqueos_detectados": int(mc.get("interbloqueos_detectados", 0)),
+		"interbloqueos_resueltos": int(mc.get("interbloqueos_resueltos", 0)),
 	}
