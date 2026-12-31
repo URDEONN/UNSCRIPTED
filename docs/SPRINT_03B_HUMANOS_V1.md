@@ -1,5 +1,11 @@
 # Sprint 03B — Humanos V1: generación procedural y animación
 
+## Entrega 03B.1 para 03A.2
+
+La escena `res://rendering/humanos_v1/humano_v1.tscn` es la entrada animada y conserva el contrato documentado abajo. Los cinco GLB de `rendering/humanos_v1/modelos/` son exportaciones estáticas de la pose de reposo en LOD0. Incluyen el material y los colores de vértice, usan metros y tienen el origen entre los pies. Godot importa los GLB directamente.
+
+`tools/exportar_humanos_glb.gd` regenera los archivos a partir del constructor. `tests/humanos_v1/check_glb.gd` comprueba que los cinco modelos importados coincidan con el recuento de triángulos del generador y tengan material, color, altura y apoyo válidos.
+
 Rama: `feat/03b-humanos-v1-devin` · Base: `09be4c7` (`integration/02e4-general`)
 Alcance: primera generación de personajes humanos funcionales, low-poly,
 articulados y deterministas. Sin IA, navegación ni persistencia mundial.

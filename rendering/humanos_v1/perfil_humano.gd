@@ -17,12 +17,13 @@ const CALZADOS_DEF := {
 	"zapatilla_oscura": {"suela": Color("3a3a3a"), "tela": Color("3f4448"), "detalle": Color("22262a")},
 	"bota_trabajo": {"suela": Color("3a3226"), "tela": Color("4a3a28"), "detalle": Color("2e2418")},
 	"zapato_mayor": {"suela": Color("3a2e22"), "tela": Color("4a3a2c"), "detalle": Color("2a2018")},
+	"zapato_beige": {"suela": Color("b49b7c"), "tela": Color("d8ba94"), "detalle": Color("b49b7c")},
 }
 
 # --- Arquetipos principales H01..H05 ---
 const ARQUETIPOS := {
 	"H01": {
-		"nombre": "Estudiante", "altura_m": 1.74, "contextura": 2, "talla": 1,
+		"nombre": "Estudiante", "altura_m": 1.74, "contextura": 1, "talla": 1,
 		"piel": 1, "pelo": {"estilo": "corto_volumen", "color": "negro"},
 		"atuendo": {"estilo": "poleron", "color": Color("6d2f3f"), "manga": "larga",
 			"acento": Color("54303c"), "capucha": true, "bolsillo": true},
@@ -35,32 +36,32 @@ const ARQUETIPOS := {
 	"H02": {
 		"nombre": "Mujer joven", "altura_m": 1.65, "contextura": 1, "talla": 1,
 		"piel": 0, "pelo": {"estilo": "recogido", "color": "castano"},
-		"atuendo": {"estilo": "chaqueta", "color": Color("33527a"), "manga": "larga",
+		"atuendo": {"estilo": "chaqueta", "color": Color("303d62"), "manga": "larga",
 			"acento": Color("d9d2c2"), "capucha": false, "bolsillo": false},
-		"inferior": {"estilo": "pantalon", "color": Color("3f5a44")},
-		"calzado": "zapatilla_blanca",
+		"inferior": {"estilo": "pantalon", "color": Color("4c512c")},
+		"calzado": "zapato_beige",
 		"barba": "ninguna",
 		"accesorios": ["bolso_beige"],
 		"postura": "juvenil",
 	},
 	"H03": {
-		"nombre": "Trabajador", "altura_m": 1.78, "contextura": 4, "talla": 2,
-		"piel": 2, "pelo": {"estilo": "corto", "color": "castano"},
-		"atuendo": {"estilo": "chaleco", "color": Color("d9702c"), "manga": "larga",
-			"acento": Color("2e3d5c"), "capucha": false, "bolsillo": false,
+		"nombre": "Trabajador", "altura_m": 1.78, "contextura": 2, "talla": 2,
+		"piel": 2, "pelo": {"estilo": "corto", "color": "negro"},
+		"atuendo": {"estilo": "chaleco", "color": Color("ef691c"), "manga": "larga",
+			"acento": Color("30334c"), "capucha": false, "bolsillo": false,
 			"banda": Color("e8e6df")},
 		"inferior": {"estilo": "pantalon", "color": Color("2e3440")},
 		"calzado": "bota_trabajo",
 		"barba": "corta",
-		"accesorios": ["gorro_trabajo"],
+		"accesorios": [],
 		"postura": "firme",
 	},
 	"H04": {
 		"nombre": "Adulta mayor", "altura_m": 1.58, "contextura": 1, "talla": 0,
 		"piel": 1, "pelo": {"estilo": "recogido", "color": "gris"},
-		"atuendo": {"estilo": "chaleco", "color": Color("7a5a86"), "manga": "larga",
+		"atuendo": {"estilo": "poleron", "color": Color("905d80"), "manga": "larga",
 			"acento": Color("d9d2c2"), "capucha": false, "bolsillo": false},
-		"inferior": {"estilo": "pantalon", "color": Color("2e3440")},
+		"inferior": {"estilo": "pantalon", "color": Color("3f2c35")},
 		"calzado": "zapato_mayor",
 		"barba": "ninguna",
 		"accesorios": ["bolsa_compras"],
@@ -69,9 +70,9 @@ const ARQUETIPOS := {
 	"H05": {
 		"nombre": "Joven alto", "altura_m": 1.85, "contextura": 1, "talla": 2,
 		"piel": 0, "pelo": {"estilo": "voluminoso", "color": "negro"},
-		"atuendo": {"estilo": "polera", "color": Color("4a7a4f"), "manga": "corta",
-			"acento": Color("4a7a4f"), "capucha": false, "bolsillo": false},
-		"inferior": {"estilo": "pantalon", "color": Color("c9b98f")},
+		"atuendo": {"estilo": "polera", "color": Color("344831"), "manga": "corta",
+			"acento": Color("344831"), "capucha": false, "bolsillo": false},
+		"inferior": {"estilo": "pantalon", "color": Color("bfa27c")},
 		"calzado": "zapatilla_oscura",
 		"barba": "ninguna",
 		"accesorios": [],
@@ -162,7 +163,7 @@ static func _resolver_atuendo(datos: Dictionary, base: Dictionary, rng: RandomNu
 	if estilo in ["chaleco", "chaqueta"]:
 		manga = "larga"
 	elif estilo in ["polera", "polo"]:
-		manga = "corta" if rng.randf() < 0.7 else "larga"
+		manga = str(b.get("manga", "corta" if rng.randf() < 0.7 else "larga"))
 	var color: Color = b.get("color", colores_extra[rng.randi_range(0, colores_extra.size() - 1)])
 	var acento: Color = b.get("acento", color)
 	if estilo == "chaleco":

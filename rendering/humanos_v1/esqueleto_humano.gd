@@ -32,22 +32,22 @@ const JOINTS := {
 	"cadera":      {"padre": "",          "pos": Vector3(0.0, 0.500, 0.0)},
 	"columna":     {"padre": "cadera",    "pos": Vector3(0.0, 0.570, 0.0)},
 	"pecho":       {"padre": "columna",   "pos": Vector3(0.0, 0.660, 0.0)},
-	"cuello":      {"padre": "pecho",     "pos": Vector3(0.0, 0.785, 0.0)},
-	"cabeza":      {"padre": "cuello",    "pos": Vector3(0.0, 0.830, 0.0)},
-	"hombro_izq":  {"padre": "pecho",     "pos": Vector3(0.108, 0.760, 0.0)},
-	"hombro_der":  {"padre": "pecho",     "pos": Vector3(-0.108, 0.760, 0.0)},
-	"brazo_izq":   {"padre": "hombro_izq","pos": Vector3(0.102, 0.748, 0.01)},
-	"brazo_der":   {"padre": "hombro_der","pos": Vector3(-0.102, 0.748, 0.01)},
-	"antebrazo_izq":{"padre": "brazo_izq", "pos": Vector3(0.100, 0.600, 0.015)},
-	"antebrazo_der":{"padre": "brazo_der", "pos": Vector3(-0.100, 0.600, 0.015)},
-	"mano_izq":    {"padre": "antebrazo_izq","pos": Vector3(0.100, 0.450, 0.02)},
-	"mano_der":    {"padre": "antebrazo_der","pos": Vector3(-0.100, 0.450, 0.02)},
-	"muslo_izq":   {"padre": "cadera",    "pos": Vector3(0.098, 0.498, 0.0)},
-	"muslo_der":   {"padre": "cadera",    "pos": Vector3(-0.098, 0.498, 0.0)},
-	"pantorrilla_izq":{"padre": "muslo_izq","pos": Vector3(0.094, 0.285, 0.005)},
-	"pantorrilla_der":{"padre": "muslo_der","pos": Vector3(-0.094, 0.285, 0.005)},
-	"pie_izq":     {"padre": "pantorrilla_izq","pos": Vector3(0.094, 0.105, -0.005)},
-	"pie_der":     {"padre": "pantorrilla_der","pos": Vector3(-0.094, 0.105, -0.005)},
+	"cuello":      {"padre": "pecho",     "pos": Vector3(0.0, 0.802, 0.0)},
+	"cabeza":      {"padre": "cuello",    "pos": Vector3(0.0, 0.836, 0.0)},
+	"hombro_izq":  {"padre": "pecho",     "pos": Vector3(0.103, 0.777, 0.0)},
+	"hombro_der":  {"padre": "pecho",     "pos": Vector3(-0.103, 0.777, 0.0)},
+	"brazo_izq":   {"padre": "hombro_izq","pos": Vector3(0.112, 0.768, 0.0)},
+	"brazo_der":   {"padre": "hombro_der","pos": Vector3(-0.112, 0.768, 0.0)},
+	"antebrazo_izq":{"padre": "brazo_izq", "pos": Vector3(0.136, 0.62, 0.006)},
+	"antebrazo_der":{"padre": "brazo_der", "pos": Vector3(-0.136, 0.62, 0.006)},
+	"mano_izq":    {"padre": "antebrazo_izq","pos": Vector3(0.14, 0.484, -0.013)},
+	"mano_der":    {"padre": "antebrazo_der","pos": Vector3(-0.14, 0.484, -0.013)},
+	"muslo_izq":   {"padre": "cadera",    "pos": Vector3(0.05, 0.49, 0.0)},
+	"muslo_der":   {"padre": "cadera",    "pos": Vector3(-0.05, 0.49, 0.0)},
+	"pantorrilla_izq":{"padre": "muslo_izq","pos": Vector3(0.054, 0.269, -0.005)},
+	"pantorrilla_der":{"padre": "muslo_der","pos": Vector3(-0.054, 0.269, -0.005)},
+	"pie_izq":     {"padre": "pantorrilla_izq","pos": Vector3(0.055, 0.066, 0.004)},
+	"pie_der":     {"padre": "pantorrilla_der","pos": Vector3(-0.055, 0.066, 0.004)},
 }
 
 ## Hijos de cada hueso (para orientar +Y hacia la articulación siguiente).
@@ -80,7 +80,6 @@ const DIR_HOJA := {
 static func construir(perfil: Dictionary) -> Dictionary:
 	var H: float = float(perfil.get("altura_m", 1.75))
 	var mult := PERFIL.multiplicadores(perfil)
-	var ctx := float(mult.miembro)
 	var hombro_w := float(mult.hombro)
 
 	# Posiciones mundo por hueso (metros).
@@ -97,6 +96,19 @@ static func construir(perfil: Dictionary) -> Dictionary:
 		if nombre.begins_with("muslo") or nombre.begins_with("pantorrilla") or nombre.begins_with("pie"):
 			p.x *= float(mult.cadera)
 		pos[nombre] = p
+
+	# Las tallas mueven las articulaciones; las mallas toman el largo resultante.
+	for lado in ["izq", "der"]:
+		var hombro: Vector3 = pos["brazo_" + lado]
+		for parte in ["antebrazo_", "mano_"]:
+			var clave: String = parte + lado
+			pos[clave] = hombro + ((pos[clave] as Vector3) - hombro) * float(mult.brazos)
+		var tobillo: Vector3 = pos["pie_" + lado]
+		for parte in ["pantorrilla_", "muslo_"]:
+			var clave: String = parte + lado
+			var punto: Vector3 = pos[clave]
+			punto.y = tobillo.y + (punto.y - tobillo.y) * float(mult.piernas)
+			pos[clave] = punto
 
 	# Bases mundo: +Y hacia el hijo principal (o dirección hoja).
 	var base := {}

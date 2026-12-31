@@ -42,6 +42,7 @@ static func aplicar(skel: Skeleton3D, huesos: Dictionary, perfil: Dictionary,
 			_caido(offs, pos)
 		_:
 			_reposo(offs, pos, t)
+			_gesto_de_reposo(offs, perfil)
 	# Escribe pose = rest * offset en todos los huesos.
 	for nombre in huesos:
 		var idx: int = huesos[nombre]
@@ -62,6 +63,26 @@ static func _reposo(offs: Dictionary, pos: Dictionary, t: float) -> void:
 	_q(offs, "pecho", 0.0, 0.0, resp * 0.015)
 	_q(offs, "cabeza", sin(t * 0.6) * 0.04, sin(t * 0.23) * 0.12, 0.0)
 	_q(offs, "cadera", 0.0, 0.0, peso * 0.025)
+
+
+static func _gesto_de_reposo(offs: Dictionary, perfil: Dictionary) -> void:
+	var acc: Array = perfil.get("accesorios", [])
+	if acc.has("mochila_negra") or acc.has("mochila_color"):
+		for lado in ["izq", "der"]:
+			var signo := 1.0 if lado == "izq" else -1.0
+			_q(offs, "brazo_" + lado, -0.22, 0.0, -signo * 0.08)
+			_q(offs, "antebrazo_" + lado, 2.15, 0.0, signo * 0.46)
+	elif acc.has("bolso_beige"):
+		_q(offs, "brazo_izq", -0.20, 0.0, -0.08)
+		_q(offs, "antebrazo_izq", 2.08, 0.0, 0.32)
+		_q(offs, "brazo_der", 0.02, 0.0, -0.17)
+	elif perfil.get("postura") == "mayor":
+		_q(offs, "pecho", -0.055, 0.0, 0.018)
+	elif perfil.get("arquetipo") == "H05":
+		for lado in ["izq", "der"]:
+			var signo := 1.0 if lado == "izq" else -1.0
+			_q(offs, "brazo_" + lado, -0.20, 0.0, -signo * 0.10)
+			_q(offs, "antebrazo_" + lado, 0.45, 0.0, signo * 0.41)
 
 
 static func _ciclo(offs: Dictionary, pos: Dictionary, fase: float,

@@ -1,5 +1,9 @@
 # Registro de decisiones
 
+## Sprint 03B · Geometría facetada de Humanos V1
+
+Los torsos y las extremidades comparten perfiles rectangulares ahusados en los tres LOD. La malla toma las longitudes de las articulaciones de reposo y el calzado sitúa la suela en el plano del suelo. El vestuario conserva sus rasgos principales en los LOD simplificados. Las imágenes de referencia se consultan desde la carpeta externa.
+
 ## Sprint 02E.4 · Base para la integración
 
 Se fija `4643c43` como referencia para repetir las pruebas de arquitectura tras incorporar vialidad y cierres. El contrato de herramientas de 02E.1-A establece un único módulo activo por mundo. La integración deberá comprobar ese contrato junto con la persistencia de viviendas y la protección de la calzada ante la terraformación.
