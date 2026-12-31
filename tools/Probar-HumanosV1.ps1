@@ -12,10 +12,10 @@ $escenaHumano = 'res://rendering/humanos_v1/humano_v1.tscn'
 switch ($Modo) {
     'Validar' {
         & "$PSScriptRoot\Validar-Proyecto.ps1"
-        foreach ($prueba in 'humanos_v1/check', 'humanos_v1/barrio', 'humanos_v1/benchmark') {
+        foreach ($prueba in 'humanos_v1/check', 'humanos_v1/check_glb', 'humanos_v1/barrio', 'humanos_v1/benchmark') {
             Write-Host "== $prueba =="
             $salida = Ejecutar-Godot -Opciones @('--headless','--script',"res://tests/$prueba.gd") -SinPuente -Limite 300
-            $salida -split '\r?\n' | Where-Object { $_ -match 'OK   |FALLO|FALLOS|BENCH|BARRIO_03B|SCRIPT ERROR' } | Select-Object -Unique
+            $salida -split '\r?\n' | Where-Object { $_ -match 'OK   |FALLO|FALLOS|BENCH|HUMANOS_GLB|BARRIO_03B|SCRIPT ERROR' } | Select-Object -Unique
         }
         return
     }

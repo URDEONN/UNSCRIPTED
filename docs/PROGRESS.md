@@ -1,5 +1,9 @@
 # Continuidad
 
+## Sprint 03B · Revisión visual de Humanos V1
+
+Se remodelaron los cinco arquetipos del laboratorio con la lámina 01 como objetivo. Se revisaron directamente las vistas frontal, oblicua y del barrio. Las cuatro referencias se mantienen fuera del repositorio. En el montaje del barrio sigue pendiente ajustar la colocación sobre el asiento.
+
 ## Sprint 02E.4 · Preparación en Windows
 
 El worktree `integration/02e4-general` parte de `4643c43`, la entrega de arquitectura 02E.3. Se verificó esa base en Windows con la validación gráfica y la batería del constructor. La galería local pendiente de 02E.3 se regeneró con 114 fichas y 79 comparaciones. [Evidencia de pruebas](TESTING.md#sprint-02e4--base-de-integración).

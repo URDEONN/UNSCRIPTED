@@ -1,5 +1,9 @@
 # Validación y regresión
 
+## Sprint 03B · Revisión visual de Humanos V1
+
+Godot 4.8 ejecutó 32 comprobaciones de contrato y 7 del barrio con captura, sin fallos. El benchmark también finalizó sin fallos. Para H01, los LOD generaron 866, 382 y 322 triángulos. Se inspeccionaron las vistas frontal y oblicua de los cinco arquetipos a 1600 × 900 y la escena del paradero. El montaje del barrio aún coloca al trabajador por encima del asiento. Windows registró avisos de certificados y de guardado de la caché de shaders.
+
 ## Sprint 02E.4 · Integración
 
 La prueba `tests/02e_herramientas/integracion_02e4.gd` ejecuta el barrio real y comprueba entrada a VIAL, acceso a CIERRES, tramo y portón, colisión de conducción con el portón cerrado y libre paso al abrirlo. También cubre el traspaso y suspensión de ARQUITECTURA por el menú, guardado preparado, mundo nuevo y restauración de diez viviendas, cierre y estado abierto persistido. Resultado local: `INTEGRACION_02E4 fallos=0`.
