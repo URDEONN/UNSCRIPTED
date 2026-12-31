@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scenes/laboratories/multitudes/barrio_multitudes.gd" id="1_bm"]
+
+[node name="BarrioMultitudes" type="Node"]
+script = ExtResource("1_bm")

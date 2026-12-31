@@ -856,14 +856,11 @@ func _extraer_vehiculos(trafico: Variant, datos: Dictionary) -> void:
 		if libres.has(vid):
 			pose = libres[vid]
 			tiene_pose = true
-		elif desvio != null and _tiene_propiedad(desvio, "urbanos") and desvio.urbanos.has(vid):
-			var viaje: Variant = desvio.urbanos[vid]
-			if viaje != null and _tiene_propiedad(viaje, "pose"):
-				pose = viaje.pose
-				tiene_pose = true
 		elif trafico.has_method("pose"):
-			pose = trafico.call("pose", v)
-			tiene_pose = true
+			var p_v: Variant = trafico.call("pose", v)
+			if p_v is Transform3D:
+				pose = p_v
+				tiene_pose = true
 		if not tiene_pose:
 			continue
 
