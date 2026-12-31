@@ -1,8 +1,9 @@
 extends Node
-## Envoltorio jugable del Barrio REAL de UNSCRIPTED con multitudes de Humanos V1 (Sprint 03A.1).
+## Envoltorio jugable del Barrio REAL de UNSCRIPTED con multitudes de Humanos V1.1 (Sprint 03A.2).
 ## Instancia `res://scenes/main/rural.tscn` intacta (terreno, vegetación, asfalto, veredas,
 ## viviendas procedurales/personalizadas, vehículos reales, iluminación, ciclo día/noche,
 ## conducción, editor B y guardado/carga) y acopla IntegradorMultitudes + PanelMultitudes.
+## Soporta modos interactivos de prueba: --modo-multitudes, --modo-cruces, --modo-expansion, --modo-zoom.
 
 const RuralEscena := preload("res://scenes/main/rural.tscn")
 const IntegradorMultitudes := preload("res://simulation/peatones/integrador_multitudes.gd")
@@ -16,6 +17,9 @@ var _poblacion: int = 50
 var _mostrar_panel: bool = false
 var _mostrar_diag: bool = false
 var _noche: bool = false
+var _modo_escenario: String = "barrio"
+var _zoom_auto_t: float = 0.0
+var _zoom_ciclo: int = 0
 
 
 func _ready() -> void:
@@ -25,14 +29,12 @@ func _ready() -> void:
 	rural.set("integracion", true)
 	add_child(rural)
 
-	# Esperar un frame a que rural._ready() complete el montaje del barrio y equipamiento.
 	call_deferred("_montar_multitudes")
 
 
 func _montar_multitudes() -> void:
 	if rural == null:
 		return
-	# Asegurar paradero y semáforo en la calle principal si no se pasó barrio-02c por CLI.
 	var ciudad: Variant = rural.editor.ciudad if ("editor" in rural and rural.editor != null) else null
 	if ciudad != null and ciudad.mobiliario.is_empty() and rural.has_method("_equipar_recorrido"):
 		rural.call("_equipar_recorrido")
@@ -58,7 +60,67 @@ func _montar_multitudes() -> void:
 	if _mostrar_panel:
 		panel.alternar_panel(true)
 
-	print("BARRIO_MULTITUDES_03A1_OK poblacion=%d" % _poblacion)
+	_aplicar_escenario_interactivo()
+	print("BARRIO_MULTITUDES_03A2_OK poblacion=%d modo=%s" % [_poblacion, _modo_escenario])
+
+
+func _aplicar_escenario_interactivo() -> void:
+	if integrador == null or rural == null:
+		return
+	match _modo_escenario:
+		"multitudes":
+			integrador.gestor.establecer_poblacion(maxi(_poblacion, 100), false)
+			integrador.mostrar_radios_personales = true
+			if panel != null:
+				panel.alternar_panel(true)
+		"cruces":
+			integrador.mostrar_huellas_vehiculos = true
+			integrador.mostrar_zonas_conflicto = true
+			if panel != null:
+				panel.alternar_panel(true)
+			# Acercar cámara a la intersección principal con paso de cebra.
+			var cam: Variant = rural.get("camara") if "camara" in rural else null
+			if cam != null and "foco" in cam:
+				cam.foco = Vector3(4.0, 0.0, 0.0)
+				if "size" in cam:
+					cam.size = 34.0
+				if cam.has_method("actualizar"):
+					cam.call("actualizar")
+		"expansion":
+			if panel != null:
+				panel.alternar_panel(true)
+			integrador.establecer_diagnostico_visible(true)
+			# Construir una prolongación de calle + calle perpendicular para probar navegación en vivo.
+			var ciudad: Variant = rural.editor.ciudad if ("editor" in rural and rural.editor != null) else null
+			if ciudad != null:
+				var ve: Dictionary = ciudad.trazar(Vector2(4.0, 118.0), Vector2(4.0, 232.0), "Calle")
+				if str(ve.get("error", "")) == "":
+					ciudad.confirmar(ve)
+				var vp: Dictionary = ciudad.trazar(Vector2(4.0, 175.0), Vector2(72.0, 175.0), "Calle")
+				if str(vp.get("error", "")) == "":
+					ciudad.confirmar(vp)
+				if "obras" in rural.editor and rural.editor.obras != null:
+					rural.editor.obras.refrescar()
+		"zoom":
+			if panel != null:
+				panel.alternar_panel(true)
+
+
+func _process(dt: float) -> void:
+	if _modo_escenario != "zoom" or rural == null:
+		return
+	var cam: Variant = rural.get("camara") if "camara" in rural else null
+	if cam == null or not ("size" in cam):
+		return
+	_zoom_auto_t += dt
+	# Oscilar suavemente entre size=16 (LOD0) y size=110 (LOD2) para inspeccionar tirones en vivo.
+	var fase := 0.5 - 0.5 * cos(_zoom_auto_t * 2.2)
+	var sz := lerpf(16.0, 110.0, fase)
+	cam.size = sz
+	if "objetivo" in cam:
+		cam.set("objetivo", sz)
+	if cam.has_method("actualizar"):
+		cam.call("actualizar")
 
 
 func _leer_args_cli() -> void:
@@ -71,3 +133,11 @@ func _leer_args_cli() -> void:
 			_mostrar_diag = true
 		elif arg == "--noche":
 			_noche = true
+		elif arg == "--modo-multitudes":
+			_modo_escenario = "multitudes"
+		elif arg == "--modo-cruces":
+			_modo_escenario = "cruces"
+		elif arg == "--modo-expansion":
+			_modo_escenario = "expansion"
+		elif arg == "--modo-zoom":
+			_modo_escenario = "zoom"
