@@ -40,7 +40,8 @@ func capturar(j: Node,id: String,nombre: String,creado: int) -> Dictionary:
 		pavimentos=_guardar_pavimentos(c),
 		pavimentos_paso=Ciudad.PASO_PAVIMENTO,
 		viviendas_personalizadas=c.viviendas_personalizadas.duplicate(true),
-		terreno_mods=c.terreno_mods.duplicate(true)}
+		terreno_mods=c.terreno_mods.duplicate(true),
+		herramientas_construccion=j.gestor_herramientas.exportar_estado()}
 	s.mundo.hora = j.hora_guardada
 	# En la travesía la flota por sentido la fija la densidad, no el ajuste
 	# "por carril" del laboratorio; se guarda el valor real de la flota.

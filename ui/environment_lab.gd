@@ -342,7 +342,7 @@ func _ensayos() -> void:
 var modo_faros := 2
 
 func _protegida() -> bool:
-	return juego.editor.ciudad!=null and (juego.editor.ciudad.siguiente!=1 or not juego.editor.ciudad.talados.is_empty())
+	return juego.mundo_construido()
 
 func sincronizar(v: Dictionary) -> void:
 	sincronizando = true

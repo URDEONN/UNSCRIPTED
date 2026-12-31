@@ -19,7 +19,15 @@ const TerrenoMod = preload("res://world/urbanismo/arquitectura_editor/terreno_mo
 const RegUrbano = preload("res://world/urbanismo/arquitectura_editor/registro_urbano_arq.gd")
 const Estilo = preload("res://ui/estilo_comarca.gd")
 
-enum Modo { CERRADO, SELECTOR_PARCELA, PREPARAR_TERRENO, CONSTRUYENDO, COLOCANDO_PLANO, TERRAFORMANDO }
+signal estado_cambiado()
+signal construccion_confirmada(datos: Dictionary)
+signal seleccion_cambiada(datos: Dictionary)
+signal cancelacion_solicitada()
+signal mensaje_estado(texto: String, nivel: String)
+
+const GestorConstruccion = preload("res://world/urbanismo/herramientas/gestor_herramientas_construccion.gd")
+
+enum Modo { CERRADO, SELECTOR_PARCELA, PREPARAR_TERRENO, CONSTRUYENDO, COLOCANDO_PLANO, TERRAFORMANDO, CATALOGO_PLANOS }
 
 var juego: Node = null
 var editor_ui: Node = null
@@ -29,6 +37,10 @@ var terreno_mod := TerrenoMod.new()
 
 var modo_actual: Modo = Modo.CERRADO
 var persistir_planos_user := true
+var _habilitado := false
+var _regresar_vial := false
+var _modo_antes_catalogo: Modo = Modo.CERRADO
+var _proyectar_cursor: Callable
 var _capa_ui := CanvasLayer.new()
 var _panel_selector := PanelContainer.new()
 var _lbl_selector := Label.new()
@@ -101,6 +113,10 @@ func montar(rural: Node, urbanismo: Node) -> void:
 		controlador._obras_ref = editor_ui.obras
 	controlador._bosque_ref = juego.bosque
 	controlador.solicitud_camara_superior.connect(_on_camara_superior)
+	controlador.estado_cambiado.connect(estado_cambiado.emit)
+	controlador.construccion_confirmada.connect(construccion_confirmada.emit)
+	controlador.seleccion_cambiada.connect(seleccion_cambiada.emit)
+	controlador.mensaje_estado.connect(mensaje_estado.emit)
 
 	panel.solicitud_cerrar.connect(cerrar_todo)
 	panel.solicitud_confirmar.connect(confirmar_y_salir)
@@ -161,6 +177,109 @@ func _contexto_mundo() -> Dictionary:
 
 func esta_activo_en_mundo() -> bool:
 	return modo_actual != Modo.CERRADO
+
+
+func activar(contexto: Dictionary) -> void:
+	_habilitado = true
+	_proyectar_cursor = contexto.get("proyectar_cursor", Callable())
+	if modo_actual in [Modo.CONSTRUYENDO, Modo.COLOCANDO_PLANO] and not controlador.esta_activo():
+		# Durante una suspensión se muestra la vivienda confirmada si se está reeditando.
+		var id := str(controlador.doc.get("id", ""))
+		var vivienda: Node3D = controlador._nodos_finalizados.get(id)
+		if is_instance_valid(vivienda):
+			vivienda.hide()
+			vivienda.queue_free()
+			controlador._nodos_finalizados.erase(id)
+		controlador.activar(_contexto_mundo())
+		if controlador.modo_vista_realista:
+			juego.interfaz.hide()
+	_actualizar_visibilidad()
+
+
+func desactivar() -> void:
+	_habilitado = false
+	_arrastrando_cam = false
+	if controlador.esta_activo():
+		controlador.desactivar()
+		controlador.asegurar_nodos_finalizados()
+	_actualizar_visibilidad()
+
+
+func esta_activo() -> bool:
+	return _habilitado and esta_activo_en_mundo()
+
+
+func cancelar_operacion() -> void:
+	if modo_actual == Modo.CATALOGO_PLANOS:
+		_cerrar_catalogo()
+	else:
+		cerrar_todo()
+
+
+func exportar_estado() -> Dictionary:
+	# El guardado de Ciudad es dueño de las viviendas y de las operaciones confirmadas.
+	return {version = 1, herramienta_terreno = _herr_terra}
+
+
+func importar_estado(datos: Dictionary) -> void:
+	var herramienta: Variant = datos.get("herramienta_terreno")
+	if datos.get("version") == 1 and herramienta in ["aplanar", "elevar", "rebajar", "suavizar", "igualar"]:
+		_herr_terra = herramienta
+		_actualizar_lbl_terra()
+
+
+func deshacer() -> void:
+	if modo_actual == Modo.TERRAFORMANDO:
+		if terreno_mod.deshacer(juego.mapa, juego.terreno, juego.bosque, editor_ui.obras, editor_ui.ciudad):
+			estado_cambiado.emit()
+	elif controlador.esta_activo():
+		controlador.deshacer()
+
+
+func rehacer() -> void:
+	if modo_actual == Modo.TERRAFORMANDO:
+		if terreno_mod.rehacer(juego.mapa, juego.terreno, juego.bosque, editor_ui.obras, editor_ui.ciudad):
+			estado_cambiado.emit()
+	elif controlador.esta_activo():
+		controlador.rehacer()
+
+
+func _gestor() -> Node:
+	return juego.get("gestor_herramientas") if is_instance_valid(juego) else null
+
+
+func _abrir_modo(modo: Modo) -> void:
+	if not _habilitado:
+		_regresar_vial = is_instance_valid(editor_ui) and editor_ui.visible
+	modo_actual = modo
+	if is_instance_valid(editor_ui):
+		editor_ui.hide()
+	_panel_acciones_viv.hide()
+	var gestor := _gestor()
+	if not is_instance_valid(gestor) or not gestor.activar(GestorConstruccion.ARQUITECTURA):
+		activar({})
+	else:
+		_actualizar_visibilidad()
+	estado_cambiado.emit()
+
+
+func _actualizar_visibilidad() -> void:
+	_capa_ui.visible = _habilitado or modo_actual == Modo.CERRADO
+	panel.visible = _habilitado and modo_actual == Modo.CONSTRUYENDO
+	_panel_selector.visible = _habilitado and modo_actual == Modo.SELECTOR_PARCELA
+	_panel_prep.visible = _habilitado and modo_actual == Modo.PREPARAR_TERRENO
+	_panel_planos.visible = _habilitado and modo_actual == Modo.CATALOGO_PLANOS
+	_panel_plano_col.visible = _habilitado and modo_actual == Modo.COLOCANDO_PLANO
+	_panel_terra.visible = _habilitado and modo_actual == Modo.TERRAFORMANDO
+	_nodos_solares.visible = _panel_selector.visible and _nodos_solares.mesh != null
+	_nodo_preview_terra.visible = _panel_prep.visible
+
+
+func _punto_terreno(posicion: Vector2) -> Vector3:
+	if _proyectar_cursor.is_valid():
+		var impacto: Dictionary = _proyectar_cursor.call(posicion)
+		return impacto.posicion if impacto.get("valido", false) else Vector3.INF
+	return controlador.adaptador.proyectar_raton_a_plano(posicion, 0.0)
 
 
 func reiniciar_mundo() -> void:
@@ -311,7 +430,7 @@ func _construir_ui() -> void:
 	h_hdr.add_child(tit)
 	var bc := Button.new()
 	bc.text = "Cerrar"
-	bc.pressed.connect(func() -> void: _panel_planos.visible = false)
+	bc.pressed.connect(_cerrar_catalogo)
 	h_hdr.add_child(bc)
 	vpl.add_child(h_hdr)
 	var sc := ScrollContainer.new()
@@ -345,11 +464,7 @@ func _construir_ui() -> void:
 	)
 	var be := Button.new()
 	be.text = "Editar antes"
-	be.pressed.connect(func() -> void:
-		_panel_plano_col.visible = false
-		modo_actual = Modo.CONSTRUYENDO
-		panel.visible = true
-	)
+	be.pressed.connect(_abrir_modo.bind(Modo.CONSTRUYENDO))
 	var bconf := Button.new()
 	bconf.text = "Confirmar"
 	Estilo.principal(bconf)
@@ -449,7 +564,7 @@ func _construir_ui() -> void:
 		ht.add_child(bh)
 	var b_tu := Button.new()
 	b_tu.text = "Deshacer"
-	b_tu.pressed.connect(func() -> void: terreno_mod.deshacer(juego.mapa, juego.terreno, juego.bosque, editor_ui.obras, editor_ui.ciudad))
+	b_tu.pressed.connect(deshacer)
 	var b_tc := Button.new()
 	b_tc.text = "Salir"
 	b_tc.pressed.connect(cerrar_todo)
@@ -476,7 +591,6 @@ func _dibujar_solares() -> void:
 
 func abrir_casa_personalizada() -> void:
 	if editor_ui != null:
-		editor_ui.visible = false
 		controlador._ciudad_ref = editor_ui.ciudad
 		controlador._obras_ref = editor_ui.obras
 	controlador.adaptador.configurar(_contexto_mundo())
@@ -484,19 +598,16 @@ func abrir_casa_personalizada() -> void:
 	_pos_libre_elegida = Vector3.INF
 	_btn_construir_aqui.disabled = true
 	_dibujar_solares()
-	_panel_selector.visible = true
-	_panel_prep.visible = false
-	_panel_planos.visible = false
-	_panel_acciones_viv.visible = false
-	_panel_terra.visible = false
 	_lbl_selector.text = "Elige una parcela resaltada o haz clic en cualquier terreno libre para construir."
-	modo_actual = Modo.SELECTOR_PARCELA
+	_abrir_modo(Modo.SELECTOR_PARCELA)
 
 
 func abrir_mis_planos() -> void:
-	_panel_selector.visible = false
-	_panel_planos.visible = true
+	if modo_actual != Modo.CATALOGO_PLANOS:
+		_modo_antes_catalogo = modo_actual if _habilitado else Modo.CERRADO
+	_abrir_modo(Modo.CATALOGO_PLANOS)
 	for ch: Node in _grid_planos.get_children():
+		_grid_planos.remove_child(ch)
 		ch.queue_free()
 	var lista := Planos.listar_planos()
 	for info: Dictionary in lista:
@@ -524,9 +635,6 @@ func abrir_mis_planos() -> void:
 		b_col.pressed.connect(func() -> void:
 			var res := Planos.cargar_plano(ruta)
 			if bool(res["ok"]):
-				_panel_planos.visible = false
-				if editor_ui != null:
-					editor_ui.visible = false
 				iniciar_colocacion_plano(res["documento"])
 		)
 		var b_del := Button.new()
@@ -540,6 +648,13 @@ func abrir_mis_planos() -> void:
 		hb.add_child(b_del)
 		vb.add_child(hb)
 		_grid_planos.add_child(pc)
+
+
+func _cerrar_catalogo() -> void:
+	if _modo_antes_catalogo == Modo.SELECTOR_PARCELA:
+		_abrir_modo(Modo.SELECTOR_PARCELA)
+	else:
+		cerrar_todo()
 
 
 func _abrir_preparacion_terreno() -> void:
@@ -556,7 +671,6 @@ func _abrir_preparacion_terreno() -> void:
 	var poli := TerrenoMod.crear_poligono_rect(Vector2(ori.x, ori.z), ancho, fondo, giro)
 	var analisis := TerrenoMod.analizar_zona(juego.mapa, editor_ui.ciudad if editor_ui != null else null, poli)
 	_nodo_preview_terra.mesh = TerrenoMod.construir_preview_nivelacion(analisis, float(analisis.get("cota_objetivo", ori.y)))
-	_nodo_preview_terra.visible = true
 	var msg := "Terreno %.0f×%.0f m · Desnivel: %.2f m (%.1f%%) · Cota %.2f a %.2f m" % [
 		ancho, fondo, float(analisis.get("desnivel", 0.0)), float(analisis.get("pendiente_pct", 0.0)),
 		float(analisis.get("cota_min", ori.y)), float(analisis.get("cota_max", ori.y))
@@ -564,14 +678,10 @@ func _abrir_preparacion_terreno() -> void:
 	if not (analisis.get("conflictos", []) as Array).is_empty():
 		msg += "\nAviso: " + str((analisis["conflictos"] as Array)[0])
 	_lbl_prep.text = msg
-	_panel_selector.visible = false
-	_panel_prep.visible = true
-	modo_actual = Modo.PREPARAR_TERRENO
+	_abrir_modo(Modo.PREPARAR_TERRENO)
 
 
 func _confirmar_preparacion_terreno(modo_niv: String) -> void:
-	_nodo_preview_terra.visible = false
-	_panel_prep.visible = false
 	if modo_niv == "cancelar":
 		cerrar_todo()
 		return
@@ -584,9 +694,7 @@ func _confirmar_preparacion_terreno(modo_niv: String) -> void:
 		ori.y = juego.mapa.altura(ori.x, ori.z)
 		controlador.nueva_parcela_rect(ori, 18.0, 20.0, 0.0, "Mi vivienda")
 	controlador.preparar_terreno_vivienda(modo_niv)
-	_nodos_solares.visible = false
-	panel.visible = true
-	modo_actual = Modo.CONSTRUYENDO
+	_abrir_modo(Modo.CONSTRUYENDO)
 	juego.camara.foco = controlador.doc["parcela"]["origen_mundo"]
 	juego.camara.size = 32.0
 	juego.camara.objetivo = 32.0
@@ -594,34 +702,29 @@ func _confirmar_preparacion_terreno(modo_niv: String) -> void:
 
 
 func iniciar_colocacion_plano(doc_plano: Dictionary) -> void:
-	var ctx := _contexto_mundo()
-	controlador.activar(ctx)
 	var ori := _pos_libre_elegida if _pos_libre_elegida != Vector3.INF else Vector3(juego.camara.foco.x, juego.mapa.altura(juego.camara.foco.x, juego.camara.foco.z), juego.camara.foco.z)
 	var giro := 0.0
 	if not _solar_elegido.is_empty():
 		ori = _solar_elegido["origen_mundo"]
 		giro = float(_solar_elegido["giro"])
 	var copia := Planos.instanciar_copia(doc_plano, ori, giro)
-	if bool(copia["ok"]):
-		controlador.cargar_documento(copia["documento"], true)
-	_nodos_solares.visible = false
-	panel.visible = false
-	_panel_plano_col.visible = true
-	modo_actual = Modo.COLOCANDO_PLANO
+	if not bool(copia["ok"]):
+		return
+	controlador.activar(_contexto_mundo())
+	controlador.cargar_documento(copia["documento"], true)
+	_abrir_modo(Modo.COLOCANDO_PLANO)
 
 
 func editar_vivienda(doc_id: String) -> void:
-	_panel_acciones_viv.visible = false
-	if editor_ui != null:
-		editor_ui.visible = false
 	controlador.activar(_contexto_mundo())
 	if controlador.abrir_vivienda_para_edicion(doc_id):
-		panel.visible = true
-		modo_actual = Modo.CONSTRUYENDO
+		_abrir_modo(Modo.CONSTRUYENDO)
 		juego.camara.foco = controlador.doc["parcela"]["origen_mundo"]
 		juego.camara.size = 32.0
 		juego.camara.objetivo = 32.0
 		juego.camara.actualizar()
+	else:
+		controlador.desactivar()
 
 
 func demoler_vivienda(doc_id: String) -> bool:
@@ -660,11 +763,8 @@ func intentar_seleccionar_en_mundo(mundo_xz: Vector2) -> bool:
 
 func activar_terraformacion(herramienta := "aplanar") -> void:
 	_herr_terra = herramienta
-	if editor_ui != null:
-		editor_ui.visible = false
-	_panel_terra.visible = true
 	_actualizar_lbl_terra()
-	modo_actual = Modo.TERRAFORMANDO
+	_abrir_modo(Modo.TERRAFORMANDO)
 
 
 func _actualizar_lbl_terra() -> void:
@@ -684,25 +784,43 @@ func confirmar_y_salir() -> void:
 
 
 func cerrar_todo() -> void:
-	controlador.desactivar()
-	controlador.asegurar_nodos_finalizados()
-	_nodos_solares.visible = false
-	_nodo_preview_terra.visible = false
-	_panel_selector.visible = false
-	_panel_prep.visible = false
-	_panel_planos.visible = false
-	_panel_plano_col.visible = false
-	_panel_acciones_viv.visible = false
-	_panel_terra.visible = false
-	panel.visible = false
-	_arrastrando_cam = false
+	var habia_sesion := esta_activo_en_mundo()
+	var regresar_vial := _regresar_vial
+	var vista_realista := controlador.modo_vista_realista
 	modo_actual = Modo.CERRADO
-	if juego != null and juego.interfaz != null:
-		juego.interfaz.visible = true
+	_modo_antes_catalogo = Modo.CERRADO
+	_regresar_vial = false
+	_solar_elegido = {}
+	_pos_libre_elegida = Vector3.INF
+	_viv_sel_id = ""
+	_panel_acciones_viv.hide()
+	if vista_realista:
+		controlador.fijar_vista_realista(false)
+		if is_instance_valid(juego) and juego.interfaz != null:
+			juego.interfaz.show()
+	desactivar()
+	controlador.asegurar_nodos_finalizados()
+	if habia_sesion:
+		var gestor := _gestor()
+		if is_instance_valid(gestor):
+			if regresar_vial:
+				editor_ui.show()
+				gestor.activar(GestorConstruccion.VIAL)
+			else:
+				gestor.desactivar()
+		estado_cambiado.emit()
 
 
 func procesar_evento(event: InputEvent) -> bool:
-	if modo_actual == Modo.CERRADO:
+	if not esta_activo():
+		return false
+	if modo_actual != Modo.CONSTRUYENDO and event.is_action_pressed("salir"):
+		var modo_anterior := modo_actual
+		cancelacion_solicitada.emit()
+		if modo_actual == modo_anterior:
+			cancelar_operacion()
+		return true
+	if modo_actual in [Modo.CATALOGO_PLANOS, Modo.PREPARAR_TERRENO]:
 		return false
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
@@ -723,13 +841,10 @@ func procesar_evento(event: InputEvent) -> bool:
 		return true
 
 	if modo_actual == Modo.SELECTOR_PARCELA:
-		if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
-			cerrar_todo()
-			return true
 		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 			if _panel_selector.get_global_rect().has_point(event.position):
 				return false
-			var p3 := controlador.adaptador.proyectar_raton_a_plano(event.position, 0.0)
+			var p3 := _punto_terreno(event.position)
 			if p3 == Vector3.INF:
 				return false
 			var cerca := controlador.adaptador.buscar_parcela_cercana(Vector2(p3.x, p3.z), 12.0, true)
@@ -746,13 +861,10 @@ func procesar_evento(event: InputEvent) -> bool:
 		return false
 
 	if modo_actual == Modo.TERRAFORMANDO:
-		if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
-			cerrar_todo()
-			return true
 		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 			if _panel_terra.get_global_rect().has_point(event.position):
 				return false
-			var pt3 := controlador.adaptador.proyectar_raton_a_plano(event.position, 0.0)
+			var pt3 := _punto_terreno(event.position)
 			if pt3 == Vector3.INF:
 				return false
 			var h_pt: float = float(juego.mapa.altura(pt3.x, pt3.z))
@@ -763,7 +875,10 @@ func procesar_evento(event: InputEvent) -> bool:
 			var poli_t := TerrenoMod.crear_poligono_circulo(Vector2(pt3.x, pt3.z), _radio_terra, 16)
 			var c_obj: float = _cota_igualar if (_herr_terra == "igualar" and is_finite(_cota_igualar)) else h_pt
 			var op := TerrenoMod.crear_operacion(_herr_terra, "circulo", poli_t, c_obj, 0.0, 2.5, _intensidad_terra, false, "")
-			terreno_mod.aplicar_operacion(op, juego.mapa, juego.terreno, juego.bosque, editor_ui.obras, editor_ui.ciudad, true)
+			var resultado := terreno_mod.aplicar_operacion(op, juego.mapa, juego.terreno, juego.bosque, editor_ui.obras, editor_ui.ciudad, true)
+			if resultado.get("ok", false):
+				construccion_confirmada.emit({id = resultado.id})
+				estado_cambiado.emit()
 			return true
 		return false
 
@@ -773,15 +888,12 @@ func procesar_evento(event: InputEvent) -> bool:
 				controlador.doc["parcela"]["giro"] = fposmod(float(controlador.doc["parcela"]["giro"]) + PI * 0.5, TAU)
 				controlador.reconstruir_todo()
 				return true
-			if event.keycode == KEY_ESCAPE:
-				cerrar_todo()
-				return true
 		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 			if not _panel_plano_col.get_global_rect().has_point(event.position):
 				confirmar_y_salir()
 				return true
 		if event is InputEventMouseMotion and not _panel_plano_col.get_global_rect().has_point(event.position):
-			var p3m := controlador.adaptador.proyectar_raton_a_plano(event.position, 0.0)
+			var p3m := _punto_terreno(event.position)
 			if p3m != Vector3.INF:
 				var h_max := float(juego.mapa.altura(p3m.x, p3m.z))
 				var pl0 := Datos.obtener_planta(controlador.doc, 0)

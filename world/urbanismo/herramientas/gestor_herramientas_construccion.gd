@@ -137,6 +137,8 @@ func procesar_evento(evento: InputEvent) -> bool:
 			_pulso_izquierdo = &""
 			_doble_izquierdo = evento.double_click
 			if _doble_izquierdo:
+				if herramienta.has_method(&"acepta_doble_clic") and herramienta.acepta_doble_clic():
+					herramienta.procesar_evento(evento)
 				return true
 			var id := _activa
 			var consumido: bool = herramienta.procesar_evento(evento)

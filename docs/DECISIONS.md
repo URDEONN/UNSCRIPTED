@@ -4,6 +4,8 @@
 
 Se fija `4643c43` como referencia para repetir las pruebas de arquitectura tras incorporar vialidad y cierres. El contrato de herramientas de 02E.1-A establece un único módulo activo por mundo. La integración deberá comprobar ese contrato junto con la persistencia de viviendas y la protección de la calzada ante la terraformación.
 
+La rama de integración mantiene VIAL como herramienta base y registra CIERRES y ARQUITECTURA en el mismo gestor por mundo. El menú suspende temporalmente la herramienta activa; al cerrarlo, arquitectura recupera su modo. Las partidas guardan los estados de los tres módulos. La conducción convierte las cajas de cierres al plano XZ antes de indexarlas, aceptando centros y ejes en Vector2 o Vector3.
+
 ## Sprint 02E.3 · Constructor arquitectónico
 
 El documento V2 incorpora cercos y admite lectura de V1. La conducción usa cajas por tramo y apoyos a cota de terreno, con subpasos adaptativos. El barrio emplea el controlador normal y guarda en `user://02e3/`.

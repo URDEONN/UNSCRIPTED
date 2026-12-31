@@ -147,7 +147,10 @@ static func _aberturas_opc(opciones: Dictionary, pts: Array[Vector3]) -> Array:
 			"tipo": str(ab.get("tipo", "peatonal")),
 		}
 		d["fin"] = minf(total, d.dist + d.ancho)
-		out.append(d)
+		if ab.has("hojas"):
+			d["hojas"] = bool(ab.hojas)
+		if d.fin > d.dist + 0.05:
+			out.append(d)
 	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.dist < b.dist)
 	return out
 
@@ -159,13 +162,11 @@ static func planificar(puntos: Variant, estilo: int, opciones: Dictionary = {}) 
 	var plan: Array = []
 	if pts.size() < 2:
 		return plan
-	var nom := longitud_modulo(estilo, opciones)
+	var nom := maxf(0.06, longitud_modulo(estilo, opciones))
 	var aberturas := _aberturas_opc(opciones, pts)
 	var ls_cum := _largos_aristas(pts)
 	var ls: Array = ls_cum[0]
 	var cum: Array = ls_cum[1]
-	var total: float = cum[cum.size() - 1]
-	var s_global := 0.0
 	var esquinas_dichas := {}
 	for i in pts.size() - 1:
 		var le: float = ls[i]
@@ -173,51 +174,21 @@ static func planificar(puntos: Variant, estilo: int, opciones: Dictionary = {}) 
 			continue
 		var a := pts[i]
 		var b := pts[i + 1]
-		# Intervalos de abertura que caen dentro de esta arista (distancias locales).
-		var cortes: Array = []
-		for ab: Dictionary in aberturas:
-			var o0 := maxf(0.0, ab.dist - cum[i])
-			var o1 := minf(le, ab.fin - cum[i])
-			if o1 > o0 + 0.05:
-				cortes.append([o0, o1, ab])
-		cortes.sort_custom(func(x, y) -> bool: return x[0] < y[0])
+		var estacion: float = cum[i]
 		var pos := 0.0
-		var idx_c := 0
-		while pos < le - 0.02:
-			# Saltar aberturas que empiezan antes que pos.
-			while idx_c < cortes.size() and float(cortes[idx_c][1]) <= pos + 0.02:
-				idx_c += 1
-			if idx_c < cortes.size() and float(cortes[idx_c][0]) <= pos + 0.02 and float(cortes[idx_c][0]) < le:
-				pos = float(cortes[idx_c][1])
-				idx_c += 1
-				continue
-			var next := minf(nom, le - pos)
-			# No cruzar una abertura: el módulo termina en su borde.
-			if idx_c < cortes.size():
-				var o0: float = cortes[idx_c][0]
-				if o0 > pos + 0.05 and o0 - pos < next:
-					next = o0 - pos
-			if next <= 0.05:
-				pos += next
-				continue
-			var t0 := pos / le
-			var t1 := (pos + next) / le
-			var pa := a.lerp(b, t0)
-			var pb := a.lerp(b, t1)
-			plan.append({"tipo": "modulo", "a": pa, "b": pb,
-				"s0": s_global + pos, "s1": s_global + pos + next, "largo": next})
-			pos += next
-		# Aberturas que caen dentro de esta arista.
+		var esquina_en_vano := false
 		for ab: Dictionary in aberturas:
-			var o0 := maxf(0.0, ab.dist - cum[i])
-			var o1 := minf(le, ab.fin - cum[i])
-			if o1 > o0 + 0.05:
-				plan.append({"tipo": "abertura", "a": a.lerp(b, o0 / le), "b": a.lerp(b, o1 / le),
-				"largo": o1 - o0, "datos": ab})
-		s_global += le
+			if ab.fin <= estacion:
+				continue
+			if ab.dist >= cum[i + 1]:
+				break
+			_modulos_intervalo(plan, a, b, le, estacion, nom, pos, maxf(0.0, ab.dist - estacion))
+			pos = maxf(pos, minf(le, ab.fin - estacion))
+			esquina_en_vano = esquina_en_vano or ab.fin > cum[i + 1]
+		_modulos_intervalo(plan, a, b, le, estacion, nom, pos, le)
 		# Esquina al final de la arista (punto compartido con la siguiente).
 		var clave_p := Vector3i(int(round(b.x * 100)), int(round(b.y * 100)), int(round(b.z * 100)))
-		if not esquinas_dichas.has(clave_p) and i < pts.size() - 2:
+		if not esquina_en_vano and not esquinas_dichas.has(clave_p) and i < pts.size() - 2:
 			esquinas_dichas[clave_p] = true
 			plan.append({"tipo": "esquina", "a": b, "b": b})
 	# Esquina de cierre: la polilínea vuelve a su punto inicial.
@@ -228,12 +199,24 @@ static func planificar(puntos: Variant, estilo: int, opciones: Dictionary = {}) 
 			plan.append({"tipo": "esquina", "a": pts[0], "b": pts[0]})
 	# Primer pilar del trazado.
 	plan.push_front({"tipo": "poste", "a": pts[0], "b": pts[0]})
-	# Pilares de abertura (ambos bordes).
-	for it: Dictionary in plan.duplicate():
-		if it.tipo == "abertura":
-			plan.append({"tipo": "poste", "a": it.a, "b": it.a, "grande": true})
-			plan.append({"tipo": "poste", "a": it.b, "b": it.b, "grande": true})
+	# Cada vano conserva solo sus dos extremos, aun si atraviesa varias muestras.
+	for ab: Dictionary in aberturas:
+		var a := punto_en_distancia(pts, ab.dist)
+		var b := punto_en_distancia(pts, ab.fin)
+		plan.append({"tipo": "abertura", "a": a, "b": b, "largo": ab.fin - ab.dist, "datos": ab})
+		plan.append({"tipo": "poste", "a": a, "b": a, "grande": true})
+		plan.append({"tipo": "poste", "a": b, "b": b, "grande": true})
 	return plan
+
+
+static func _modulos_intervalo(plan: Array, a: Vector3, b: Vector3, largo: float,
+		estacion: float, nominal: float, inicio: float, fin: float) -> void:
+	var desde := inicio
+	while fin - desde > 0.05:
+		var hasta := minf(desde + nominal, fin)
+		plan.append({"tipo": "modulo", "a": a.lerp(b, desde / largo), "b": a.lerp(b, hasta / largo),
+			"s0": estacion + desde, "s1": estacion + hasta, "largo": hasta - desde})
+		desde = hasta
 
 # ---------------------------------------------------------------------------
 # Geometría auxiliar: vigas orientadas 3D (railes, barrotes, muros en pendiente).

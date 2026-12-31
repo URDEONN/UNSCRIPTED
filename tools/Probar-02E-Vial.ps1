@@ -32,6 +32,7 @@ try {
                 'res://tests/02e_vial/preview_altura.gd' = '02E_PREVIEW_ALTURA_OK'
                 'res://tests/02e_vial/laboratorio_entrada.gd' = 'LABORATORIO_VIAL_UI_OK'
                 'res://tests/02e_herramientas/entrada_mundo.gd' = 'GESTOR_02E_OK'
+                'res://tests/02e_herramientas/integracion_02e4.gd' = 'INTEGRACION_02E4 fallos=0'
             }
             foreach ($prueba in $pruebas.Keys) {
                 $salida = Ejecutar-Godot -Opciones @('--headless','--script',$prueba) -Limite 130 -SinPuente

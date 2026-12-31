@@ -59,6 +59,7 @@ var mobiliario := {}
 var pavimentos := {}
 var viviendas_personalizadas := {} # doc_id (String) -> Dictionary (RegistroUrbanoArq)
 var terreno_mods: Array = []
+var cajas_cierres: Array = []
 const TIPOS_PAVIMENTO := ["asfalto","hormigon","adoquin","maicillo","tierra","cesped"]
 const PASO_PAVIMENTO := 1.0
 var siguiente_extra := 1

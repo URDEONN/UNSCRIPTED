@@ -95,6 +95,8 @@ func _ejecutar() -> void:
 
 	var cierres := Doble.new()
 	var arquitectura := Doble.new()
+	gestor.desregistrar(Gestor.CIERRES)
+	gestor.desregistrar(Gestor.ARQUITECTURA)
 	_comprobar(gestor.registrar(Gestor.CIERRES, cierres) and gestor.registrar(Gestor.ARQUITECTURA, arquitectura),
 		"Se registran dos dobles independientes")
 	_comprobar(gestor.activar(Gestor.CIERRES) and cierres.activo and cierres.contexto.entrada_gestionada,

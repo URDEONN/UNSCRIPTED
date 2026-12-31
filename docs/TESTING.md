@@ -1,5 +1,11 @@
 # Validación y regresión
 
+## Sprint 02E.4 · Integración
+
+La prueba `tests/02e_herramientas/integracion_02e4.gd` ejecuta el barrio real y comprueba entrada a VIAL, acceso a CIERRES, tramo y portón, colisión de conducción con el portón cerrado y libre paso al abrirlo. También cubre el traspaso y suspensión de ARQUITECTURA por el menú, guardado preparado, mundo nuevo y restauración de diez viviendas, cierre y estado abierto persistido. Resultado local: `INTEGRACION_02E4 fallos=0`.
+
+La prueba se agregó a `tools/Probar-02E-Vial.ps1 -Modo Validar`, junto con la batería vial y la regresión del gestor. Las capturas se generan ejecutando el test con `--script res://tests/02e_herramientas/integracion_02e4.gd -- captura`; `01_cierres.png` y `02_arquitectura.png` se inspeccionaron en Vulkan Forward+ 1.4.341 con la RTX 3050 Laptop GPU. La comprobación gráfica del motor requiere acceso al almacén de certificados de Windows.
+
 ## Sprint 02E.4 · Base de integración
 
 En Windows PowerShell 5.1, sobre `4643c43`, `Diagnostico.ps1` detectó Godot `4.8.stable.official.6b1d9928d`. Pasaron `Validar-Proyecto.ps1 -Grafica` (`SCRIPTS 262 FALLOS 0`, `RURAL_TEST_OK`, `VALIDACION_OK`) y `Probar-02E3.ps1 -Opcion 8` (incluidas diez recargas del barrio, 87 casos de impacto y la aceptación del editor). La validación gráfica necesitó acceso al almacén de certificados de Windows desde el proceso de Godot.

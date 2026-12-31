@@ -1036,6 +1036,9 @@ func elegir(i: int) -> void:
 			gb.add_theme_font_size_override("font_size",14)
 			gb.toggle_mode = true
 			gb.set_pressed_no_signal(gi==sub_urbano)
+		var cierres := boton(subbarra, "Cierres", juego.abrir_cierres)
+		cierres.custom_minimum_size.y = 32
+		cierres.add_theme_font_size_override("font_size",14)
 		for mk: String in m_items:
 			var b := ficha(str(NOMBRES_EXTRA.get(mk,mk)),mk,_elegir_extra.bind(mk))
 			b.descripcion = "Colocar en vereda o plaza · R / Mayús+R girar ±15°"
@@ -1870,8 +1873,6 @@ func historia(rehacer: bool) -> void:
 		elegir(0)
 
 func entrada(e: InputEvent) -> bool:
-	if integrador_arq != null and integrador_arq.esta_activo_en_mundo():
-		return integrador_arq.procesar_evento(e)
 	if e is InputEventKey and e.pressed and not e.echo and e.keycode==KEY_B:
 		abrir()
 		return true

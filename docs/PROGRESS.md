@@ -4,7 +4,7 @@
 
 El worktree `integration/02e4-general` parte de `4643c43`, la entrega de arquitectura 02E.3. Se verificó esa base en Windows con la validación gráfica y la batería del constructor. La galería local pendiente de 02E.3 se regeneró con 114 fichas y 79 comparaciones. [Evidencia de pruebas](TESTING.md#sprint-02e4--base-de-integración).
 
-La [guía de integración](INTEGRACION_BUILDER_V3.md) identifica las ramas vial (`1936447`) y de cierres (`74230e0`). Ambas parten de `948da87`. La comparación previa detectó conflictos en los puntos de entrada del editor, la nivelación vial y la generación de muros de ladrillo. La incorporación de ambas ramas queda pendiente de confirmación del alcance y de los merges locales.
+La integración local incorporó vialidad (`1936447`) y cierres (`74230e0`) en commits `58cc4b0` y `6d6cec9`; se resolvieron los puntos de entrada compartidos y se mantuvo un único módulo activo por mundo. La prueba `integracion_02e4.gd` cubre construcción, colisión de portón, menú, arquitectura y persistencia. Estado de validación y comandos en [TESTING.md](TESTING.md#sprint-02e4--integración).
 
 ## Sprint 02E.3 · Constructor arquitectónico
 

@@ -22,6 +22,8 @@ signal construccion_confirmada(datos: Dictionary)
 signal seleccion_cambiada(datos: Dictionary)
 signal cancelacion_solicitada()
 signal mensaje_estado(texto: String, nivel: String)
+signal colisiones_cambiadas()
+signal partida_cambiada()
 
 const Cierres = preload("res://world/urbanismo/cierres/cierres_modulares.gd")
 const Catalogo = preload("res://world/urbanismo/cierres/catalogo.gd")
@@ -69,6 +71,7 @@ var _press_mundo := Vector2.INF
 
 var _cierres: Array[Node3D] = []       ## nodos confirmados
 var _puertas: Array[Node3D] = []
+var _puertas_en_movimiento: Dictionary = {}
 var _seleccion: Node3D = null
 var _vertice_sel := -1
 var _nodo_editando: Node3D = null
@@ -136,21 +139,27 @@ func _init() -> void:
 # Contrato de integraciÃ³n (B8).
 # ---------------------------------------------------------------------------
 
-func activar(contexto: Dictionary) -> void:
-	if _activo:
-		return
+func configurar_contexto(contexto: Dictionary) -> void:
 	_ctx = contexto.duplicate()
 	var mundo: Node = _ctx.get("mundo")
-	if mundo == null:
+	if mundo == null and is_inside_tree():
 		var juego: Node = _ctx.get("juego")
 		mundo = juego.mundo if juego else get_tree().root
-	if is_instance_valid(mundo) and not _grupo.is_inside_tree():
+	if is_instance_valid(mundo) and _grupo.get_parent() == null:
 		mundo.add_child(_grupo)
+	elif is_instance_valid(mundo) and _grupo.get_parent() != mundo:
+		_grupo.reparent(mundo, false)
 	_material = _ctx.get("material")
 	if _material == null and _ctx.get("juego"):
 		var ed: Variant = _ctx.juego.get("editor")
 		if ed and ed.get("fabrica"):
 			_material = ed.fabrica.material
+
+
+func activar(contexto: Dictionary) -> void:
+	if _activo:
+		return
+	configurar_contexto(contexto)
 	_panel = PanelUI.new()
 	_panel.name = "PanelCierres02E"
 	var padre: Node = _ctx.get("interfaz")
@@ -180,7 +189,18 @@ func activar(contexto: Dictionary) -> void:
 		_crear_diag()
 	_activo = true
 	estado_cambiado.emit()
-	mensaje_estado.emit("Constructor de cierres activo · F9 para salir", "info")
+	var salida := "✕ para salir" if _ctx.has("gestor_herramientas") else "F9 para salir"
+	mensaje_estado.emit("Constructor de cierres activo · " + salida, "info")
+
+
+func cerrar() -> void:
+	var gestor: Node = _ctx.get("gestor_herramientas")
+	if not is_instance_valid(gestor):
+		desactivar()
+	elif _editor_estaba_visible:
+		gestor.activar(&"vial_02e")
+	else:
+		gestor.desactivar()
 
 
 func desactivar() -> void:
@@ -193,6 +213,7 @@ func desactivar() -> void:
 	_nodo_editando = null
 	_arrastrando_vertice = false
 	if is_instance_valid(_panel):
+		_panel.hide()
 		_panel.queue_free()
 		_panel = null
 	if is_instance_valid(_fantasma):
@@ -224,9 +245,13 @@ func esta_activo() -> bool:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_PREDELETE:
-		for n: Node in _grupo.get_children():
-			if n != _fantasma and n != _nivel_mesh:
-				n.queue_free()
+		if is_instance_valid(_panel):
+			_panel.queue_free()
+		if is_instance_valid(_grupo):
+			if _grupo.is_inside_tree():
+				_grupo.queue_free()
+			else:
+				_grupo.free()
 
 
 # ---------------------------------------------------------------------------
@@ -280,6 +305,7 @@ func deshacer() -> void:
 	var op: Dictionary = _historial_deshacer.pop_back()
 	_aplicar_op(op, true)
 	_historial_rehacer.append(op)
+	_marcar_cambio()
 	estado_cambiado.emit()
 
 
@@ -289,7 +315,13 @@ func rehacer() -> void:
 	var op: Dictionary = _historial_rehacer.pop_back()
 	_aplicar_op(op, false)
 	_historial_deshacer.append(op)
+	_marcar_cambio()
 	estado_cambiado.emit()
+
+
+func _marcar_cambio() -> void:
+	colisiones_cambiadas.emit()
+	partida_cambiada.emit()
 
 
 func cancelar() -> void:
@@ -328,6 +360,7 @@ func eliminar_seleccion() -> bool:
 	_historial_rehacer.clear()
 	_borrar_nodo(_seleccion)
 	_seleccion = null
+	_marcar_cambio()
 	seleccion_cambiada.emit({})
 	estado_cambiado.emit()
 	return true
@@ -374,6 +407,7 @@ func cercar_parcela(parcela: Dictionary, opciones: Dictionary = {}) -> Array:
 			ids.append(_crear_tramo_cerrado(item, tramos[lado], {"parcela": parcela, "accesos": acc}))
 	if not ids.is_empty():
 		_historial_rehacer.clear()
+		_marcar_cambio()
 		estado_cambiado.emit()
 	return ids
 
@@ -448,7 +482,7 @@ func exportar_estado() -> Dictionary:
 			lista.append(_exportar_nodo(n))
 	var pu: Array = []
 	for p: Node3D in _puertas:
-		if is_instance_valid(p):
+		if is_instance_valid(p) and int(p.get_meta("cierre_id", 0)) == 0:
 			pu.append(p.exportar())
 	return {"version": VERSION, "id": "cierres_02e", "seleccion": _id_de(_seleccion),
 		"cierres": lista, "accesos": pu, "item": str(_item.get("clave", "")),
@@ -460,21 +494,36 @@ func importar_estado(datos: Dictionary) -> void:
 		push_warning("cierres_02e: versiÃ³n de datos no compatible")
 		return
 	_borrar_todo()
+	_cancelar_borrador()
+	_prox_id = 1
 	_historial_deshacer.clear()
 	_historial_rehacer.clear()
-	var lista: Array = datos.get("cierres", [])
-	for c: Variant in lista:
-		if c is Dictionary:
-			_importar_cierre(c)
-	for a: Variant in datos.get("accesos", []):
-		if a is Dictionary:
-			_crear_puerta(a)
+	var lista: Variant = datos.get("cierres", [])
+	var vinculadas: Array = []
+	if lista is Array:
+		for c: Variant in lista:
+			if c is Dictionary:
+				_importar_cierre(c)
+				if c.get("accesos") is Array:
+					vinculadas.append_array(c.accesos)
+	var accesos: Variant = datos.get("accesos", [])
+	if accesos is Array:
+		for a: Variant in accesos:
+			if a is Dictionary and a not in vinculadas:
+				_crear_puerta(a)
+	_item = Catalogo.por_clave(str(datos.get("item", "")))
+	_override.clear()
+	var trazado := str(datos.get("modo_trazado", TRAZ_LINEA))
+	_modo_trazado = trazado if trazado in [TRAZ_LINEA, TRAZ_POLILINEA, TRAZ_RECTANGULO,
+		TRAZ_PERIMETRO, TRAZ_CURVA, TRAZ_CERCAR, TRAZ_EDITAR, TRAZ_PUERTA, TRAZ_PORTON,
+		TRAZ_SELECCION] else TRAZ_LINEA
 	var sel := int(datos.get("seleccion", 0))
 	for n: Node3D in _cierres:
 		if _id_de(n) == sel:
 			_seleccion = n
 			break
 	seleccion_cambiada.emit({"id": sel} if sel else {})
+	colisiones_cambiadas.emit()
 	estado_cambiado.emit()
 
 
@@ -511,13 +560,33 @@ func colisiones_solidas() -> Array:
 	var out: Array = []
 	for n: Node3D in _cierres:
 		if is_instance_valid(n):
-			out.append_array(_colisiones_de(n))
+			out.append_array(n.get_meta("colisiones", []))
 	for p: Node3D in _puertas:
 		if is_instance_valid(p) and p.has_method("colision"):
 			var c: Variant = p.colision()
-			if c != null:
+			if c is Dictionary:
+				c.eje = c.dir
+				c.mitad = c.tam * 0.5
+				c.base = p.position.y
 				out.append(c)
 	return out
+
+
+func alternar_acceso_cercano(pos: Vector2, alcance := 3.0) -> bool:
+	var mejor: Node3D = null
+	var distancia := alcance
+	for puerta: Node3D in _puertas:
+		if not is_instance_valid(puerta):
+			continue
+		var centro := Vector2(puerta.position.x, puerta.position.z)
+		var d := pos.distance_to(centro)
+		if d <= distancia:
+			mejor = puerta
+			distancia = d
+	if mejor == null:
+		return false
+	mejor.alternar()
+	return true
 
 
 # ---------------------------------------------------------------------------
@@ -528,6 +597,8 @@ func _altura(x: float, z: float) -> float:
 	# 1) Callable dedicado del contexto compartido (B6).
 	var afn: Variant = _ctx.get("altura_terreno")
 	if afn is Callable and afn.is_valid():
+		if afn.get_argument_count() == 1:
+			return float(afn.call(Vector2(x, z)))
 		return float(afn.call(x, z))
 	# 2) Terreno del contexto: Comarca.altura, Callable u objeto con _muestra.
 	var t: Variant = _ctx.get("terreno")
@@ -614,6 +685,10 @@ func procesar_evento(e: InputEvent) -> bool:
 	return false
 
 
+func acepta_doble_clic() -> bool:
+	return _trazando and _puntos.size() >= 2
+
+
 ## true cuando otro sistema está usando la entrada (menú, laboratorio,
 ## conducción, edición de texto). En ese caso no procesamos nada.
 func _entrada_bloqueada() -> bool:
@@ -646,6 +721,9 @@ func _tecla(e: InputEventKey) -> bool:
 		return false
 	match e.keycode:
 		KEY_ESCAPE:
+			if _ctx.has("gestor_herramientas") and not (_trazando or _seleccion or _rect_ini.is_finite()):
+				cerrar()
+				return true
 			cancelar()
 			return true
 		KEY_QUOTELEFT:
@@ -692,6 +770,8 @@ func _tecla(e: InputEventKey) -> bool:
 			# Alternar modo de ajuste automático (snap a grid de 0.5 m).
 			fijar_opcion("ajuste", not bool(_opciones_actuales().get("ajuste", true)))
 			return true
+		KEY_G:
+			return alternar_acceso_cercano(punto_mouse(_pos_mouse_actual()), 1.5)
 		KEY_B:
 			# Evita que el editor urbanístico se reabra mientras construimos.
 			return true
@@ -1403,6 +1483,7 @@ func _crear_desde_puntos(pts2d: Array) -> Dictionary:
 	_prox_id += 1
 	var nodo := _nodo_desde(datos, _malla_segura(g))
 	_historial_deshacer.append({"accion": "crear", "datos": datos})
+	_marcar_cambio()
 	return datos
 
 
@@ -1415,11 +1496,12 @@ func _nodo_desde(datos: Dictionary, mesh: ArrayMesh = null) -> Node3D:
 		pts2.append([float(v[0]), float(v[1])])
 	n.set_meta("puntos2d", pts2)
 	n.set_meta("datos", datos)
+	var prep := _preparar_documento(datos)
 	if mesh == null:
-		var prep := _preparar(_puntos_desde(datos))
 		var g := Geo.new()
 		Cierres.trazar(g, prep.get("puntos", []), int(datos.get("estilo", 0)), prep.get("opciones", {}))
 		mesh = _malla_segura(g)
+	n.set_meta("colisiones", _colisiones_documento(datos, prep))
 	var mi := MeshInstance3D.new()
 	mi.name = "Malla"
 	mi.mesh = mesh
@@ -1430,24 +1512,30 @@ func _nodo_desde(datos: Dictionary, mesh: ArrayMesh = null) -> Node3D:
 	return n
 
 
-func _colisiones_de(n: Node3D) -> Array:
-	var datos: Dictionary = n.get_meta("datos", {})
-	var pts3 := _puntos3d(datos)
+func _colisiones_documento(datos: Dictionary, prep: Dictionary) -> Array:
 	var estilo := int(datos.get("estilo", 0))
-	var h := Cierres.altura_estilo(estilo, {})
+	var opciones: Dictionary = prep.get("opciones", {})
+	var h := Cierres.altura_estilo(estilo, opciones)
 	var out: Array = []
-	var grosor := 0.34 if estilo in [Cierres.MURO_LADRILLO, Cierres.MURO_BAJO_REJA, Cierres.PANDERETA_PREFAB] else 0.22
-	for i in pts3.size() - 1:
-		var a: Vector3 = pts3[i]
-		var b: Vector3 = pts3[i + 1]
-		var l := Vector2(a.x - b.x, a.z - b.z).length()
-		if l < 0.3:
+	var grosor_base := 0.34 if estilo in [Cierres.MURO_LADRILLO, Cierres.MURO_BAJO_REJA, Cierres.PANDERETA_PREFAB] else 0.22
+	var grosor := float(opciones.get("grosor", grosor_base))
+	for tramo: Dictionary in Cierres.planificar(prep.get("puntos", []), estilo, opciones):
+		if tramo.tipo != "modulo":
 			continue
-		var c := Vector2((a.x + b.x) * .5, (a.z + b.z) * .5)
-		var dir := Vector2(b.x - a.x, b.z - a.z).normalized()
-		# Caja alineada al segmento: tam.x = largo, tam.y = grosor.
-		out.append({"centro": c, "tam": Vector2(l, grosor), "dir": dir,
-			"giro": atan2(dir.x, dir.y), "alto": h + 0.2, "tipo": "cierre"})
+		var a: Vector3 = tramo.a
+		var b: Vector3 = tramo.b
+		var centro := Vector2((a.x + b.x) * .5, (a.z + b.z) * .5)
+		var eje := Vector2(b.x - a.x, b.z - a.z)
+		var tam := Vector2(eje.length(), grosor)
+		if tam.x < 0.05:
+			continue
+		eje = eje.normalized()
+		var base := minf(a.y, b.y)
+		if opciones.get("apoyo", false):
+			base = minf(base, _altura(centro.x, centro.y))
+		out.append({"centro": centro, "eje": eje, "mitad": tam * 0.5, "base": base,
+			"tam": tam, "dir": eje, "giro": atan2(eje.x, eje.y),
+			"alto": maxf(a.y, b.y) - base + h + 0.2, "tipo": "cierre"})
 	return out
 
 
@@ -1470,9 +1558,14 @@ func _puntos_desde(datos: Dictionary) -> Array:
 
 
 func _puntos3d(datos: Dictionary) -> Array:
-	var pts2 := _puntos_desde(datos)
-	var prep := _preparar(pts2)
-	return prep.get("puntos", [])
+	return _preparar_documento(datos).get("puntos", [])
+
+
+func _preparar_documento(datos: Dictionary) -> Dictionary:
+	var opciones := _opciones_desde(datos)
+	if opciones.has("modulo"):
+		opciones.modulo = maxf(0.12, float(opciones.modulo))
+	return Terreno.preparar(_puntos_desde(datos), int(datos.get("estilo", 0)), opciones, _altura_fn())
 
 
 func _serializar_opciones(ops: Dictionary) -> Dictionary:
@@ -1539,6 +1632,7 @@ func _exportar_nodo(n: Node3D) -> Dictionary:
 	# Sin esto, JSON.stringify convierte Color a "(r, g, b, a)" y la carga
 	# posterior entrega Strings donde el motor espera Color.
 	out["opciones"] = _serializar_opciones(_opciones_desde({"opciones": d.get("opciones", {})}))
+	out.erase("aberturas") # Se regeneran desde las opciones, que contienen distancias y anchos.
 	out["accesos"] = accs
 	return out
 
@@ -1548,15 +1642,11 @@ func _importar_cierre(c: Dictionary) -> void:
 		"id": int(c.get("id", _prox_id)), "item": str(c.get("item", "")),
 		"puntos": c.get("puntos", []), "largo": float(c.get("largo", 0.0)),
 		"modulos": int(c.get("modulos", 0)), "estilo": int(c.get("estilo", 0)),
-		"opciones": _opciones_desde(c), "aberturas": c.get("aberturas", []),
+		"opciones": _opciones_desde(c), "parcela": c.get("parcela", ""),
 		"accesos": c.get("accesos", []),
 	}
 	_prox_id = maxi(_prox_id, int(datos.id) + 1)
-	var prep := _preparar(_puntos_desde(datos))
-	var ops: Dictionary = (prep.get("opciones", {}) as Dictionary).merged(_opciones_desde(datos), true)
-	var g := Geo.new()
-	Cierres.trazar(g, prep.get("puntos", []), int(datos.estilo), ops)
-	var nodo := _nodo_desde(datos, _malla_segura(g))
+	_nodo_desde(datos)
 	for a: Variant in datos.get("accesos", []):
 		if a is Dictionary:
 			_crear_puerta(a, int(datos.id))
@@ -1570,8 +1660,11 @@ func _borrar_nodo(n: Node3D) -> void:
 	for p: Node3D in _puertas.duplicate():
 		if is_instance_valid(p) and int(p.get_meta("cierre_id", 0)) == id:
 			_puertas.erase(p)
+			_puertas_en_movimiento.erase(p)
+			p.hide()
 			p.queue_free()
 	_cierres.erase(n)
+	n.hide()
 	n.queue_free()
 
 
@@ -1581,7 +1674,9 @@ func _borrar_todo() -> void:
 	for p: Node3D in _puertas.duplicate():
 		if is_instance_valid(p):
 			_puertas.erase(p)
+			p.hide()
 			p.queue_free()
+	_puertas_en_movimiento.clear()
 	_seleccion = null
 
 
@@ -1609,10 +1704,14 @@ func _aplicar_op(op: Dictionary, deshacer: bool) -> void:
 						break
 		"acceso":
 			if deshacer:
-				# Eliminar la puerta cuyo export coincide.
 				for p: Node3D in _puertas.duplicate():
-					if is_instance_valid(p) and p.exportar() == op.datos:
+					if not is_instance_valid(p):
+						continue
+					var acceso: Dictionary = p.exportar()
+					if acceso.a == op.datos.a and acceso.b == op.datos.b:
 						_puertas.erase(p)
+						_puertas_en_movimiento.erase(p)
+						p.hide()
 						p.queue_free()
 						break
 			else:
@@ -1652,6 +1751,7 @@ func _reemplazar_nodo(n: Node3D, datos_nuevos: Dictionary) -> void:
 	if era_editando:
 		_nodo_editando = nuevo
 		_vertice_sel = clampi(vi, -1, _puntos_de(nuevo).size() - 1) if nuevo else -1
+	_marcar_cambio()
 
 
 func mover_seleccion(delta: Vector2) -> void:
@@ -1699,76 +1799,77 @@ func _rotar_seleccion(grados: float) -> void:
 func _colocar_acceso(pos: Vector2) -> bool:
 	if _item.is_empty() or not Catalogo.es_acceso(_item):
 		return false
-	# Buscar el cierre mÃ¡s cercano para definir el ancho/orientaciÃ³n.
-	var cerca := _cierre_cerca(pos, 2.2)
+	var cerca := _cierre_cerca(pos, 1.2)
 	var acceso: Dictionary = _item.get("acceso", {})
 	var tipo := str(acceso.get("tipo", "peatonal"))
 	var ancho := float(acceso.get("ancho", 1.0))
-	var dir := Vector2.RIGHT
+	var alto := 2.0 if tipo.begins_with("porton") or tipo == "vehicular" else 1.9
 	if cerca:
-		var pts := _puntos_de(cerca)
-		var mejor := INF
-		for i in pts.size() - 1:
-			var a: Vector2 = pts[i]
-			var b: Vector2 = pts[i + 1]
-			var d := _dist_segmento(pos, a, b)
-			if d < mejor:
-				mejor = d
-				var ab := b - a
-				dir = ab.normalized() if ab.length() > 0.01 else dir
-	var a3 := Vector3(pos.x - dir.x * ancho * .5, _altura(pos.x - dir.x * ancho * .5, pos.y - dir.y * ancho * .5), pos.y - dir.y * ancho * .5)
-	var b3 := Vector3(pos.x + dir.x * ancho * .5, _altura(pos.x + dir.x * ancho * .5, pos.y + dir.y * ancho * .5), pos.y + dir.y * ancho * .5)
-	var datos := {"tipo": tipo, "a": [a3.x, a3.y, a3.z], "b": [b3.x, b3.y, b3.z],
-		"ancho": ancho, "alto": 2.0 if tipo.begins_with("porton") or tipo == "vehicular" else 1.9,
-		"abierta": false}
-	var cierre_id := 0
-	if cerca:
-		# La abertura reemplaza la geometrÃ­a del tramo (B6).
-		if _insertar_abertura(cerca, pos, ancho, tipo):
-			cierre_id = _id_de(cerca)
-	else:
-		_aviso = "Sin cierre cercano: la puerta queda exenta."
-	var p := Puerta.desde(datos, _material)
-	_grupo.add_child(p)
-	_puertas.append(p)
-	p.set_meta("cierre_id", cierre_id)
+		return _insertar_abertura(cerca, pos, ancho, tipo, alto)
+	_aviso = "Sin cierre cercano: la puerta queda exenta."
+	var x0 := pos.x - ancho * 0.5
+	var x1 := pos.x + ancho * 0.5
+	var datos := _datos_puerta(Vector3(x0, _altura(x0, pos.y), pos.y),
+		Vector3(x1, _altura(x1, pos.y), pos.y), tipo, ancho, alto)
+	_crear_puerta(datos)
 	_historial_deshacer.append({"accion": "acceso", "datos": datos})
 	_historial_rehacer.clear()
+	_marcar_cambio()
 	construccion_confirmada.emit({"acceso": datos})
 	estado_cambiado.emit()
 	return true
 
 
-## Inserta una abertura en un cierre existente: reconstruye su geometrÃ­a con
-## el vano declarado en las opciones y registra la operaciÃ³n en el historial.
-func _insertar_abertura(n: Node3D, pos: Vector2, ancho: float, tipo: String) -> bool:
+func _datos_puerta(a: Vector3, b: Vector3, tipo: String, ancho: float, alto: float) -> Dictionary:
+	return {"tipo": tipo, "a": [a.x, a.y, a.z], "b": [b.x, b.y, b.z],
+		"ancho": ancho, "alto": alto, "abierta": false}
+
+
+## La abertura y la puerta se registran en una única operación de historial.
+func _insertar_abertura(n: Node3D, pos: Vector2, ancho: float, tipo: String, alto: float) -> bool:
 	var d := _exportar_nodo(n)
-	var pts := _puntos_desde(d)
-	if pts.size() < 2:
-		return false
+	var puntos: Array[Vector3] = []
+	puntos.assign(_puntos3d(d))
 	var mejor := INF
 	var dist_mejor := 0.0
 	var acumulada := 0.0
-	for i in pts.size() - 1:
-		var a: Vector2 = pts[i]
-		var b: Vector2 = pts[i + 1]
+	for i in puntos.size() - 1:
+		var a := Vector2(puntos[i].x, puntos[i].z)
+		var b := Vector2(puntos[i + 1].x, puntos[i + 1].z)
 		var ab := b - a
-		var l := ab.length()
+		var l := puntos[i].distance_to(puntos[i + 1])
 		var t := clampf((pos - a).dot(ab) / maxf(0.001, ab.length_squared()), 0.0, 1.0)
 		var dist := pos.distance_to(a + ab * t)
 		if dist < mejor:
 			mejor = dist
 			dist_mejor = acumulada + l * t
 		acumulada += l
-	if mejor > 1.2:
+	if mejor > 1.2 or acumulada < ancho:
+		mensaje_estado.emit("El tramo es demasiado corto para este acceso.", "aviso")
+		return false
+	var inicio := clampf(dist_mejor - ancho * .5, 0.0, acumulada - ancho)
+	var fin := inicio + ancho
+	var a3 := Cierres.punto_en_distancia(puntos, inicio)
+	var b3 := Cierres.punto_en_distancia(puntos, fin)
+	if a3.distance_to(b3) < ancho * 0.9:
+		mensaje_estado.emit("El acceso necesita un tramo recto.", "aviso")
 		return false
 	var ops := _opciones_desde(d)
 	var abs_: Array = ops.get("aberturas", [])
-	abs_.append({"dist": maxf(0.0, dist_mejor - ancho * .5), "ancho": ancho,
-		"tipo": tipo, "hojas": false})
+	for abertura: Dictionary in abs_:
+		var desde := float(abertura.get("dist", 0.0))
+		if inicio < desde + float(abertura.get("ancho", 1.0)) and fin > desde:
+			mensaje_estado.emit("Ya existe un acceso en ese tramo.", "aviso")
+			return false
+	abs_.append({"dist": inicio, "ancho": ancho, "tipo": tipo, "hojas": false})
 	ops["aberturas"] = abs_
+	ops["hojas"] = false
 	d["opciones"] = _serializar_opciones(ops)
+	var datos := _datos_puerta(a3, b3, tipo, ancho, alto)
+	d.accesos.append(datos)
 	_reemplazar_nodo(n, d)
+	construccion_confirmada.emit({"id": int(d.id), "acceso": datos})
+	estado_cambiado.emit()
 	return true
 
 
@@ -1777,7 +1878,15 @@ func _crear_puerta(datos: Dictionary, cierre_id := 0) -> Node3D:
 	_grupo.add_child(p)
 	_puertas.append(p)
 	p.set_meta("cierre_id", cierre_id)
+	p.estado_cambiado.connect(_al_alternar_puerta.bind(p))
+	if p.abierta:
+		_puertas_en_movimiento[p] = p.colision() != null
 	return p
+
+
+func _al_alternar_puerta(_abierta: bool, puerta: Node3D) -> void:
+	_puertas_en_movimiento[puerta] = puerta.colision() != null
+	partida_cambiada.emit()
 
 
 func _cierre_cerca(pos: Vector2, radio: float) -> Node3D:
@@ -1866,6 +1975,16 @@ func _crear_diag() -> void:
 func _process(_dt: float) -> void:
 	if _diagnostico and is_instance_valid(_diag):
 		_diag.text = _diag_texto()
+	var cambiaron := false
+	for puerta: Variant in _puertas_en_movimiento.keys():
+		var bloquea: bool = puerta.colision() != null
+		if bloquea != bool(_puertas_en_movimiento[puerta]):
+			cambiaron = true
+			_puertas_en_movimiento[puerta] = bloquea
+		if bloquea != bool(puerta.abierta):
+			_puertas_en_movimiento.erase(puerta)
+	if cambiaron:
+		colisiones_cambiadas.emit()
 
 
 func _diag_texto() -> String:

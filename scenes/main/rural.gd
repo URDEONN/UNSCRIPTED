@@ -11,8 +11,11 @@ const Barrio = preload("res://simulation/urbanismo/barrio.gd")
 const GestorHerramientasConstruccion = preload("res://world/urbanismo/herramientas/gestor_herramientas_construccion.gd")
 const ProyeccionTerreno = preload("res://world/urbanismo/herramientas/proyeccion_terreno.gd")
 const EditorOriginal = preload("res://world/urbanismo/herramientas/editor_original.gd")
+const ConstructorCierres = preload("res://world/urbanismo/cierres/controlador.gd")
 var editor := preload("res://ui/urbanismo.gd").new()
 var gestor_herramientas := GestorHerramientasConstruccion.new()
+var constructor_cierres := ConstructorCierres.new()
+var _herramientas_iniciales: Dictionary = {}
 @export var barrio := false
 @export var integracion := false
 @export var expansion := false
@@ -154,6 +157,13 @@ func _ready() -> void:
 	add_child(gestor_herramientas)
 	gestor_herramientas.configurar(_contexto_construccion)
 	gestor_herramientas.registrar(GestorHerramientasConstruccion.VIAL, EditorOriginal.new(editor))
+	gestor_herramientas.registrar(GestorHerramientasConstruccion.ARQUITECTURA, editor.integrador_arq)
+	add_child(constructor_cierres)
+	constructor_cierres.configurar_contexto(_contexto_construccion())
+	constructor_cierres.colisiones_cambiadas.connect(_sincronizar_colisiones_cierres)
+	constructor_cierres.partida_cambiada.connect(func() -> void: menu.cambios = true)
+	gestor_herramientas.registrar(GestorHerramientasConstruccion.CIERRES, constructor_cierres)
+	_herramientas_iniciales = gestor_herramientas.exportar_estado()
 	gestor_herramientas.mensaje_estado.connect(_mensaje_construccion)
 	gestor_herramientas.herramienta_cambiada.connect(editor.sincronizar_barra_construccion)
 	menu.visibility_changed.connect(_sincronizar_herramientas)
@@ -283,6 +293,13 @@ func generar(preparado := {}) -> void:
 	if trafico and trafico.desvio and diagnostico:
 		diagnostico.datos.compartir(trafico.desvio.demanda)
 	capa(guias.modo)
+	if constructor_cierres.is_inside_tree():
+		constructor_cierres.configurar_contexto(_contexto_construccion())
+		gestor_herramientas.importar_estado(_herramientas_iniciales)
+		var datos: Dictionary = preparado.get("datos", {})
+		if datos.get("herramientas_construccion") is Dictionary:
+			gestor_herramientas.importar_estado(datos.herramientas_construccion)
+		_sincronizar_colisiones_cierres()
 	gestor_herramientas.suspender(&"cambio_mundo", false)
 
 
@@ -557,7 +574,7 @@ func _conducir() -> void:
 	_aviso_camara_restante = 0.
 	_actualizar_hud = 0.
 	aviso_conduccion.text = Transito.NOMBRES[trafico.flota[seleccionado].tipo]
-	ayuda_conduccion.text = "%s Cámara   %s Salir   %s Recuperar" % [
+	ayuda_conduccion.text = "%s Cámara   %s Salir   %s Recuperar   G Acceso" % [
 		_atajo_conduccion("camara_conduccion"), _atajo_conduccion("conducir"), _atajo_conduccion("restaurar")]
 	if _salida_hud:
 		_salida_hud.kill()
@@ -624,6 +641,9 @@ func _input(e: InputEvent) -> void:
 		trafico.reposicionar()
 		flota.sincronizar(seleccionado,trafico.conductor.pose)
 		_seguir_coche(flota.coches[seleccionado])
+	elif e is InputEventKey and e.pressed and not e.echo and e.physical_keycode == KEY_G:
+		var origen: Vector3 = trafico.conductor.pose.origin
+		constructor_cierres.alternar_acceso_cercano(Vector2(origen.x, origen.z), 4.0)
 
 
 func _unhandled_input(e: InputEvent) -> void:
@@ -650,7 +670,13 @@ func _unhandled_input(e: InputEvent) -> void:
 		if e is InputEventKey and (foco_gui is LineEdit or foco_gui is TextEdit):
 			return
 		if e is InputEventKey and e.pressed and not e.echo and e.keycode == KEY_B:
-			editor.abrir()
+			match gestor_herramientas.herramienta_activa():
+				GestorHerramientasConstruccion.ARQUITECTURA:
+					editor.integrador_arq.cerrar_todo()
+				GestorHerramientasConstruccion.CIERRES:
+					constructor_cierres.cerrar()
+				_:
+					editor.abrir()
 			get_viewport().set_input_as_handled()
 			return
 		if gestor_herramientas.procesar_evento(e):
@@ -718,7 +744,7 @@ func _unhandled_input(e: InputEvent) -> void:
 		if ensayo.mantenido:
 			menu.notificar("F8 · Restaura el ensayo antes de cambiar de mundo")
 			return
-		if (editor.ciudad.siguiente!=1 or not editor.ciudad.talados.is_empty()):
+		if mundo_construido():
 			_proteger_semilla()
 			return
 		semilla = semilla%99999999+1
@@ -874,10 +900,24 @@ func _sincronizar_herramientas() -> void:
 
 func _contexto_construccion() -> Dictionary:
 	return {
-		mundo = mundo, camara = mundo.get_camera_3d(), terreno = terreno, interfaz = interfaz,
+		juego = self, mundo = mundo, camara = mundo.get_camera_3d(), terreno = terreno, interfaz = interfaz,
+		gestor_herramientas = gestor_herramientas, material = editor.fabrica.material,
 		proyectar_cursor = proyectar_cursor_construccion, altura_terreno = _altura_construccion,
-		proveedor_parcelas = _parcelas_construccion, proveedor_accesos = _accesos_construccion
+		proveedor_parcelas = _parcelas_construccion, proveedor_accesos = _accesos_construccion,
+		proveedor_obstaculos = _obstaculos_construccion
 	}
+
+
+func abrir_cierres() -> void:
+	gestor_herramientas.activar(GestorHerramientasConstruccion.CIERRES)
+
+
+func _sincronizar_colisiones_cierres() -> void:
+	var ciudad := editor.ciudad
+	var cajas: Array = constructor_cierres.colisiones_solidas()
+	if ciudad.cajas_cierres != cajas:
+		ciudad.cajas_cierres = cajas
+		ciudad.revision += 1
 
 
 func proyectar_cursor_construccion(posicion: Vector2) -> Dictionary:
@@ -899,8 +939,20 @@ func _parcelas_construccion() -> Array[Dictionary]:
 		for esquina: Vector2 in [-medio, Vector2(medio.x, -medio.y), medio, Vector2(-medio.x, medio.y)]:
 			var p: Vector2 = objeto.p + esquina.rotated(float(objeto.giro))
 			perimetro.append(Vector3(p.x, _altura_construccion(p), p.y))
-		parcelas.append({id = int(objeto.id), perimetro = perimetro})
+		parcelas.append({id = int(objeto.id), perimetro = perimetro,
+			p = objeto.p, tam = objeto.tam, giro = objeto.giro})
 	return parcelas
+
+
+func _obstaculos_construccion() -> Array[Dictionary]:
+	var obstaculos: Array[Dictionary] = []
+	for objeto: Dictionary in editor.ciudad.objetos.values():
+		if objeto.clase == "obra":
+			obstaculos.append({centro = objeto.p, tam = objeto.tam, giro = objeto.giro})
+	for vivienda: Dictionary in editor.ciudad.viviendas_personalizadas.values():
+		for caja: Dictionary in vivienda.get("cajas_colision", []):
+			obstaculos.append({centro = caja.centro, tam = caja.mitad * 2.0, giro = caja.eje.angle()})
+	return obstaculos
 
 
 func _accesos_construccion() -> Array[Dictionary]:
@@ -1031,9 +1083,18 @@ func _proteger_semilla() -> void:
 		lab.mensaje.text = "Semilla protegida · Esc → Nuevo mundo"
 
 
+func mundo_construido() -> bool:
+	if not editor.ciudad:
+		return false
+	var cierres: Dictionary = constructor_cierres.info()
+	return (editor.ciudad.siguiente != 1 or not editor.ciudad.talados.is_empty()
+		or not editor.ciudad.viviendas_personalizadas.is_empty() or not editor.ciudad.terreno_mods.is_empty()
+		or int(cierres.cierres) > 0 or int(cierres.puertas) > 0)
+
+
 func aplicar(v: Dictionary) -> void:
 	var cambia_mapa := semilla!=int(v.semilla) or int(v.get("escenario",int(mapa.lineal)))!=int(mapa.lineal)
-	if cambia_mapa and (editor.ciudad.siguiente!=1 or not editor.ciudad.talados.is_empty()):
+	if cambia_mapa and mundo_construido():
 		_proteger_semilla()
 		return
 	var cantidad_previa := cantidad
@@ -1084,7 +1145,7 @@ func aplicar(v: Dictionary) -> void:
 func predeterminado() -> void:
 	camara.restaurar()
 	anterior = 2
-	aplicar({"preset":2,"hora":1,"calidad":1,"capa":0,"semilla":semilla if (editor.ciudad.siguiente!=1 or not editor.ciudad.talados.is_empty()) else SEMILLA,"zoom":54,"giro":0,"angulo":50,
+	aplicar({"preset":2,"hora":1,"calidad":1,"capa":0,"semilla":semilla if mundo_construido() else SEMILLA,"zoom":54,"giro":0,"angulo":50,
 		"sombras":1,"faros":1,"contraste":1.,"saturacion":1.,"arboles":1.,"pasto":1.,"flores":1.,
 		"viento":.52,"cantidad":28,"kmh":64.,"escenario":1 if generador==Comarca.TRAVESIA else 0,"densidad_transito":densidad_transito})
 	lab.sincronizar(ajustes())

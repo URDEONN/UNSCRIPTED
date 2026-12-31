@@ -69,8 +69,8 @@ func _init() -> void:
 	btn_cerrar.text = "✕"
 	btn_cerrar.tooltip_text = "Cerrar constructor (Esc también cancela el trazado)"
 	btn_cerrar.pressed.connect(func() -> void:
-		if ctrl and ctrl.has_method("desactivar"):
-			ctrl.desactivar())
+		if ctrl:
+			ctrl.cerrar())
 	cab.add_child(btn_cerrar)
 	raiz.add_child(cab)
 	# Guía contextual de una línea.

@@ -219,6 +219,24 @@ func _indexar() -> void:
 				var base_c := float(c.get("base", mapa.altura(cen_c.x, cen_c.y)))
 				var alto_c := float(c.get("alto", 2.7))
 				_agregar(cen_c, eje_c, mit_c, alto_c, {"cota": base_c, "etapa": 5}, 1)
+	for caja: Dictionary in ciudad.cajas_cierres:
+		var centro_dato: Variant = caja.get("centro", Vector2.ZERO)
+		var eje_dato: Variant = caja.get("eje", Vector2.RIGHT)
+		var centro_caja: Vector2
+		var eje_caja: Vector2
+		if centro_dato is Vector3:
+			centro_caja = Vector2(centro_dato.x, centro_dato.z)
+		elif centro_dato is Vector2:
+			centro_caja = centro_dato
+		else:
+			continue
+		if eje_dato is Vector3:
+			eje_caja = Vector2(eje_dato.x, eje_dato.z)
+		elif eje_dato is Vector2:
+			eje_caja = eje_dato
+		else:
+			continue
+		_agregar(centro_caja, eje_caja, caja.mitad, float(caja.alto), {"cota": float(caja.base), "etapa": 5}, 1)
 	for o: Dictionary in ciudad.mobiliario.values():
 		var tipo := str(o.tipo)
 		var id := str(o.get("modelo_d3",""))
