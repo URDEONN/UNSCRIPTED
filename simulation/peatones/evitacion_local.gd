@@ -1,16 +1,24 @@
 extends RefCounted
 class_name EvitacionLocal
-## Sistema de evitación local de multitudes en O(n) mediante rejilla espacial.
-## Resuelve: encuentros frente a frente (preferencia consistente por la derecha),
-## adelantamientos, esquinas, grupos, colas en cruces/paraderos y peatones detenidos.
-## Invariante: NUNCA empuja a un peatón hacia la calzada ni a través de muros.
+## Sistema de evitación local de multitudes en O(n) sobre corredores transitables (Sprint 03A.2).
+## Resuelve F01/F02/F07/F08:
+## - Usa la anchura útil real de la vereda + margen lateral configurable de terreno seguro.
+## - Predicción TTC de trayectorias, preferencia consistente por la derecha frente a frente,
+##   adelantamiento de lentos/detenidos y prioridad temporal para grupos en vereda estrecha.
+## - Evita la huella física real (OBB) de vehículos activos y detenidos.
+## - Invariante estricto: NUNCA empuja a un peatón hacia la calzada ni a través de muros.
+
+const CoordinadorCruces := preload("res://simulation/peatones/coordinador_cruces.gd")
 
 const CELDA_M := 3.5
 const RADIO_CORPORAL_DEF := 0.30
-const DIST_PERSONAL_DEF := 0.92
-const RADIO_PREDICCION_M := 2.6
+const DIST_PERSONAL_DEF := 0.90
+const RADIO_PREDICCION_M := 3.2
 
-var _rejilla: Dictionary = {} # Vector2i -> Array[int] (índices en lista de agentes)
+var permitir_terreno_lateral: bool = true
+var margen_terreno_lateral_m: float = 0.85
+
+var _rejilla: Dictionary = {} # Vector2i -> Array[int]
 
 # Métricas verificables del último paso
 var separacion_minima_m: float = INF
@@ -18,11 +26,12 @@ var solapamientos_importantes: int = 0
 var tiempo_calculo_ms: float = 0.0
 
 
-## Reconstruye la rejilla espacial y calcula el vector de velocidad ajustada para cada agente.
-## `agentes`: Array de Dictionary/Object con campos `id`, `posicion` (Vector3),
-## `velocidad` (Vector3), `vel_deseada` (Vector3), `rapidez_max` (float), `estado` (String).
-## Devuelve Array[Vector3] con la velocidad objetivo ajustada por agente.
-func resolver_paso(agentes: Array, grafo: RefCounted = null) -> Array[Vector3]:
+func resolver_paso(
+	agentes: Array,
+	grafo: RefCounted = null,
+	vehiculos: Array = [],
+	tiempo_sim: float = 0.0
+) -> Array[Vector3]:
 	var t0 := Time.get_ticks_usec()
 	_rejilla.clear()
 	separacion_minima_m = INF
@@ -32,7 +41,7 @@ func resolver_paso(agentes: Array, grafo: RefCounted = null) -> Array[Vector3]:
 	var salidas: Array[Vector3] = []
 	salidas.resize(n)
 
-	# 1. Insertar todos los agentes activos en la rejilla espacial O(n).
+	# 1. Insertar agentes en la rejilla espacial O(n).
 	for i in n:
 		var a: Dictionary = agentes[i]
 		var p: Vector3 = a.posicion
@@ -41,7 +50,10 @@ func resolver_paso(agentes: Array, grafo: RefCounted = null) -> Array[Vector3]:
 			_rejilla[c] = []
 		(_rejilla[c] as Array).append(i)
 
-	# 2. Calcular corrección local consultando solo vecindario 3x3.
+	# Ventana de prioridad de grupo cada 4 s para desempatar veredas estrechas.
+	var turno_grupo_positivo := int(floor(tiempo_sim / 4.0)) % 2 == 0
+
+	# 2. Resolver velocidad ajustada en vecindario local 3x3.
 	for i in n:
 		var a: Dictionary = agentes[i]
 		var vel_des: Vector3 = a.vel_deseada
@@ -51,7 +63,6 @@ func resolver_paso(agentes: Array, grafo: RefCounted = null) -> Array[Vector3]:
 			continue
 
 		var pa := Vector2(a.posicion.x, a.posicion.z)
-		var va := Vector2(a.velocidad.x, a.velocidad.z)
 		var vd := Vector2(vel_des.x, vel_des.z)
 		var rapidez_des := vd.length()
 		var dir_des := vd / maxf(0.001, rapidez_des)
@@ -64,6 +75,7 @@ func resolver_paso(agentes: Array, grafo: RefCounted = null) -> Array[Vector3]:
 		var empuje_lat := 0.0
 		var factor_vel := 1.0
 		var repulsa := Vector2.ZERO
+		var opuestos_cerca := 0
 
 		for dz in range(-1, 2):
 			for dx in range(-1, 2):
@@ -85,60 +97,117 @@ func resolver_paso(agentes: Array, grafo: RefCounted = null) -> Array[Vector3]:
 					if dist < min_sep * 0.85:
 						solapamientos_importantes += 1
 
-					# Separación inmediata si están dentro de distancia personal.
+					# Separación inmediata suave cuando están dentro de la distancia personal.
 					if dist < dist_pers and dist > 0.001:
 						var peso := (dist_pers - dist) / dist_pers
-						repulsa += (diff / dist) * peso * 1.4
+						repulsa += (diff / dist) * peso * 1.55
 
-					# Predicción de encuentro frontal o adelantamiento.
 					var hacia_b := pb - pa
 					var proy_adelante := hacia_b.dot(dir_des)
-					if proy_adelante <= -0.15 or proy_adelante > RADIO_PREDICCION_M:
+					if proy_adelante <= -0.20 or proy_adelante > RADIO_PREDICCION_M:
 						continue
 					var proy_lat := hacia_b.dot(der_a)
-					if absf(proy_lat) > dist_pers * 1.15:
+					if absf(proy_lat) > dist_pers * 1.35:
 						continue
 
 					var vb := Vector2(b.velocidad.x, b.velocidad.z)
-					var dot_vel := dir_des.dot(vb.normalized()) if vb.length_squared() > 0.04 else 0.0
-					var urgencia := clampf(1.0 - (proy_adelante / RADIO_PREDICCION_M), 0.15, 1.0)
+					var vel_b := vb.length()
+					var dot_vel := dir_des.dot(vb / vel_b) if vel_b > 0.15 else 0.0
+					var urgencia := clampf(1.0 - (proy_adelante / RADIO_PREDICCION_M), 0.20, 1.0)
 
 					if dot_vel < -0.35:
-						# Frente a frente: ambos ceden consistentemente hacia SU derecha (sin oscilar).
-						empuje_lat += 0.95 * urgencia
-						if proy_adelante < 1.1:
-							factor_vel = minf(factor_vel, 0.72)
-					elif vb.length() < rapidez_des * 0.85 or str(b.estado) in ["ESPERANDO_CRUCE", "ESPERANDO_PARADERO", "DETENIDO"]:
-						# Adelantamiento de peatón lento o detenido.
-						if str(b.estado) == "ESPERANDO_CRUCE" and proy_adelante < 1.4:
-							# Respetar fila frente a paso de cebra.
-							factor_vel = minf(factor_vel, 0.15)
+						# Frente a frente: ambos se desplazan consistentemente hacia SU derecha.
+						opuestos_cerca += 1
+						empuje_lat += 1.25 * urgencia
+						if proy_adelante < 0.95 and absf(proy_lat) < min_sep:
+							# Desempate de grupos en vereda estrecha: uno cede brevemente para evitar deadlock.
+							var sentido_pos := (dir_des.x + dir_des.y) >= 0.0
+							if sentido_pos != turno_grupo_positivo:
+								factor_vel = minf(factor_vel, 0.35)
+							else:
+								factor_vel = minf(factor_vel, 0.82)
+					elif vel_b < rapidez_des * 0.85 or str(b.estado) in ["ESPERANDO_CRUCE", "ESPERANDO_PARADERO", "SENTADO", "BLOQUEADO"]:
+						if str(b.estado) == "ESPERANDO_CRUCE" and proy_adelante < 1.35:
+							factor_vel = minf(factor_vel, 0.12)
 						else:
+							# Adelantamiento usando el lado con más espacio libre.
 							var lado_adel := -1.0 if proy_lat >= 0.0 else 1.0
-							empuje_lat += lado_adel * 0.85 * urgencia
-							if proy_adelante < 0.95 and absf(proy_lat) < min_sep:
-								factor_vel = minf(factor_vel, 0.55)
+							empuje_lat += lado_adel * 1.20 * urgencia
+							if proy_adelante < 0.85 and absf(proy_lat) < min_sep * 0.95:
+								factor_vel = minf(factor_vel, 0.60)
 					else:
 						# Cruce lateral / esquina: prioridad estable por ID menor.
-						if int(a.id) > int(b.id) and proy_adelante < 1.35:
-							factor_vel = minf(factor_vel, 0.55)
+						if int(a.id) > int(b.id) and proy_adelante < 1.25:
+							factor_vel = minf(factor_vel, 0.58)
+							empuje_lat += 0.45 * urgencia
 
-		empuje_lat = clampf(empuje_lat, -1.25, 1.25)
-		var v_cand := dir_des * (rapidez_des * factor_vel) + der_a * (empuje_lat * 0.65) + repulsa * 0.85
-		if v_cand.length() > rapidez_des * 1.12:
-			v_cand = v_cand.normalized() * (rapidez_des * 1.12)
+		# Evaluar opciones de velocidad lateral segura (corredor de vereda + margen lateral si permitido).
+		empuje_lat = clampf(empuje_lat, -1.6, 1.6)
+		var v_cand := dir_des * (rapidez_des * factor_vel) + der_a * (empuje_lat * 0.85) + repulsa * 0.95
+		if v_cand.length() > rapidez_des * 1.15:
+			v_cand = v_cand.normalized() * (rapidez_des * 1.15)
 
-		# Invariante crítico: la evitación local NUNCA puede empujar al peatón a la calzada ni a un muro.
-		if grafo != null and not cruzando_a and v_cand.length_squared() > 0.01:
-			var p_fut := pa + v_cand.normalized() * 0.55
-			if grafo._punto_en_alguna_calzada(p_fut, 0.20) or grafo._punto_obstruido(p_fut, -1):
-				# Anular desplazamiento lateral peligroso y reducir velocidad (ceder espacio).
-				v_cand = dir_des * (rapidez_des * minf(factor_vel, 0.45))
+		# Filtrar solo vehículos realmente cercanos (< 7 m) para evitar comprobaciones globales.
+		var vehs_cerca: Array = []
+		for v_v: Variant in vehiculos:
+			if v_v is Dictionary:
+				var vp3: Vector3 = (v_v as Dictionary).get("posicion", Vector3.ZERO)
+				var dx_v := vp3.x - pa.x
+				var dz_v := vp3.z - pa.y
+				if dx_v * dx_v + dz_v * dz_v <= 49.0:
+					vehs_cerca.append(v_v)
+
+		# Verificar seguridad del paso futuro solo cuando hay desvío lateral/repulsión o vehículo cercano.
+		var hay_desvio := absf(empuje_lat) > 0.14 or repulsa.length_squared() > 0.04 or not vehs_cerca.is_empty()
+		if hay_desvio and v_cand.length_squared() > 0.01:
+			var v_seg := _asegurar_velocidad(pa, v_cand, dir_des, der_a, rapidez_des * factor_vel, cruzando_a, grafo, vehs_cerca)
+			v_cand = v_seg
 
 		salidas[i] = Vector3(v_cand.x, 0.0, v_cand.y)
 
 	tiempo_calculo_ms = float(Time.get_ticks_usec() - t0) / 1000.0
 	return salidas
+
+
+func _asegurar_velocidad(
+	pa: Vector2,
+	v_cand: Vector2,
+	dir_des: Vector2,
+	der_a: Vector2,
+	rap_base: float,
+	cruzando: bool,
+	grafo: RefCounted,
+	vehiculos: Array
+) -> Vector2:
+	var p_fut := pa + v_cand.normalized() * 0.55
+	if _punto_valido(p_fut, cruzando, grafo, vehiculos):
+		return v_cand
+
+	# Probar desvío al lado contrario (p. ej. si la derecha daba a la calzada, usar el lado interior/terreno lateral).
+	for ang_deg: float in [-35.0, 35.0, -65.0, 65.0]:
+		var d_alt := dir_des.rotated(deg_to_rad(ang_deg))
+		var p_alt := pa + d_alt * 0.58
+		if _punto_valido(p_alt, cruzando, grafo, vehiculos):
+			return d_alt * maxf(0.45, rap_base * 0.85)
+
+	# Si el frente recto está libre de vehículo y muro, avanzar moderadamente sin desplazamiento lateral.
+	if _punto_valido(pa + dir_des * 0.50, cruzando, grafo, vehiculos):
+		return dir_des * (rap_base * 0.50)
+
+	# Si un vehículo bloquea el frente, detenerse en vez de atravesarlo.
+	return Vector2.ZERO
+
+
+func _punto_valido(p2: Vector2, cruzando: bool, grafo: RefCounted, vehiculos: Array) -> bool:
+	for v_v: Variant in vehiculos:
+		if v_v is Dictionary and CoordinadorCruces.punto_en_vehiculo(p2, v_v, 0.35):
+			return false
+	if grafo != null:
+		if not cruzando and grafo._punto_en_alguna_calzada(p2, 0.16):
+			return false
+		if grafo._punto_obstruido(p2, -1):
+			return false
+	return true
 
 
 func obtener_metricas() -> Dictionary:
