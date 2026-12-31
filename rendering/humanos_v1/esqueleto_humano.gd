@@ -46,8 +46,8 @@ const JOINTS := {
 	"muslo_der":   {"padre": "cadera",    "pos": Vector3(-0.098, 0.498, 0.0)},
 	"pantorrilla_izq":{"padre": "muslo_izq","pos": Vector3(0.094, 0.285, 0.005)},
 	"pantorrilla_der":{"padre": "muslo_der","pos": Vector3(-0.094, 0.285, 0.005)},
-	"pie_izq":     {"padre": "pantorrilla_izq","pos": Vector3(0.094, 0.105, -0.005)},
-	"pie_der":     {"padre": "pantorrilla_der","pos": Vector3(-0.094, 0.105, -0.005)},
+	"pie_izq":     {"padre": "pantorrilla_izq","pos": Vector3(0.094, 0.024, -0.005)},
+	"pie_der":     {"padre": "pantorrilla_der","pos": Vector3(-0.094, 0.024, -0.005)},
 }
 
 ## Hijos de cada hueso (para orientar +Y hacia la articulación siguiente).

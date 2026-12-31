@@ -55,9 +55,9 @@ static func _dims(esq: Dictionary, perfil: Dictionary) -> Dictionary:
 		"ante_r0": 0.030 * H * ctx_m, "ante_r1": 0.026 * H * ctx_m,
 		# Piernas.
 		"muslo_len": 0.213 * H * float(m.piernas),
-		"pant_len": 0.180 * H * float(m.piernas),
+		"pant_len": 0.262 * H * float(m.piernas),
 		"muslo_r0": 0.054 * H * ctx_c, "muslo_r1": 0.046 * H * ctx_c,
-		"pant_r0": 0.038 * H * ctx_c, "pant_r1": 0.030 * H * ctx_c,
+		"pant_r0": 0.045 * H * ctx_c, "pant_r1": 0.036 * H * ctx_c,
 		# Cabeza (origen en base del cráneo).
 		"cab_w": 0.048 * H * t_cabeza, "cab_h": 0.072 * H * t_cabeza,
 		"cab_d": 0.050 * H * t_cabeza,
@@ -175,13 +175,14 @@ static func _caja_orientada(g: G, c: Vector3, t: Vector3, basis: Basis, col: Col
 static func _cuello(g: G, perfil: Dictionary, d: Dictionary, lod: int) -> void:
 	var H: float = d.H
 	var piel := PERFIL.color_piel(perfil)
-	g.cilindro_eje(Vector3(0, -0.01 * H, 0), Vector3(0, -1, 0), 0.036 * H, 0.075 * H, 6 if lod == 0 else 5, piel)
+	# El cuello asciende (+Y) desde el pecho hasta la base del cráneo para evitar cabeza flotante.
+	g.cilindro_eje(Vector3(0, -0.02 * H, 0), Vector3(0, 1, 0), 0.038 * H, 0.090 * H, 6 if lod == 0 else 5, piel)
 	# Cuello de la prenda (puede sobresalir del cuello).
 	var at: Dictionary = perfil.get("atuendo", {})
 	var estilo := str(at.get("estilo", "polera"))
 	if estilo in ["poleron", "chaqueta", "chaleco"]:
 		var col: Color = at.get("color", Color("4a7a4f"))
-		_caja(g, Vector3(0, 0.025 * H, 0), Vector3(0.085 * H, 0.05 * H, 0.085 * H), col.darkened(0.06), lod)
+		_caja(g, Vector3(0, 0.015 * H, 0), Vector3(0.085 * H, 0.045 * H, 0.085 * H), col.darkened(0.06), lod)
 
 
 # ---------------------------------------------------------------- cabeza
@@ -272,19 +273,19 @@ static func _pelo(g: G, estilo: String, color: Color, cw: float, ch: float, cd: 
 			_esfera(g, Vector3(0, y + ch * 0.75, 0), cw * 1.35, ch * 1.15, color, lod)
 
 
-## Capa de pelo: losa superior + panel trasero + flequillo superior.
+## Capa de pelo: cubre completamente la coronilla (+ch) sin dejar calva superior.
 static func _capa_pelo(g: G, color: Color, cw: float, ch: float, cd: float, y: float, frac: float, alto: float, lod: int) -> void:
 	var H: float = ch / 0.072
-	var yc := y + ch * frac
-	# Techo.
-	_caja(g, Vector3(0, yc, cd * 0.12), Vector3(cw * 2.06, alto, cd * 2.0), color, lod)
+	var y_techo := y + ch * maxf(0.96, frac + 0.25)
+	# Techo sobre la parte superior del cráneo.
+	_caja(g, Vector3(0, y_techo, cd * 0.06), Vector3(cw * 2.12, maxf(alto, 0.038 * H), cd * 2.12), color, lod)
 	# Panel trasero (nuca).
-	_caja(g, Vector3(0, yc - alto * 0.4, cd * 0.98), Vector3(cw * 2.0, alto * 1.5, 0.03 * H), color, lod)
+	_caja(g, Vector3(0, y_techo - alto * 0.85, cd * 0.98), Vector3(cw * 2.08, alto * 2.2, 0.032 * H), color, lod)
 	# Laterales.
-	_caja(g, Vector3(cw * 1.0, yc - alto * 0.3, cd * 0.1), Vector3(0.025 * H, alto * 1.4, cd * 1.7), color, lod)
-	_caja(g, Vector3(-cw * 1.0, yc - alto * 0.3, cd * 0.1), Vector3(0.025 * H, alto * 1.4, cd * 1.7), color, lod)
+	_caja(g, Vector3(cw * 1.02, y_techo - alto * 0.55, cd * 0.12), Vector3(0.028 * H, alto * 1.6, cd * 1.85), color, lod)
+	_caja(g, Vector3(-cw * 1.02, y_techo - alto * 0.55, cd * 0.12), Vector3(0.028 * H, alto * 1.6, cd * 1.85), color, lod)
 	# Flequillo sobre la frente.
-	_caja(g, Vector3(0, yc - alto * 0.1, -cd * 0.92), Vector3(cw * 1.9, alto * 0.9, 0.03 * H), color, lod)
+	_caja(g, Vector3(0, y_techo - alto * 0.25, -cd * 0.96), Vector3(cw * 2.02, alto * 1.0, 0.032 * H), color, lod)
 
 
 ## Esfera low-poly (lathe) centrada, radios rx/ry en metros.
@@ -378,11 +379,8 @@ static func _pantorrillas(g: G, perfil: Dictionary, d: Dictionary, lod: int, es_
 	var piel := PERFIL.color_piel(perfil)
 	var estilo := str(inf.get("estilo", "pantalon"))
 	var largo: float = d.pant_len
-	if estilo == "bermuda":
-		_limb(g, 0.0, largo, d.pant_r0, d.pant_r1, piel, lod, 7 if lod == 0 else 5)
-	else:
-		# Pantorrilla con vientre de la pantorrilla (perfil de 3 puntos).
-		_gemelo(g, 0.0, largo, d.pant_r0, d.pant_r1, col_pant, lod)
+	var col := piel if estilo == "bermuda" else col_pant
+	_limb(g, -0.012 * d.H, largo, d.pant_r0, d.pant_r1, col, lod, 7 if lod == 0 else 5)
 
 
 static func _pies(g: G, perfil: Dictionary, d: Dictionary, lod: int, es_izq: bool) -> void:

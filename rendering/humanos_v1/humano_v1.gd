@@ -116,6 +116,10 @@ func _construir() -> void:
 						_stats["triangulos"] += _contar_tris(m.mesh)
 			_stats["mallas"] = n
 	_stats["generado_ms"] = float(Time.get_ticks_msec() - t0)
+	if _visual != null and is_instance_valid(_visual):
+		_visual.rotation.y = _yaw_actual
+	if _skel != null and is_instance_valid(_skel) and _lod < 2:
+		_actualizar_animacion(0.0)
 
 
 func _contar_tris(m: Mesh) -> int:
@@ -165,17 +169,21 @@ func _actualizar_animacion(delta: float) -> void:
 func _actualizar_orientacion(delta: float) -> void:
 	var vel := Vector2(_velocidad.x, _velocidad.z).length()
 	if vel > 0.05:
-		# Dirección local del personaje (el visual es hijo del raíz).
-		var dir_local := _visual.global_transform.basis.inverse() * _direccion
-		var deseado := atan2(-dir_local.x, -dir_local.z)
-		if not _giro_inicializado:
-			_yaw_actual = deseado
-			_giro_inicializado = true
-		else:
-			# Interpolación angular más corta.
-			var dif := wrapf(deseado - _yaw_actual, -PI, PI)
-			_yaw_actual += dif * minf(1.0, delta * 10.0)
-	_visual.rotation.y = _yaw_actual
+		# Convertir la dirección mundial al espacio del nodo raíz (no del hijo _visual,
+		# que ya acumula _yaw_actual y causaría oscilación/deriva angular).
+		var dir_local := global_transform.basis.inverse() * _direccion
+		dir_local.y = 0.0
+		if dir_local.length_squared() > 0.0001:
+			var deseado := atan2(-dir_local.x, -dir_local.z)
+			if not _giro_inicializado:
+				_yaw_actual = deseado
+				_giro_inicializado = true
+			else:
+				# Interpolación angular más corta.
+				var dif := wrapf(deseado - _yaw_actual, -PI, PI)
+				_yaw_actual += dif * minf(1.0, delta * 10.0)
+	if _visual != null and is_instance_valid(_visual):
+		_visual.rotation.y = _yaw_actual
 
 
 ## En "caido"/"sentado" el contrato solo cambia la pose; el posicionamiento
