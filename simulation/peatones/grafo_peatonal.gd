@@ -160,7 +160,6 @@ func _construir_veredas(datos_mundo: Dictionary, cadenas_via: Dictionary) -> voi
 				# Si el punto exacto está obstruido por mobiliario pequeño, desplazar lateralmente dentro de la vereda.
 				var ajuste := _ajustar_punto_en_vereda(p3, m[2] * lado, ancho_eff)
 				if not bool(ajuste.valido):
-					prev_id = -1
 					continue
 				p3 = ajuste.pos
 				var nid := _agregar_nodo(p3, tipo_nodo, vid, lado, -1, {"s": s, "ancho_vereda": ancho_eff})
@@ -176,6 +175,52 @@ func _construir_veredas(datos_mundo: Dictionary, cadenas_via: Dictionary) -> voi
 				var ultimo := cadena[cadena.size() - 1]
 				var m0 := Trazado.marco(curva, float(primero.s))
 				_conectar_tramo_vereda(int(ultimo.nodo_id), int(primero.nodo_id), ultimo.pos, primero.pos, vid, m0[2] * lado, ancho_eff, true)
+
+			# Puente seguro para huecos internos en la vereda continua (p. ej. lado opuesto de una unión en T)
+			# sin cruzar nunca ninguna calzada ni atravesar obstáculos.
+			for ci in range(cadena.size() - 1):
+				var na_c := int((cadena[ci] as Dictionary).nodo_id)
+				var nb_c := int((cadena[ci + 1] as Dictionary).nodo_id)
+				var ya_conectado := false
+				for ar_c: Dictionary in adyacencia[na_c]:
+					if int(ar_c.destino) == nb_c:
+						ya_conectado = true
+						break
+				if ya_conectado:
+					continue
+				var pa_c: Vector3 = (cadena[ci] as Dictionary).pos
+				var pb_c: Vector3 = (cadena[ci + 1] as Dictionary).pos
+				var pa_c2 := Vector2(pa_c.x, pa_c.z)
+				var pb_c2 := Vector2(pb_c.x, pb_c.z)
+				var d_c := pa_c2.distance_to(pb_c2)
+				if d_c <= 22.0 and _primer_obstaculo_en_segmento(pa_c2, pb_c2, -1).is_empty():
+					var pend_c := absf(pb_c.y - pa_c.y) / maxf(0.1, d_c)
+					if pend_c <= MAX_PENDIENTE_PEATONAL:
+						if not _segmento_cruza_calzada(pa_c2, pb_c2, -1):
+							_agregar_arista_bidireccional(na_c, nb_c, pa_c.distance_to(pb_c), "vereda", true, "", &"", pend_c, vid)
+						else:
+							# Intersección con calzada transversal (p. ej. ruta rural via 0):
+							# crear cruce peatonal controlado por SeguridadVial/CoordinadorCruces.
+							var cid_gap := "cruce_inter_%d_%d_%d" % [vid, int(signf(lado)), ci]
+							if not cruces_por_id.has(cid_gap):
+								var dir_gap := (pb_c2 - pa_c2).normalized()
+								var dir_calz := Vector2(-dir_gap.y, dir_gap.x)
+								cruces_por_id[cid_gap] = {
+									"id": cid_gap,
+									"via_id": vid,
+									"centro": (pa_c + pb_c) * 0.5,
+									"punto_a": pa_c,
+									"punto_b": pb_c,
+									"dir_calzada": dir_calz,
+									"ancho_paso": 2.4,
+									"calzada": maxf(6.8, d_c - 1.2),
+									"tiene_cebra": false,
+									"tiene_semaforo": false,
+									"fase_verde_peatonal": true,
+									"nodo_a_id": na_c,
+									"nodo_b_id": nb_c,
+								}
+							_agregar_arista_bidireccional(na_c, nb_c, pa_c.distance_to(pb_c), "cruce", true, cid_gap, &"", pend_c, vid)
 
 			cadenas_via["%d|%d" % [vid, int(signf(lado))]] = cadena
 
@@ -306,6 +351,46 @@ func _construir_esquinas(datos_mundo: Dictionary, cadenas_via: Dictionary) -> vo
 			var pend_b := absf(pb.y - p_esq.y) / maxf(0.1, p_esq_2d.distance_to(pb_2d))
 			_agregar_arista_bidireccional(na, eid, pa.distance_to(p_esq), "esquina", pend_a <= MAX_PENDIENTE_PEATONAL, "", &"", pend_a, id_a)
 			_agregar_arista_bidireccional(eid, nb, p_esq.distance_to(pb), "esquina", pend_b <= MAX_PENDIENTE_PEATONAL, "", &"", pend_b, id_b)
+
+	_conectar_continuaciones_vereda(cadenas_via)
+
+
+## Conecta extremos de veredas de vías distintas que se prolongan o encuentran en un
+## mismo nodo sin cruzar ninguna calzada ni atravesar obstáculos (resuelve F05).
+func _conectar_continuaciones_vereda(cadenas_via: Dictionary) -> void:
+	var extremos: Array[Dictionary] = []
+	for k: Variant in cadenas_via:
+		var cad: Array = cadenas_via[k]
+		if cad.is_empty():
+			continue
+		var n0 := int((cad[0] as Dictionary).nodo_id)
+		extremos.append({"nid": n0, "via": int(nodos[n0].via_id), "pos": nodos[n0].pos})
+		if cad.size() > 1:
+			var n1 := int((cad[cad.size() - 1] as Dictionary).nodo_id)
+			extremos.append({"nid": n1, "via": int(nodos[n1].via_id), "pos": nodos[n1].pos})
+
+	var n_ext := extremos.size()
+	for i in n_ext:
+		var ea: Dictionary = extremos[i]
+		var pa: Vector3 = ea.pos
+		var pa2 := Vector2(pa.x, pa.z)
+		for j in range(i + 1, n_ext):
+			var eb: Dictionary = extremos[j]
+			if int(ea.via) == int(eb.via):
+				continue
+			var pb: Vector3 = eb.pos
+			var pb2 := Vector2(pb.x, pb.z)
+			var dist := pa2.distance_to(pb2)
+			if dist > 14.0:
+				continue
+			if dist > 0.05 and _segmento_cruza_calzada(pa2, pb2, -1):
+				continue
+			if dist > 0.05 and not _primer_obstaculo_en_segmento(pa2, pb2, -1).is_empty():
+				continue
+			var pend := absf(pb.y - pa.y) / maxf(0.1, dist)
+			if pend > MAX_PENDIENTE_PEATONAL:
+				continue
+			_agregar_arista_bidireccional(int(ea.nid), int(eb.nid), maxf(0.05, pa.distance_to(pb)), "vereda", true, "", &"", pend, int(ea.via))
 
 
 func _construir_cruces(datos_mundo: Dictionary, cadenas_via: Dictionary) -> void:

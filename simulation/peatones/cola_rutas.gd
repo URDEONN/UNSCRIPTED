@@ -20,6 +20,7 @@ var _seq_actual: int = 0
 var solicitudes_totales: int = 0
 var solicitudes_resueltas: int = 0
 var solicitudes_canceladas: int = 0
+var rutas_obsoletas_descartadas: int = 0
 var cache_hits: int = 0
 var excedidos_presupuesto: int = 0
 var cola_maxima: int = 0
@@ -80,6 +81,18 @@ func cancelar_agente(agente_id: int) -> void:
 	if _pendiente_por_agente.has(agente_id):
 		_pendiente_por_agente.erase(agente_id)
 		solicitudes_canceladas += 1
+
+
+func invalidar_revision(nueva_revision: int) -> int:
+	if nueva_revision == _cache_revision:
+		return 0
+	_cache.clear()
+	_cache_revision = nueva_revision
+	var descartadas := _pendiente_por_agente.size()
+	_pendiente_por_agente.clear()
+	_cola.clear()
+	rutas_obsoletas_descartadas += descartadas
+	return descartadas
 
 
 func pendientes() -> int:
@@ -176,6 +189,7 @@ func obtener_metricas() -> Dictionary:
 		"solicitudes_totales": solicitudes_totales,
 		"solicitudes_resueltas": solicitudes_resueltas,
 		"solicitudes_canceladas": solicitudes_canceladas,
+		"rutas_obsoletas_descartadas": rutas_obsoletas_descartadas,
 		"cache_hits": cache_hits,
 		"excedidos_presupuesto": excedidos_presupuesto,
 		"tiempo_ultimo_cuadro_ms": snappedf(tiempo_ultimo_cuadro_ms, 0.001),
