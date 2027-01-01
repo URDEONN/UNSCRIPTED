@@ -10,6 +10,7 @@ class_name GestorMultitudes
 ## - Coordinación con `CoordinadorCruces`: evita atravesar vehículos y rodea autos detenidos (F07/F08).
 ## - Sincronización de escala temporal con el reloj autoritativo del mundo (F04).
 
+const Inteligencia := preload("res://simulation/ciudadanos_ia/inteligencia_ciudadana.gd")
 const HumanoEscena := preload("res://rendering/humanos_v1/humano_v1.tscn")
 const PerfilHumano := preload("res://rendering/humanos_v1/perfil_humano.gd")
 const EvitacionLocal := preload("res://simulation/peatones/evitacion_local.gd")
@@ -30,6 +31,13 @@ const MAX_CAMBIOS_LOD_CUADRO := 6
 ## Proveedor opcional para futura integración 02F (Codex):
 ## func(indice: int, semilla: int) -> Dictionary {id, semilla, arquetipo, altura_m, velocidad_base}
 var proveedor_ciudadanos: Callable = Callable()
+var proveedor_objetivos_ia: Callable = Callable()
+signal objetivo_ia_alcanzado(id: int, objetivo: Dictionary)
+
+var activar_inteligencia := true
+var hora_simulada := 12.0
+var tiempo_inteligencia_ms := 0.0
+var _inteligencia := Inteligencia.new()
 
 var navegacion: Node = null
 var evitacion := EvitacionLocal.new()
@@ -104,6 +112,8 @@ func _ready() -> void:
 
 func configurar(nav: Node, p_semilla: int = 37127) -> void:
 	navegacion = nav
+	if activar_inteligencia:
+		activar_inteligencia = _inteligencia.inicializar(self)
 	semilla_base = p_semilla
 	_rng.seed = semilla_base
 	_claves_nodos_previas.clear()
@@ -277,6 +287,10 @@ func asignar_destino_explicito(cid: int, destino: Vector3, tipo: String = "expli
 			c.destino = destino
 			c.destino_tipo = tipo
 			c.destino_explicito = true
+			c.objetivo_ia = {}
+			c.accion_limbo = ""
+			c.indice_desvio = 0
+			c.salida_03d = false
 			c.paradero_objetivo = ""
 			c.slot_objetivo = -1
 			c.estado = "CAMINANDO"
@@ -336,6 +350,8 @@ func paso(
 		return
 
 	_tiempo_sim_local += dt_sim
+	if dt_r > 0.0:
+		tiempo_inteligencia_ms = 0.0
 	var grafo: RefCounted = navegacion.call("obtener_grafo")
 	var rev_actual: int = int(navegacion.call("obtener_revision"))
 
@@ -352,6 +368,8 @@ func paso(
 	tiempo_max_espera_s = 0.0
 	for i in ciudadanos.size():
 		var c: Dictionary = ciudadanos[i]
+		if activar_inteligencia and _tiempo_sim_local >= float(c.get("proxima_percepcion", 0.0)):
+			_actualizar_ia(c, grafo)
 		if str(c.estado) == "CONTROL_MANUAL":
 			continue
 		_integrar_movimiento(c, vels_evit[i], grafo, evitacion.vehiculos_cercanos(c.posicion), dt_sim)
@@ -366,6 +384,42 @@ func paso(
 	tiempo_paso_ms = float(Time.get_ticks_usec() - t0) / 1000.0
 
 
+func _actualizar_ia(c: Dictionary, grafo: RefCounted) -> void:
+	var inicio := Time.get_ticks_usec()
+	var intervalo := float([0.65, 1.4, 3.2][clampi(int(c.lod_actual), 0, 2)])
+	var anterior := float(c.get("ultima_percepcion", _tiempo_sim_local))
+	c.ultima_percepcion = _tiempo_sim_local
+	c.proxima_percepcion = _tiempo_sim_local + intervalo
+	var historial: PackedVector3Array = c.get("historial_posiciones", PackedVector3Array())
+	var posicion: Vector3 = c.posicion
+	if historial.is_empty() or posicion.distance_squared_to(historial[-1]) > 0.04:
+		if historial.size() >= 8:
+			historial.remove_at(0)
+		historial.append(posicion)
+		c.historial_posiciones = historial
+	var asiento := str(c.estado) == "SENTADO" and _tiene_reserva_asiento(c)
+	_inteligencia.actualizar_necesidades(c, _tiempo_sim_local - anterior, asiento)
+	if str(c.estado) != "CONTROL_MANUAL":
+		var radio := 6.0 if int(c.lod_actual) == 0 else 4.0
+		c.radio_percepcion = radio
+		var cerca := evitacion.percibir_dinamicos(c, ciudadanos, radio)
+		if grafo != null:
+			cerca.merge(grafo.percibir_entorno(c.posicion, radio), true)
+		c.percepcion = cerca
+		var obstaculo := str(c.get("obstaculo_detectado", ""))
+		if not obstaculo.is_empty() and float(c.tiempo_sin_progreso) > 1.0:
+			_inteligencia.recordar(c, "obstaculo:" + obstaculo, "obstaculo", c.posicion, _tiempo_sim_local + 24.0)
+		_inteligencia.evocar(c, _tiempo_sim_local)
+	tiempo_inteligencia_ms += float(Time.get_ticks_usec() - inicio) / 1000.0
+
+
+func _tiene_reserva_asiento(c: Dictionary) -> bool:
+	if int(c.slot_objetivo) != 1:
+		return false
+	var clave := "%s|%d" % [str(c.paradero_objetivo), int(c.slot_objetivo)]
+	return int(_reservas_paradero.get(clave, -1)) == int(c.id)
+
+
 func _preparar_deseo(
 	c: Dictionary,
 	rev_actual: int,
@@ -374,6 +428,9 @@ func _preparar_deseo(
 	coordinador_cruces: RefCounted
 ) -> void:
 	var est := str(c.estado)
+	if est == "ESPERANDO_SALIDA_INTERIOR":
+		c.vel_deseada = Vector3.ZERO
+		return
 	var cambio: AABB = c.get("cambio_por_percibir", AABB())
 	if cambio.has_volume() and est != "CRUZANDO" and cambio.has_point(c.posicion):
 		c.cambio_por_percibir = AABB()
@@ -502,7 +559,8 @@ func _preparar_deseo(
 	# Calcular objetivo con desplazamiento lateral en vereda (evita fila de hormigas).
 	var p_actual: Vector3 = c.posicion
 	var objetivo: Vector3 = ruta[idx + 1]
-	if str(c.estado) != "CRUZANDO" and idx < ruta.size() - 2:
+	var salida_interior := bool(c.get("salida_03d", false))
+	if str(c.estado) != "CRUZANDO" and idx < ruta.size() - 2 and not salida_interior:
 		var seg := Vector2(objetivo.x - ruta[idx].x, objetivo.z - ruta[idx].z)
 		if seg.length_squared() > 0.04:
 			var lat := Vector2(-seg.y, seg.x).normalized() * float(c.offset_lateral)
@@ -511,7 +569,8 @@ func _preparar_deseo(
 	var delta := objetivo - p_actual
 	var dist_xz := Vector2(delta.x, delta.z).length()
 
-	if dist_xz < 0.48:
+	var umbral := 0.16 if salida_interior else 0.48
+	if dist_xz < umbral and (not salida_interior or absf(delta.y) <= 0.18):
 		c.indice_tramo = idx + 1
 		c.tiempo_sin_progreso = 0.0
 		c.nivel_recuperacion = 0
@@ -525,7 +584,7 @@ func _preparar_deseo(
 			if bool(c.get("salida_03d", false)):
 				c.salida_03d = false
 				c.vel_deseada = Vector3.ZERO
-				_solicitar_ruta(c, ColaRutas.PRIO_ALTA)
+				_solicitar_salida_a_red(c)
 			else:
 				_al_llegar_destino(c)
 			return
@@ -564,14 +623,33 @@ func _preparar_deseo(
 
 
 func _al_llegar_destino(c: Dictionary) -> void:
+	var distancia := (c.posicion as Vector3).distance_to(c.destino)
+	if distancia > 0.95:
+		c.vel_deseada = Vector3.ZERO
+		c.estado = "BLOQUEADO"
+		c.motivo_estado = "destino_fuera_del_final_transitable"
+		c.tiempo_espera = 0.0
+		if activar_inteligencia:
+			var objetivo: Dictionary = c.get("objetivo_ia", {})
+			if not objetivo.is_empty():
+				_inteligencia.recordar(
+					c, str(objetivo.get("id", c.destino_tipo)), "ruta_fallida",
+					c.destino, _tiempo_sim_local + 30.0
+				)
+		return
 	destinos_alcanzados += 1
+	if activar_inteligencia:
+		var objetivo: Dictionary = c.get("objetivo_ia", {})
+		if not objetivo.is_empty():
+			objetivo_ia_alcanzado.emit(int(c.id), objetivo.duplicate(true))
+			_inteligencia.finalizar_objetivo(c, _tiempo_sim_local)
 	c.vel_deseada = Vector3.ZERO
 	c.tiempo_espera = 0.0
 	c.tiempo_sin_progreso = 0.0
 	c.nivel_recuperacion = 0
 	c.destino_explicito = false
 	if str(c.destino_tipo) == "paradero":
-		var es_asiento := int(c.slot_objetivo) == 1
+		var es_asiento := _tiene_reserva_asiento(c)
 		c.estado = "SENTADO" if es_asiento else "ESPERANDO_PARADERO"
 		c.duracion_espera = _rng.randf_range(5.0, 11.0)
 		c.motivo_estado = "sentado_en_paradero" if es_asiento else "esperando_en_paradero"
@@ -609,15 +687,27 @@ func _integrar_movimiento(
 		var radio_cuerpo := float(c.get("radio", 0.30))
 		var motivo := ""
 		if grafo != null:
-			cand.y = grafo._altura(cand.x, cand.z)
+			var salida_interior := bool(c.get("salida_03d", false))
 			var cota_origen: float = grafo._altura(pos.x, pos.z)
-			if absf(cand.y - cota_origen) > maxf(0.025, rapidez * dt * 0.47):
-				motivo = "pendiente"
+			var pendiente_max := 0.47
+			if salida_interior:
+				cota_origen = pos.y
+				pendiente_max = 0.85
+				cand.y = _cota_tramo_salida(c, cand)
+			else:
+				cand.y = grafo._altura(cand.x, cand.z)
+			if absf(cand.y - cota_origen) > maxf(0.025, rapidez * dt * pendiente_max):
+				motivo = "desnivel_salida_interior" if salida_interior else "pendiente"
 			else:
 				motivo = grafo.detectar_solido_en_paso(pos, cand, altura_cuerpo, radio_cuerpo)
 				if motivo.is_empty() and int(c.get("indice_desvio", 0)) > 0:
 					if not grafo.transitable_desvio(pos, cand, altura_cuerpo, radio_cuerpo):
 						motivo = "corredor_local_invalido"
+		if (
+			motivo.is_empty() and bool(c.get("salida_03d", false))
+			and not _salida_interior_libre(pos, cand, altura_cuerpo, radio_cuerpo)
+		):
+			motivo = "colision_salida_interior"
 		if motivo.is_empty():
 			var vehiculo := CoordinadorCruces.segmento_cruza_vehiculo(
 				Vector2(pos.x, pos.z), Vector2(cand.x, cand.z),
@@ -637,7 +727,49 @@ func _integrar_movimiento(
 
 	c.velocidad = v_act
 
+	if bool(c.get("salida_03d", false)):
+		c.tiempo_inmovil = 0.0 if paso_aplicado else float(c.tiempo_inmovil) + dt
+		if float(c.tiempo_inmovil) > 2.0:
+			c.motivo_estado = "salida_interior_obstruida"
+		return
 	_observar_progreso(c, paso_aplicado, grafo, vehiculos_activos, dt)
+
+
+func _salida_interior_libre(a: Vector3, b: Vector3, alto: float, radio: float) -> bool:
+	var mundo := get_world_3d()
+	if mundo == null:
+		return false
+	var espacio := mundo.direct_space_state
+	if espacio == null:
+		return false
+	var capsula := CapsuleShape3D.new()
+	capsula.height = alto - 0.04
+	capsula.radius = radio
+	var consulta := PhysicsShapeQueryParameters3D.new()
+	consulta.shape = capsula
+	consulta.collision_mask = 1
+	var centro := Vector3.UP * (alto * 0.5 + 0.025)
+	consulta.transform = Transform3D(Basis.IDENTITY, a + centro)
+	consulta.motion = b - a
+	var barrido := espacio.cast_motion(consulta)
+	if barrido.size() != 2 or barrido[0] < 0.999:
+		return false
+	consulta.transform.origin = b + centro
+	consulta.motion = Vector3.ZERO
+	return espacio.intersect_shape(consulta, 1).is_empty()
+
+
+func _cota_tramo_salida(c: Dictionary, posicion: Vector3) -> float:
+	var salida: PackedVector3Array = c.ruta
+	var indice := int(c.indice_tramo)
+	var a := salida[indice]
+	var b := salida[mini(indice + 1, salida.size() - 1)]
+	var direccion := Vector2(b.x - a.x, b.z - a.z)
+	if direccion.length_squared() < 0.0001:
+		return float((c.posicion as Vector3).y)
+	var relativo := Vector2(posicion.x - a.x, posicion.z - a.z)
+	var avance := clampf(relativo.dot(direccion) / direccion.length_squared(), 0.0, 1.0)
+	return lerpf(a.y, b.y, avance)
 
 
 func _observar_progreso(
@@ -689,6 +821,12 @@ func _aplicar_recuperacion_escalonada(
 		var ruta: PackedVector3Array = c.ruta
 		var indice := int(c.indice_tramo)
 		if indice + 1 < ruta.size():
+			if activar_inteligencia:
+				var objetivo: Dictionary = c.get("objetivo_ia", {})
+				_inteligencia.recordar(
+					c, str(objetivo.get("id", c.destino_tipo)), "bloqueo",
+					ruta[indice + 1], _tiempo_sim_local + 30.0
+				)
 			c.tramo_evitado = PackedVector3Array([ruta[indice], ruta[indice + 1]])
 			c.vence_bloqueo = _tiempo_sim_local + 30.0
 		c.reintentos_atascado = int(c.reintentos_atascado) + 1
@@ -1001,7 +1139,10 @@ func _crear_registro_ciudadano(cid: int) -> Dictionary:
 		"reintentos_atascado": 0,
 		"distancia_recorrida": 0.0,
 		"lod_actual": 0,
+		"proxima_percepcion": _tiempo_sim_local + float(cid % 31) * 0.04,
 	}
+	if activar_inteligencia:
+		_inteligencia.crear_perfil(reg)
 	var dest := _elegir_destino_para(reg)
 	reg.destino = dest.pos
 	reg.destino_tipo = dest.tipo
@@ -1056,6 +1197,12 @@ func _solicitar_ruta(c: Dictionary, prioridad: int) -> void:
 		return
 	c.ruta_en_cola = true
 	var opciones := {}
+	if activar_inteligencia:
+		var perfil: Dictionary = c.get("perfil_ia", {})
+		var personalidad: Dictionary = perfil.get("personalidad", {})
+		var prudencia := float(personalidad.get("prudencia", 0.5))
+		var prisa := float(personalidad.get("puntualidad", 0.5))
+		opciones["penalizacion_cruce"] = snappedf(clampf(1.0 + prudencia * 4.0 - prisa, 0.5, 5.0), 0.5)
 	if _tiempo_sim_local < float(c.get("vence_bloqueo", 0.0)):
 		opciones["evitar_tramo"] = c.get("tramo_evitado", PackedVector3Array())
 		opciones["evitar_cruce"] = c.get("cruce_evitado", "")
@@ -1085,6 +1232,14 @@ func _aplicar_resultado_ruta(cid: int, res: Dictionary) -> void:
 		if not ruta.is_empty() and origen.distance_to(ruta[0]) > 0.4:
 			ruta.insert(0, origen)
 			desplazamiento = 1
+		if not ruta.is_empty() and navegacion != null:
+			var exacto: Vector3 = c.destino
+			var ancla := ruta[ruta.size() - 1]
+			var separacion := ancla.distance_to(exacto)
+			if separacion > 0.35 and separacion <= 3.0:
+				var grafo: RefCounted = navegacion.call("obtener_grafo")
+				if grafo.transitable_desvio(ancla, exacto, float(c.altura_m), float(c.radio)):
+					ruta.append(exacto)
 		c.ruta = ruta
 		c.indice_tramo = 0
 		c.rodeo_insertado = false
@@ -1147,6 +1302,8 @@ func _elegir_destino_para(
 	priorizar_vivienda: bool = false,
 	preferir_nuevos: bool = false
 ) -> Dictionary:
+	if activar_inteligencia and not preferir_nuevos:
+		return _elegir_destino_ia(c, priorizar_vivienda)
 	if preferir_nuevos and not _puntos_nuevos.is_empty():
 		var pn: Dictionary = _puntos_nuevos[_rng.randi_range(0, _puntos_nuevos.size() - 1)]
 		return {"pos": pn.pos, "tipo": str(pn.tipo)}
@@ -1179,6 +1336,57 @@ func _elegir_destino_para(
 		return {"pos": _puntos_spawn[0].pos, "tipo": str(_puntos_spawn[0].tipo)}
 
 	return {"pos": c.posicion, "tipo": "vereda"}
+
+
+func _elegir_destino_ia(c: Dictionary, priorizar_vivienda: bool) -> Dictionary:
+	var inicio := Time.get_ticks_usec()
+	var candidatos: Array[Dictionary] = []
+	var posicion: Vector3 = c.posicion
+	var visitados := {}
+	for i in mini(6, _puntos_spawn.size()):
+		var p := _puntos_spawn[_rng.randi_range(0, _puntos_spawn.size() - 1)]
+		var ubicacion: Vector3 = p.pos
+		if ubicacion.distance_squared_to(posicion) < 36.0 or visitados.has(ubicacion):
+			continue
+		visitados[ubicacion] = true
+		candidatos.append({"id": "paseo:%s" % str(ubicacion), "pos": ubicacion, "tipo": "vereda"})
+	for v: Dictionary in _viviendas_disponibles:
+		if int(v.edificio_id) == int(c.vivienda_id):
+			candidatos.append({
+				"id": "vivienda:%d" % int(v.edificio_id), "pos": v.pos, "tipo": "vivienda",
+				"prioritario": priorizar_vivienda, "edificio_id": int(v.edificio_id),
+			})
+			break
+	var paradero_candidato := {}
+	var mejor_distancia := 32.0 * 32.0
+	for pa: Dictionary in _paraderos_disponibles:
+		var pid := str(pa.get("id", ""))
+		var slots: Array = pa.get("posiciones_espera", [])
+		if slots.size() <= 1 or _reservas_paradero.has("%s|1" % pid):
+			continue
+		var distancia := posicion.distance_squared_to(slots[1])
+		if distancia < mejor_distancia:
+			mejor_distancia = distancia
+			paradero_candidato = {
+				"id": "asiento:" + pid, "pos": slots[1], "tipo": "paradero",
+				"paradero_id": pid, "slot": 1, "asiento": true,
+			}
+	if not paradero_candidato.is_empty():
+		candidatos.append(paradero_candidato)
+	if proveedor_objetivos_ia.is_valid():
+		var externos: Array = proveedor_objetivos_ia.call(int(c.id), posicion, c.get("necesidades", {}).duplicate())
+		for externo: Variant in externos:
+			if externo is Dictionary and externo.get("pos") is Vector3:
+				candidatos.append(externo)
+	var elegido: Dictionary = _inteligencia.elegir(c, candidatos, _tiempo_sim_local, hora_simulada)
+	tiempo_inteligencia_ms += float(Time.get_ticks_usec() - inicio) / 1000.0
+	if elegido.is_empty():
+		c.objetivo_ia = {}
+		return {"pos": posicion, "tipo": "vereda"}
+	c.objetivo_ia = elegido
+	if elegido.has("paradero_id") and elegido.has("slot"):
+		_reservas_paradero["%s|%d" % [str(elegido.paradero_id), int(elegido.slot)]] = int(c.id)
+	return elegido
 
 
 func _liberar_reserva_paradero(c: Dictionary) -> void:
@@ -1262,6 +1470,7 @@ func liberar_control_manual(id: int, puntos_salida_previos: PackedVector3Array =
 	var c := obtener_ciudadano(id)
 	c.estado = "CAMINANDO"
 	c.motivo_estado = ""
+	c.proxima_percepcion = _tiempo_sim_local
 	c.velocidad = Vector3.ZERO
 	c.vel_deseada = Vector3.ZERO
 	c.tiempo_espera = 0.0
@@ -1285,14 +1494,93 @@ func liberar_control_manual(id: int, puntos_salida_previos: PackedVector3Array =
 	c.paradero_objetivo = dest.get("paradero_id", "")
 	c.slot_objetivo = int(dest.get("slot", -1))
 	var posicion: Vector3 = c.posicion
-	if puntos_salida_previos.size() >= 2 and posicion.distance_to(puntos_salida_previos[0]) < 0.75:
+	if _es_prefijo_salida_contiguo(posicion, puntos_salida_previos):
 		var salida := puntos_salida_previos.duplicate()
 		salida[0] = posicion
 		c.ruta = salida
 		c.salida_03d = true
 	else:
 		c.salida_03d = false
-		_solicitar_ruta(c, ColaRutas.PRIO_ALTA)
+		_solicitar_salida_a_red(c)
+	return true
+
+
+func _es_prefijo_salida_contiguo(p: Vector3, puntos: PackedVector3Array) -> bool:
+	if puntos.size() < 2 or p.distance_to(puntos[0]) >= 0.75:
+		return false
+	# 03D aun puede entregar una recta hasta la planta baja. No es una escalera.
+	var anterior := p
+	for punto: Vector3 in puntos:
+		if not punto.is_finite() or absf(punto.y - anterior.y) > 0.36:
+			return false
+		anterior = punto
+	return true
+
+
+func _solicitar_salida_a_red(c: Dictionary) -> void:
+	if navegacion != null:
+		var grafo: RefCounted = navegacion.call("obtener_grafo")
+		var p: Vector3 = c.posicion
+		if grafo != null and absf(p.y - float(grafo._altura(p.x, p.z))) > 0.65:
+			c.estado = "ESPERANDO_SALIDA_INTERIOR"
+			c.velocidad = Vector3.ZERO
+			c.motivo_estado = "sin_enlace_desde_cota_actual"
+			return
+	_solicitar_ruta(c, ColaRutas.PRIO_ALTA)
+
+
+func exportar_ciudadanos_03f() -> Dictionary:
+	if not activar_inteligencia:
+		return {}
+	var fichas: Array[Dictionary] = []
+	for c: Dictionary in ciudadanos:
+		var ficha: Dictionary = _inteligencia.serializar(c, _tiempo_sim_local)
+		ficha.posicion = c.posicion
+		ficha.direccion = c.direccion
+		ficha.residencia = c.vivienda_id
+		fichas.append(ficha)
+	return {"version": 1, "siguiente": _siguiente_id, "fichas": fichas}
+
+
+func restaurar_ciudadanos_03f(datos: Dictionary) -> bool:
+	var fichas: Variant = datos.get("fichas")
+	if (
+		not activar_inteligencia or int(datos.get("version", 0)) != 1
+		or not fichas is Array or fichas.size() > 1000 or _puntos_spawn.is_empty()
+	):
+		return false
+	for valor: Variant in fichas:
+		if not (valor is Dictionary and valor.get("id") is int and int(valor.id) > 0):
+			return false
+	limpiar_todo()
+	_siguiente_id = 1
+	for ficha: Dictionary in fichas:
+		var id := int(ficha.id)
+		if _ciudadanos_por_id.has(id):
+			continue
+		var c := _crear_registro_ciudadano(id)
+		_liberar_reserva_paradero(c)
+		_inteligencia.restaurar(c, ficha, _tiempo_sim_local)
+		var posicion: Variant = ficha.get("posicion")
+		if posicion is Vector3 and posicion.is_finite() and absf(posicion.x) < 256.0 and absf(posicion.z) < 256.0:
+			c.posicion = posicion
+		var direccion: Variant = ficha.get("direccion")
+		if direccion is Vector3 and direccion.is_finite() and direccion.length_squared() > 0.01:
+			c.direccion = direccion.normalized()
+		c.vivienda_id = int(ficha.get("residencia", c.vivienda_id))
+		var dest := _elegir_destino_para(c, true)
+		c.destino = dest.pos
+		c.destino_tipo = dest.tipo
+		c.paradero_objetivo = dest.get("paradero_id", "")
+		c.slot_objetivo = int(dest.get("slot", -1))
+		ciudadanos.append(c)
+		_ciudadanos_por_id[id] = c
+		if usar_humanos_v1:
+			_crear_nodo_humano(c)
+		_solicitar_ruta(c, ColaRutas.PRIO_NORMAL)
+		_siguiente_id = maxi(_siguiente_id, id + 1)
+	_siguiente_id = maxi(_siguiente_id, int(datos.get("siguiente", 1)))
+	poblacion_objetivo = ciudadanos.size()
 	return true
 
 
@@ -1328,9 +1616,11 @@ func obtener_metricas() -> Dictionary:
 		"tiempo_max_espera_s": snappedf(tiempo_max_espera_s, 0.01),
 		"replanificaciones": replanificaciones_totales,
 		"destinos_alcanzados": destinos_alcanzados,
-		"tiempo_recuperacion_prom_s": _tiempo_recuperacion_total / float(maxi(1, _atascos_resueltos)),
+		"atascos_resueltos": _atascos_resueltos,
+		"tiempo_recuperacion_prom_s": _tiempo_recuperacion_total / float(_atascos_resueltos) if _atascos_resueltos else null,
 		"tiempo_paso_ms": snappedf(tiempo_paso_ms, 0.01),
 		"tiempo_lod_ms": snappedf(tiempo_anim_lod_ms, 0.01),
+		"tiempo_inteligencia_ms": tiempo_inteligencia_ms,
 		"tiempo_construccion_modelos_ms": snappedf(tiempo_construccion_modelos_ms, 0.01),
 		"cambios_lod_cuadro": cambios_lod_ultimo_cuadro,
 		"cola_lod_pendiente": _cola_lod.size(),

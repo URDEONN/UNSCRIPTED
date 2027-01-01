@@ -11,6 +11,7 @@ class_name IntegradorMultitudes
 ## - Capas de diagnóstico avanzadas (anchura de veredas, radios, huellas vehiculares,
 ##   líneas de detención y zonas de conflicto), todas ocultas por defecto.
 
+const InspectorIA := preload("res://ui/inspector_ia_03f.gd")
 const AdaptadorPeatonal := preload("res://world/accesibilidad/adaptador_peatonal.gd")
 const NavegacionPeatonal := preload("res://simulation/peatones/navegacion_peatonal.gd")
 const GestorMultitudes := preload("res://simulation/peatones/gestor_multitudes.gd")
@@ -26,6 +27,7 @@ var navegacion: NavegacionPeatonal = null
 var gestor: GestorMultitudes = null
 var adaptador_trafico := AdaptadorTrafico.new()
 var visualizador: VisualizadorPeatonal = null
+var inspector_ia: InspectorIA
 
 var poblacion_inicial: int = 50
 var diagnostico_visible: bool = false
@@ -99,6 +101,13 @@ func vincular_mundo(raiz_rural: Node, p_poblacion: int = 50) -> bool:
 	reconstruir_completo()
 	gestor.configurar(navegacion, 37127)
 	gestor.establecer_poblacion(poblacion_inicial, false)
+	if "integrador_ciudadano" in raiz_rural:
+		raiz_rural.set("integrador_ciudadano", self)
+	_consumir_estado_ciudadano()
+	if inspector_ia == null and DisplayServer.get_name() != "headless":
+		inspector_ia = InspectorIA.new()
+		inspector_ia.vincular(gestor, raiz_rural)
+		add_child(inspector_ia)
 	_activo = true
 	return true
 
@@ -112,6 +121,24 @@ func reconstruir_completo() -> void:
 		gestor.notificar_cambio_red()
 	if visualizador != null and visualizador.visible:
 		visualizador.actualizar_grafo(navegacion)
+
+
+func _consumir_estado_ciudadano() -> bool:
+	if not ("estado_ciudadanos_03f_pendiente" in raiz_mundo):
+		return false
+	var datos: Dictionary = raiz_mundo.get("estado_ciudadanos_03f_pendiente")
+	if datos.is_empty():
+		return false
+	raiz_mundo.set("estado_ciudadanos_03f_pendiente", {})
+	return gestor.restaurar_ciudadanos_03f(datos)
+
+
+func mostrar_inspector_ia(id: int = -1) -> void:
+	if inspector_ia == null:
+		return
+	if id > 0:
+		inspector_ia.seleccionar(id)
+	inspector_ia.establecer_visible(true)
 
 
 func establecer_diagnostico_visible(vis: bool) -> void:
@@ -147,7 +174,8 @@ func _process(dt_real: float) -> void:
 	if ciudad_actual != null and ciudad_actual != _ciudad_vinculada:
 		_conectar_senales_mundo()
 		reconstruir_completo()
-		gestor.reiniciar_poblacion(gestor.poblacion_objetivo, false)
+		if not _consumir_estado_ciudadano():
+			gestor.reiniciar_poblacion(gestor.poblacion_objetivo, false)
 
 	# 2. Debounce en tiempo real para cambios del constructor.
 	if _debounce_reconstruccion >= 0.0:
@@ -170,6 +198,8 @@ func _process(dt_real: float) -> void:
 			dt_sim_total = minf(dt_clamped * factor_reloj, PASO_MAX_SIM_S * 6.0)
 	escala_tiempo_efectiva = 0.0 if (mundo_pausado or gestor.pausado_peatones) else factor_reloj
 	gestor.establecer_escala_tiempo(escala_tiempo_efectiva)
+	if reloj != null and reloj.has_method("hora"):
+		gestor.hora_simulada = float(reloj.call("hora"))
 
 	var trafico: RefCounted = raiz_mundo.get("trafico") if "trafico" in raiz_mundo else null
 	var tiempo_sim := float(raiz_mundo.get("tiempo")) if "tiempo" in raiz_mundo else 0.0

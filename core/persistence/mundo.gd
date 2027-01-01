@@ -42,6 +42,12 @@ func capturar(j: Node,id: String,nombre: String,creado: int) -> Dictionary:
 		viviendas_personalizadas=c.viviendas_personalizadas.duplicate(true),
 		terreno_mods=c.terreno_mods.duplicate(true),
 		herramientas_construccion=j.gestor_herramientas.exportar_estado()}
+	if "integrador_ciudadano" in j and is_instance_valid(j.integrador_ciudadano):
+		var multitud: Node = j.integrador_ciudadano.gestor
+		if is_instance_valid(multitud):
+			var fichas: Dictionary = multitud.exportar_ciudadanos_03f()
+			if not fichas.is_empty():
+				s.ciudadanos_03f = fichas
 	s.mundo.hora = j.hora_guardada
 	# En la travesía la flota por sentido la fija la densidad, no el ajuste
 	# "por carril" del laboratorio; se guarda el valor real de la flota.

@@ -1076,6 +1076,46 @@ func _indexar_region(indice: Dictionary, region: Rect2, obs: Dictionary) -> void
 			(indice[clave] as Array).append(obs)
 
 
+func percibir_entorno(pos: Vector3, radio: float) -> Dictionary:
+	var p := Vector2(pos.x, pos.z)
+	var margen := Vector2.ONE * radio
+	var desde := _celda(p - margen)
+	var hasta := _celda(p + margen)
+	var observados := {}
+	var vias := {}
+	for z in range(desde.y, hasta.y + 1):
+		for x in range(desde.x, hasta.x + 1):
+			var celda := Vector2i(x, z)
+			for obs: Dictionary in _solidos_por_celda.get(celda, []):
+				if observados.size() >= 12:
+					break
+				var centro: Vector2 = obs.centro
+				var mitad: Vector2 = obs.mitad
+				if p.distance_to(centro) > radio + mitad.length():
+					continue
+				var id := str(obs.get("id", "solido"))
+				var abierto := bool(portones_por_id.get(StringName(id), {}).get("abierta", false))
+				observados[id] = {"tipo": obs.get("tipo", "solido"), "posicion": centro, "abierto": abierto}
+			for via: Dictionary in _vias_por_celda.get(celda, []):
+				if vias.size() >= 8:
+					break
+				var curva: Curve2D = via.curva
+				if curva.get_closest_point(p).distance_to(p) <= radio + float(via.get("calzada", 0.0)) * 0.5:
+					vias[int(via.id)] = str(via.get("tipo", "calle"))
+	var sobre_calzada := _punto_en_alguna_calzada(p, 0.0)
+	var terreno := "calzada" if sobre_calzada else "terreno"
+	for idx: int in rejilla_nodos.get(_celda(p), []):
+		var n: Dictionary = nodos[idx]
+		if str(n.tipo) == "vereda" and pos.distance_squared_to(n.pos) < 4.0 and not sobre_calzada:
+			terreno = "vereda"
+			break
+	var inclinacion := Vector2(
+		_altura(pos.x + 0.5, pos.z) - _altura(pos.x - 0.5, pos.z),
+		_altura(pos.x, pos.z + 0.5) - _altura(pos.x, pos.z - 0.5)
+	).length()
+	return {"obstaculos": observados, "vias": vias, "superficie": terreno, "pendiente": inclinacion}
+
+
 func transitable_desvio(origen: Vector3, destino: Vector3, alto: float, radio: float) -> bool:
 	var a := Vector2(origen.x, origen.z)
 	var b := Vector2(destino.x, destino.z)

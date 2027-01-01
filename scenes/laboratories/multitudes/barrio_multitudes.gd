@@ -14,6 +14,7 @@ var integrador: IntegradorMultitudes = null
 var panel: PanelMultitudes = null
 
 var _poblacion: int = 50
+var _velocidad: int = 1
 var _mostrar_panel: bool = false
 var _mostrar_diag: bool = false
 var _noche: bool = false
@@ -49,6 +50,7 @@ func _montar_multitudes() -> void:
 	integrador.name = "IntegradorMultitudes"
 	add_child(integrador)
 	integrador.vincular_mundo(rural, _poblacion)
+	rural.reloj.factor = _velocidad
 	if _mostrar_diag:
 		integrador.establecer_diagnostico_visible(true)
 
@@ -69,7 +71,7 @@ func _aplicar_escenario_interactivo() -> void:
 		return
 	match _modo_escenario:
 		"multitudes":
-			integrador.gestor.establecer_poblacion(maxi(_poblacion, 100), false)
+			integrador.gestor.establecer_poblacion(_poblacion, false)
 			integrador.mostrar_radios_personales = true
 			if panel != null:
 				panel.alternar_panel(true)
@@ -101,6 +103,8 @@ func _aplicar_escenario_interactivo() -> void:
 					ciudad.confirmar(vp)
 				if "obras" in rural.editor and rural.editor.obras != null:
 					rural.editor.obras.refrescar()
+		"inspector":
+			integrador.mostrar_inspector_ia(1)
 		"zoom":
 			if panel != null:
 				panel.alternar_panel(true)
@@ -126,7 +130,13 @@ func _process(dt: float) -> void:
 func _leer_args_cli() -> void:
 	for arg: String in OS.get_cmdline_user_args():
 		if arg.begins_with("--poblacion="):
-			_poblacion = clampi(int(arg.substr("--poblacion=".length())), 0, 500)
+			_poblacion = clampi(int(arg.substr("--poblacion=".length())), 0, 1000)
+		elif arg.begins_with("--velocidad="):
+			var velocidad := int(arg.substr("--velocidad=".length()))
+			if velocidad in [1, 2, 5]:
+				_velocidad = velocidad
+		elif arg == "--modo-inspector":
+			_modo_escenario = "inspector"
 		elif arg == "--mostrar-panel":
 			_mostrar_panel = true
 		elif arg == "--mostrar-diag":

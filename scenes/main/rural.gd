@@ -98,6 +98,8 @@ var sombras := true
 var pausado := false
 var tiempo := 0.0
 var controlado := false
+var integrador_ciudadano: Node
+var estado_ciudadanos_03f_pendiente: Dictionary = {}
 var semilla := SEMILLA
 var generador := Comarca.HISTORICO
 var densidad := Vector3.ONE
@@ -202,6 +204,15 @@ func _ready() -> void:
 	if (urbano and not escala) or "editor" in OS.get_cmdline_user_args():
 		editor.abrir()
 	print("UNSCRIPTED_RURAL_OK ",metricas())
+	call_deferred("_montar_simulacion_ciudadana")
+
+
+func _montar_simulacion_ciudadana() -> void:
+	if get_tree().current_scene != self or integrador_ciudadano != null:
+		return
+	var simulacion := preload("res://simulation/peatones/integrador_multitudes.gd").new()
+	add_child(simulacion)
+	simulacion.vincular_mundo(self, 50)
 
 
 # Recorrido opcional de la escena principal desde el lanzador, con la semilla rural.
@@ -227,6 +238,8 @@ func _equipar_recorrido() -> void:
 
 func restaurar(preparado: Dictionary) -> void:
 	var s: Dictionary = preparado.datos
+	var ciudadanos_03f: Variant = s.get("ciudadanos_03f", {})
+	estado_ciudadanos_03f_pendiente = ciudadanos_03f if ciudadanos_03f is Dictionary else {}
 	reloj = Reloj.new()
 	modo_faros = 2
 	ensayo_luz = false

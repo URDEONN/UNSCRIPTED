@@ -166,6 +166,34 @@ func resolver_paso(
 	return salidas
 
 
+## Percepcion logica de proximidad. La rejilla ya existe por la evasion.
+func percibir_dinamicos(c: Dictionary, agentes: Array, radio: float) -> Dictionary:
+	var p: Vector3 = c.posicion
+	var desde := _celda(p.x - radio, p.z - radio)
+	var hasta := _celda(p.x + radio, p.z + radio)
+	var vecinos: Array[int] = []
+	var vehiculos: Array[Dictionary] = []
+	var cuadrado := radio * radio
+	for z in range(desde.y, hasta.y + 1):
+		for x in range(desde.x, hasta.x + 1):
+			for indice: int in _rejilla.get(Vector2i(x, z), []):
+				if vecinos.size() >= 12:
+					break
+				var otro: Dictionary = agentes[indice]
+				if int(otro.id) != int(c.id) and p.distance_squared_to(otro.posicion) <= cuadrado:
+					vecinos.append(int(otro.id))
+	for v: Dictionary in vehiculos_cercanos(p):
+		if vehiculos.size() >= 8:
+			break
+		if p.distance_squared_to(v.get("posicion", Vector3.ZERO)) <= cuadrado:
+			vehiculos.append({
+				"id": v.get("id", -1),
+				"posicion": v.get("posicion", Vector3.ZERO),
+				"rapidez": v.get("rapidez", 0.0),
+			})
+	return {"peatones": vecinos, "vehiculos": vehiculos, "posible_grupo": vecinos.size() >= 3}
+
+
 func _indexar_vehiculos(vehiculos: Array, dt: float) -> void:
 	_vehiculos_por_celda.clear()
 	for valor: Variant in vehiculos:
