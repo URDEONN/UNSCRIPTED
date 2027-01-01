@@ -88,7 +88,13 @@ func actualizar(
 
 			var rapidez := float(v.velocidad)
 			if es_jugador and "conductor" in trafico and trafico.conductor != null and "velocidad" in trafico.conductor:
-				rapidez = absf(float(trafico.conductor.velocidad))
+				var vc: Variant = trafico.conductor.velocidad
+				if vc is Vector2:
+					rapidez = (vc as Vector2).length()
+				elif vc is Vector3:
+					rapidez = (vc as Vector3).length()
+				elif vc is float or vc is int:
+					rapidez = absf(float(vc))
 
 			var tipo_v := int(v.tipo)
 			var largo := float(largos[tipo_v]) if (tipo_v >= 0 and tipo_v < largos.size()) else 4.8

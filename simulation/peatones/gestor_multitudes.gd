@@ -58,6 +58,7 @@ var _acum_lod: float = 0.0
 var _tiempo_sim_local: float = 0.0
 var _cola_lod: Array[Dictionary] = [] # [{cid: int, lod: int, prio: float}]
 var _pendientes_lod_map: Dictionary = {} # cid -> int (lod deseado)
+var _controlados_manual: Dictionary = {} # cid -> bool (Sprint 03D / Contrato Codex)
 
 # Métricas de rendimiento y calidad
 var tiempo_paso_ms: float = 0.0
@@ -141,6 +142,7 @@ func limpiar_todo() -> void:
 	cola_rutas.limpiar()
 	_cola_lod.clear()
 	_pendientes_lod_map.clear()
+	_controlados_manual.clear()
 	for c: Dictionary in ciudadanos:
 		_liberar_nodo_humano(int(c.id))
 	ciudadanos.clear()
@@ -169,6 +171,8 @@ func provocar_replanificacion_masiva() -> int:
 		return 0
 	var count := 0
 	for c: Dictionary in ciudadanos:
+		if _controlados_manual.has(int(c.id)):
+			continue
 		if str(c.estado) == "CRUZANDO":
 			continue
 		var dest := _elegir_destino_para(c)
@@ -195,6 +199,8 @@ func notificar_cambio_red() -> void:
 	var hay_nuevos := not _puntos_nuevos.is_empty()
 	var idx_nuevo := 0
 	for c: Dictionary in ciudadanos:
+		if _controlados_manual.has(int(c.id)):
+			continue
 		if str(c.estado) == "CRUZANDO":
 			continue
 		var es_explicito := bool(c.get("destino_explicito", false))
@@ -283,6 +289,8 @@ func paso(
 
 	if dt_sim <= 0.0 or pausado_peatones:
 		for c: Dictionary in ciudadanos:
+			if _controlados_manual.has(int(c.id)):
+				continue
 			_sincronizar_visual(c, Vector3.ZERO, dt_r)
 		tiempo_paso_ms = float(Time.get_ticks_usec() - t0) / 1000.0
 		return
@@ -293,6 +301,9 @@ func paso(
 
 	# 3. Calcular velocidad deseada, arbitraje de cruces y rodeo de vehículos detenidos.
 	for c: Dictionary in ciudadanos:
+		if _controlados_manual.has(int(c.id)):
+			c.vel_deseada = c.velocidad
+			continue
 		_preparar_deseo(c, rev_actual, dt_sim, vehiculos_activos, coordinador_cruces)
 
 	# 4. Evitación local en O(n) sobre corredores con anchura útil + huellas vehiculares.
@@ -303,6 +314,8 @@ func paso(
 	tiempo_max_espera_s = 0.0
 	for i in ciudadanos.size():
 		var c: Dictionary = ciudadanos[i]
+		if _controlados_manual.has(int(c.id)):
+			continue
 		_integrar_movimiento(c, vels_evit[i], grafo, vehiculos_activos, dt_sim)
 		_sincronizar_visual(c, c.velocidad, dt_sim)
 		if float(c.tiempo_espera) > tiempo_max_espera_s:
@@ -661,6 +674,8 @@ func _encolar_cambios_lod(camara: Camera3D) -> void:
 			continue
 		var lod_act := int(c.lod_actual)
 		conteo_lods[clampi(lod_act, 0, 2)] += 1
+		if _controlados_manual.has(cid):
+			continue
 
 		var metrica := orto_size if es_orto else cam_pos.distance_to(c.posicion)
 		var nuevo_lod := lod_act
@@ -877,6 +892,8 @@ func _aplicar_resultado_ruta(cid: int, res: Dictionary) -> void:
 		if int(c.id) != cid:
 			continue
 		c.ruta_en_cola = false
+		if _controlados_manual.has(cid):
+			return
 		var rev_res := int(res.get("revision", 0))
 		# Rechazar rutas obsoletas cuya revisión ya fue superada por una edición urbana.
 		if rev_res < rev_actual and rev_actual > 0:
@@ -990,10 +1007,142 @@ func _liberar_reserva_paradero(c: Dictionary) -> void:
 			_reservas_paradero.erase(k)
 
 
-func obtener_ciudadano(indice: int) -> Dictionary:
+func obtener_ciudadano(id: int) -> Dictionary:
+	for c: Dictionary in ciudadanos:
+		if int(c.id) == id:
+			return c
+	return {}
+
+
+func obtener_ciudadano_por_indice(indice: int) -> Dictionary:
 	if indice < 0 or indice >= ciudadanos.size():
 		return {}
 	return ciudadanos[indice]
+
+
+func solicitar_control_manual(id: int) -> bool:
+	for c: Dictionary in ciudadanos:
+		if int(c.id) != id:
+			continue
+		cola_rutas.cancelar_agente(id)
+		_pendientes_lod_map.erase(id)
+		_liberar_reserva_paradero(c)
+		_controlados_manual[id] = true
+		c.ruta_en_cola = false
+		c.estado = "CONTROL_MANUAL"
+		c.motivo_estado = "control_jugador"
+		c.velocidad = Vector3.ZERO
+		c.vel_deseada = Vector3.ZERO
+		c.cruce_actual_id = ""
+		c.rodeo_insertado = false
+		c.lod_actual = 0
+		var nodo: Node3D = _nodos_humano.get(id)
+		if nodo != null and is_instance_valid(nodo):
+			nodo.visible = true
+			nodo.call("establecer_lod", 0)
+			nodo.call("establecer_accion", &"quieto")
+			nodo.call("establecer_movimiento", Vector3.ZERO, c.direccion)
+		return true
+	return false
+
+
+func actualizar_control_manual(
+	id: int,
+	posicion: Vector3,
+	velocidad: Vector3,
+	direccion: Vector3,
+	accion: StringName
+) -> void:
+	if not _controlados_manual.has(id):
+		return
+	for c: Dictionary in ciudadanos:
+		if int(c.id) != id:
+			continue
+		c.posicion = posicion
+		c.velocidad = velocidad
+		c.vel_deseada = velocidad
+		var dir_xz := Vector3(direccion.x, 0.0, direccion.z)
+		if dir_xz.length_squared() > 0.0001:
+			c.direccion = dir_xz.normalized()
+		c.estado = "CONTROL_MANUAL"
+		var nodo: Node3D = _nodos_humano.get(id)
+		if nodo != null and is_instance_valid(nodo):
+			nodo.position = posicion
+			nodo.call("establecer_accion", accion)
+			nodo.call("establecer_movimiento", velocidad, c.direccion)
+		return
+
+
+func liberar_control_manual(id: int, puntos_salida_previos: PackedVector3Array = PackedVector3Array()) -> bool:
+	if not _controlados_manual.has(id):
+		return false
+	_controlados_manual.erase(id)
+	for c: Dictionary in ciudadanos:
+		if int(c.id) != id:
+			continue
+		c.velocidad = Vector3.ZERO
+		c.vel_deseada = Vector3.ZERO
+		c.tiempo_espera = 0.0
+		c.tiempo_inmovil = 0.0
+		c.tiempo_sin_progreso = 0.0
+		c.progreso_dist = INF
+		c.nivel_recuperacion = 0
+		c.reintentos_atascado = 0
+		c.cruce_actual_id = ""
+		c.rodeo_insertado = false
+		c.destino_explicito = false
+		var nodo: Node3D = _nodos_humano.get(id)
+		if nodo != null and is_instance_valid(nodo):
+			nodo.visible = true
+			nodo.position = c.posicion
+			nodo.call("establecer_accion", &"quieto")
+			nodo.call("establecer_movimiento", Vector3.ZERO, c.direccion)
+		var dest := _elegir_destino_para(c)
+		c.destino = dest.pos
+		c.destino_tipo = dest.tipo
+		c.paradero_objetivo = dest.get("paradero_id", "")
+		c.slot_objetivo = int(dest.get("slot", -1))
+		c.estado = "CAMINANDO"
+		c.motivo_estado = ""
+		if puntos_salida_previos.size() >= 2 and navegacion != null:
+			var ultimo_pt: Vector3 = puntos_salida_previos[puntos_salida_previos.size() - 1]
+			var res_ext: Dictionary = navegacion.call("calcular_ruta", ultimo_pt, c.destino)
+			var combinada := PackedVector3Array()
+			for pt_s: Vector3 in puntos_salida_previos:
+				combinada.append(pt_s)
+			var offset_idx := combinada.size() - 1
+			var cruces_map := {}
+			if bool(res_ext.get("ok", false)):
+				var pts_red: PackedVector3Array = res_ext.get("puntos", PackedVector3Array())
+				for k in range(pts_red.size()):
+					if k == 0 and combinada[combinada.size() - 1].distance_to(pts_red[0]) < 0.25:
+						continue
+					combinada.append(pts_red[k])
+				for ci: Dictionary in res_ext.get("cruces_en_ruta", []):
+					cruces_map[int(ci.get("indice_entrada", -1)) + offset_idx] = str(ci.get("cruce_id", ""))
+			c.ruta = combinada
+			c.cruces_por_tramo = cruces_map
+			c.indice_tramo = 0
+			c.revision_ruta = int(navegacion.call("obtener_revision"))
+			c.ruta_en_cola = false
+		else:
+			c.ruta = PackedVector3Array()
+			c.cruces_por_tramo = {}
+			c.indice_tramo = 0
+			_solicitar_ruta(c, ColaRutas.PRIO_ALTA)
+		return true
+	return false
+
+
+func obtener_visual_ciudadano(id: int) -> Node3D:
+	var n: Variant = _nodos_humano.get(id, null)
+	if n is Node3D and is_instance_valid(n):
+		return n as Node3D
+	return null
+
+
+func esta_en_control_manual(id: int) -> bool:
+	return _controlados_manual.has(id)
 
 
 func obtener_metricas() -> Dictionary:
