@@ -76,6 +76,22 @@ func _probar_control(integrador: Node, gestor: Node, ciudadanos: Array) -> void:
 	_comprobar("P26", gestor.obtener_visual_ciudadano(id) == visual, "la liberaci?n conserva la instancia visual")
 	_comprobar("P26", int(estado_libre.ruta_en_cola or not (estado_libre.ruta as PackedVector3Array).is_empty()), "se programa una ruta desde la posición actual")
 
+	var nivel_alto := nueva_posicion + Vector3.UP * 3.0
+	gestor.solicitar_control_manual(id)
+	gestor.actualizar_control_manual(id, nivel_alto, Vector3.ZERO, Vector3.FORWARD, &"quieto")
+	var atajo_vertical := PackedVector3Array([nivel_alto, nueva_posicion + Vector3.RIGHT * 2.0])
+	gestor.liberar_control_manual(id, atajo_vertical)
+	for i in 4:
+		gestor.paso(1.0 / 30.0)
+	_comprobar(
+		"P26",
+		estado_libre.estado == "ESPERANDO_SALIDA_INTERIOR" and estado_libre.posicion.is_equal_approx(nivel_alto),
+		"la salida sin escalera conserva la cota y espera un enlace fisico"
+	)
+	gestor.solicitar_control_manual(id)
+	gestor.actualizar_control_manual(id, nueva_posicion, Vector3.ZERO, Vector3.FORWARD, &"quieto")
+	gestor.liberar_control_manual(id)
+
 
 func _probar_conocimiento_local(gestor: Node, ciudadanos: Array) -> void:
 	var cercano: Dictionary = ciudadanos[0]

@@ -155,7 +155,14 @@ func resolver_paso(
 		var vehs_cerca := vehiculos_cercanos(a.posicion)
 
 		# Verificar seguridad del paso futuro solo cuando hay desvío lateral/repulsión o vehículo cercano.
-		var hay_desvio := absf(empuje_lat) > 0.14 or repulsa.length_squared() > 0.04 or not vehs_cerca.is_empty()
+		var hay_desvio := absf(empuje_lat) > 0.14 or repulsa.length_squared() > 0.04
+		if not hay_desvio:
+			for vehiculo: Dictionary in vehs_cerca:
+				var origen_vehiculo: Vector3 = vehiculo.get("posicion", Vector3.ZERO)
+				var distancia := pa.distance_squared_to(Vector2(origen_vehiculo.x, origen_vehiculo.z))
+				if distancia <= 49.0:
+					hay_desvio = true
+					break
 		if hay_desvio and v_cand.length_squared() > 0.01:
 			var v_seg := _asegurar_velocidad(pa, v_cand, dir_des, der_a, rapidez_des * factor_vel, cruzando_a, grafo, vehs_cerca)
 			v_cand = v_seg

@@ -1475,6 +1475,7 @@ func liberar_control_manual(id: int, puntos_salida_previos: PackedVector3Array =
 	c.vel_deseada = Vector3.ZERO
 	c.tiempo_espera = 0.0
 	c.progreso_dist = INF
+	c.offset_lateral = 0.0
 	c.nivel_recuperacion = 0
 	c.tiempo_sin_progreso = 0.0
 	c.tiempo_inmovil = 0.0
@@ -1517,7 +1518,7 @@ func _es_prefijo_salida_contiguo(p: Vector3, puntos: PackedVector3Array) -> bool
 	return true
 
 
-func _solicitar_salida_a_red(c: Dictionary) -> void:
+func _solicitar_salida_a_red(c: Dictionary, prioridad: int = ColaRutas.PRIO_ALTA) -> void:
 	if navegacion != null:
 		var grafo: RefCounted = navegacion.call("obtener_grafo")
 		var p: Vector3 = c.posicion
@@ -1526,7 +1527,7 @@ func _solicitar_salida_a_red(c: Dictionary) -> void:
 			c.velocidad = Vector3.ZERO
 			c.motivo_estado = "sin_enlace_desde_cota_actual"
 			return
-	_solicitar_ruta(c, ColaRutas.PRIO_ALTA)
+	_solicitar_ruta(c, prioridad)
 
 
 func exportar_ciudadanos_03f() -> Dictionary:
@@ -1577,7 +1578,7 @@ func restaurar_ciudadanos_03f(datos: Dictionary) -> bool:
 		_ciudadanos_por_id[id] = c
 		if usar_humanos_v1:
 			_crear_nodo_humano(c)
-		_solicitar_ruta(c, ColaRutas.PRIO_NORMAL)
+		_solicitar_salida_a_red(c, ColaRutas.PRIO_NORMAL)
 		_siguiente_id = maxi(_siguiente_id, id + 1)
 	_siguiente_id = maxi(_siguiente_id, int(datos.get("siguiente", 1)))
 	poblacion_objetivo = ciudadanos.size()
