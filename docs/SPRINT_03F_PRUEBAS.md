@@ -21,7 +21,7 @@
 | P13 · Destino inaccesible | Parcial | DESVIO_03F devuelve ausencia de ruta. Falta la campaña de objetivos y entradas en el barrio. |
 | P14 · Reapertura de ruta | Parcial | DESVIO_03F verifica bloqueo, apertura y nuevo cierre sin sustituir el grafo. |
 | P15 · Cruce con tráfico intenso | Parcial | R22 comprueba penetraciones a x5 con tráfico real y R26–R35 ejercitan arbitraje. Falta la campaña específica con tráfico intenso. |
-| P16 · 50 ciudadanos intentando cruzar | Parcial | ESCENARIOS_03F activa 50 agentes en la entrada del mismo cruce con la evitación real. Falta ejecutar el lote con flujo real de vehículos. |
+| P16 · 50 ciudadanos intentando cruzar | Falló en barrio real | 50 rutas por el mismo paso, 26 peatones entraron y 18 lo completaron en 60 s simulados. Se registraron 2.414 muestras de solape peatonal y cero con vehículos. |
 | P17 · 250 ciudadanos simultáneos | Verificado en Vulkan | Población efectiva de 250, resolución y cámara controladas. |
 | P18 · x5 | Verificado en barrio y locomoción | R19–R22 y arnés anatómico. Las medidas de rendimiento x5 corresponden al snapshot e184829. |
 | P19 · Zoom repetido | Verificado en Vulkan | 250 personas, 240 cuadros y cuatro ciclos 16–48–96–48. |
@@ -35,7 +35,7 @@
 | P27 · Personalidades | Verificado en decisión | Dos perfiles reciben los mismos destinos y eligen distinto en la suite con LimboAI real y candidatos de prueba. |
 | P28 · Cambio de objetivo por bloqueo | Parcial | Inteligencia y grafo descartan o penalizan destinos/segmentos recordados. Falta campaña gráfica de bloqueo prolongado. |
 | P29 · Conocimiento individual | Verificado para memoria | La memoria local de un ciudadano no se copia a otro, comprobado también con el gestor real. |
-| P30 · Estabilidad prolongada | Verificado en barrio headless | 184 s simulados, 50 ciudadanos a x1/x2/x5, 447 llegadas, cero registros inválidos y cero solapes muestreados. Falta una sesión gráfica larga con edición durante el recorrido. |
+| P30 · Estabilidad prolongada | Verificado en barrio headless | 184 s simulados, 50 ciudadanos a x1/x2/x5, 513 llegadas, cero registros inválidos y cero solapes muestreados. Falta una sesión gráfica larga con edición durante el recorrido. |
 
 ## Rendimiento con cámara fija
 

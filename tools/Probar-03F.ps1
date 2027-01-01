@@ -40,6 +40,11 @@ $grafica = @('--rendering-method','forward_plus','--rendering-driver','vulkan','
 $barrio = 'res://scenes/laboratories/multitudes/BarrioMultitudes.tscn'
 
 try {
+    if ($Modo -eq 'Cruces' -and $Prolongada) {
+        Ejecutar-03F -Nombre 'cruce-masivo' -Argumentos @('--headless','--script',
+            'res://tests/multitudes/cruce_masivo_03f.gd','--','barrio-02c') -Limite 125
+        return
+    }
     switch ($Modo) {
         'Validar' {
             $pruebas = [ordered]@{

@@ -68,6 +68,7 @@ Desde la raíz del checkout:
 .\tools\Probar-03F.ps1 -Modo Barrio -Poblacion 50 -Velocidad 1
 .\tools\Probar-03F.ps1 -Modo Obstaculos
 .\tools\Probar-03F.ps1 -Modo Cruces -Poblacion 50 -Velocidad 2
+.\tools\Probar-03F.ps1 -Modo Cruces -Prolongada
 .\tools\Probar-03F.ps1 -Modo Inspector -Poblacion 50 -Velocidad 1
 .\tools\Probar-03F.ps1 -Modo Validar
 .\tools\Probar-03F.ps1 -Modo Validar -Prolongada
