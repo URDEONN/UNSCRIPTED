@@ -33,6 +33,9 @@ var paraderos: Array[Dictionary] = []
 var portones_por_id: Dictionary = {}
 var obstaculos: Array[Dictionary] = []
 var _solidos_por_celda: Dictionary = {}
+var _parcelas_por_celda: Dictionary = {}
+var _vias_por_celda: Dictionary = {}
+var _limites_terreno := Rect2()
 var bloqueos_dinamicos: Dictionary = {} # StringName -> AABB
 var altura_fn: Callable = func(_x: float, _z: float) -> float: return 0.0
 
@@ -51,6 +54,9 @@ func limpiar() -> void:
 	portones_por_id.clear()
 	obstaculos.clear()
 	_solidos_por_celda.clear()
+	_parcelas_por_celda.clear()
+	_vias_por_celda.clear()
+	_limites_terreno = Rect2()
 	total_aristas = 0
 
 
@@ -65,10 +71,13 @@ func construir(datos_mundo: Dictionary) -> void:
 	else:
 		altura_fn = func(_x: float, _z: float) -> float: return 0.0
 
+	_limites_terreno = datos_mundo.get("limites_terreno", Rect2())
 	for v_v: Variant in datos_mundo.get("vias", []):
 		if v_v is Dictionary:
 			var v: Dictionary = v_v
 			vias_por_id[int(v.get("id", -1))] = v
+			var caja: Rect2 = v.get("caja", Rect2())
+			_indexar_region(_vias_por_celda, caja.grow(4.0), v)
 
 	for o_v: Variant in datos_mundo.get("obstaculos", []):
 		if o_v is Dictionary:
@@ -84,6 +93,16 @@ func construir(datos_mundo: Dictionary) -> void:
 			paraderos.append(pa_v)
 
 	_indexar_solidos()
+	for dato: Dictionary in datos_mundo.get("parcelas", []):
+		if bool(dato.get("publica", false)):
+			continue
+		var pos: Vector3 = dato.get("posicion", Vector3.ZERO)
+		var tam: Vector2 = dato.get("tam", Vector2.ZERO)
+		_indexar_huella(_parcelas_por_celda, {
+			"centro": Vector2(pos.x, pos.z),
+			"eje": Vector2.from_angle(float(dato.get("giro", 0.0))),
+			"mitad": tam * 0.5,
+		})
 
 	# 1. Construir cadenas de veredas a ambos lados de cada vía compatible.
 	var cadenas_via := {} # "via_id|lado_int" -> Array[Dictionary] {s, nodo_id, pos}
@@ -646,6 +665,8 @@ func calcular_ruta(origen: Vector3, destino: Vector3, opciones: Dictionary = {})
 
 	var solo_cebra := bool(opciones.get("solo_cebra", false))
 	var penalizar_cruce := float(opciones.get("penalizacion_cruce", 2.0))
+	var tramo_evitado: PackedVector3Array = opciones.get("evitar_tramo", PackedVector3Array())
+	var cruce_evitado := str(opciones.get("evitar_cruce", ""))
 	var pos_meta: Vector3 = nodos[meta].pos
 
 	var n_total := nodos.size()
@@ -680,11 +701,21 @@ func calcular_ruta(origen: Vector3, destino: Vector3, opciones: Dictionary = {})
 			if not bool(ar.habilitada):
 				continue
 			var cid := str(ar.cruce_id)
+			if not cruce_evitado.is_empty() and cid == cruce_evitado:
+				continue
 			if solo_cebra and not cid.is_empty():
 				var c_info: Dictionary = cruces_por_id.get(cid, {})
 				if not bool(c_info.get("tiene_cebra", false)):
 					continue
 			var vec := int(ar.destino)
+			if tramo_evitado.size() == 2:
+				var a: Vector3 = nodos[actual].pos
+				var b: Vector3 = nodos[vec].pos
+				if (
+					(a.is_equal_approx(tramo_evitado[0]) and b.is_equal_approx(tramo_evitado[1]))
+					or (a.is_equal_approx(tramo_evitado[1]) and b.is_equal_approx(tramo_evitado[0]))
+				):
+					continue
 			if cerrado[vec] == 1:
 				continue
 			var extra := penalizar_cruce if not cid.is_empty() else 0.0
@@ -972,10 +1003,9 @@ func _ajustar_punto_en_vereda(pos: Vector3, normal_ext: Vector2, ancho_vereda: f
 
 
 func _punto_en_calzada_ajena(p: Vector2, ignorar_via: int, margen: float) -> bool:
-	for vid: int in vias_por_id:
-		if vid == ignorar_via:
+	for v: Dictionary in _vias_por_celda.get(_celda(p), []):
+		if int(v.get("id", -1)) == ignorar_via:
 			continue
-		var v: Dictionary = vias_por_id[vid]
 		var caja: Rect2 = v.get("caja", Rect2())
 		if not caja.grow(4.0).has_point(p):
 			continue
@@ -1008,7 +1038,7 @@ func _indexar_solidos() -> void:
 		# Las poses vehiculares vienen del adaptador cada cuadro.
 		if str(obs.get("tipo", "")) in ["vehiculo_estacionado", "porton_cerrado"]:
 			continue
-		_indexar_solido(obs)
+		_indexar_huella(_solidos_por_celda, obs)
 	for id: StringName in portones_por_id:
 		var porton: Dictionary = portones_por_id[id]
 		var a: Vector3 = porton.get("a", Vector3.ZERO)
@@ -1016,7 +1046,7 @@ func _indexar_solidos() -> void:
 		var eje := Vector2(b.x - a.x, b.z - a.z)
 		if eje.length_squared() < 0.0001:
 			continue
-		_indexar_solido({
+		_indexar_huella(_solidos_por_celda, {
 			"id": id,
 			"tipo": "porton_cerrado",
 			"centro": Vector2(a.x + b.x, a.z + b.z) * 0.5,
@@ -1027,19 +1057,55 @@ func _indexar_solidos() -> void:
 		})
 
 
-func _indexar_solido(obs: Dictionary) -> void:
+func _indexar_huella(indice: Dictionary, obs: Dictionary) -> void:
 	var centro: Vector2 = obs.get("centro", Vector2.ZERO)
 	var mitad: Vector2 = obs.get("mitad", Vector2.ONE)
 	var eje: Vector2 = obs.get("eje", Vector2.RIGHT)
 	var extension := eje.abs() * mitad.x + Vector2(eje.y, eje.x).abs() * mitad.y
-	var desde := _celda(centro - extension)
-	var hasta := _celda(centro + extension)
+	_indexar_region(indice, Rect2(centro - extension, extension * 2.0), obs)
+
+
+func _indexar_region(indice: Dictionary, region: Rect2, obs: Dictionary) -> void:
+	var desde := _celda(region.position)
+	var hasta := _celda(region.end)
 	for z in range(desde.y, hasta.y + 1):
 		for x in range(desde.x, hasta.x + 1):
 			var clave := Vector2i(x, z)
-			if not _solidos_por_celda.has(clave):
-				_solidos_por_celda[clave] = []
-			(_solidos_por_celda[clave] as Array).append(obs)
+			if not indice.has(clave):
+				indice[clave] = []
+			(indice[clave] as Array).append(obs)
+
+
+func transitable_desvio(origen: Vector3, destino: Vector3, alto: float, radio: float) -> bool:
+	var a := Vector2(origen.x, origen.z)
+	var b := Vector2(destino.x, destino.z)
+	var radio_xz := Vector2.ONE * radio
+	var limite := _limites_terreno.grow(-radio)
+	if _limites_terreno.has_area() and not (limite.has_point(a) and limite.has_point(b)):
+		return false
+	var desde := _celda(a.min(b) - radio_xz)
+	var hasta := _celda(a.max(b) + radio_xz)
+	for z in range(desde.y, hasta.y + 1):
+		for x in range(desde.x, hasta.x + 1):
+			for parcela: Dictionary in _parcelas_por_celda.get(Vector2i(x, z), []):
+				if BarridoPeatonal.intersecta(a, b, parcela.centro, parcela.eje, parcela.mitad, radio):
+					return false
+	var muestras := maxi(1, ceili(a.distance_to(b) / 0.35))
+	var anterior := Vector3(a.x, _altura(a.x, a.y), a.y)
+	if _punto_en_alguna_calzada(a, radio * 0.5):
+		return false
+	for i in range(1, muestras + 1):
+		var xz := a.lerp(b, float(i) / float(muestras))
+		if _punto_en_alguna_calzada(xz, radio * 0.5):
+			return false
+		var actual := Vector3(xz.x, _altura(xz.x, xz.y), xz.y)
+		var medida := Vector2(anterior.x, anterior.z).distance_to(xz)
+		if absf(actual.y - anterior.y) > medida * MAX_PENDIENTE_PEATONAL + 0.01:
+			return false
+		if not detectar_solido_en_paso(anterior, actual, alto, radio).is_empty():
+			return false
+		anterior = actual
+	return true
 
 
 ## Comprueba la huella barrida contra la geometr?a registrada en el mundo.
@@ -1072,6 +1138,11 @@ func detectar_solido_en_paso(origen: Vector3, destino: Vector3, alto: float, rad
 		if BarridoPeatonal.intersecta(a, b, Vector2(centro.x, centro.z), Vector2.RIGHT, mitad, radio, true):
 			return str(id)
 	return ""
+
+
+func punto_obstruido_peaton(p: Vector2) -> bool:
+	var posicion := Vector3(p.x, _altura(p.x, p.y), p.y)
+	return not detectar_solido_en_paso(posicion, posicion, 1.70, RADIO_PEATON).is_empty()
 
 
 func _punto_obstruido(p: Vector2, ignorar_eid: int) -> bool:

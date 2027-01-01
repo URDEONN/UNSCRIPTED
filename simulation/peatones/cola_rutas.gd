@@ -201,9 +201,12 @@ func obtener_metricas() -> Dictionary:
 
 
 static func _clave_cache(o: Vector3, d: Vector3, opciones: Dictionary, rev: int) -> String:
-	return "%d|%d,%d|%d,%d|%d" % [
+	return "%d|%d,%d|%d,%d|%d|%s|%s|%s" % [
 		rev,
 		int(round(o.x * 0.5)), int(round(o.z * 0.5)),
 		int(round(d.x * 0.5)), int(round(d.z * 0.5)),
 		1 if bool(opciones.get("solo_cebra", false)) else 0,
+		str(opciones.get("penalizacion_cruce", 2.0)),
+		str(opciones.get("evitar_cruce", "")),
+		str(opciones.get("evitar_tramo", PackedVector3Array())),
 	]

@@ -188,7 +188,8 @@ func _process(dt_real: float) -> void:
 				camara if s_i == 0 else null,
 				snaps_veh,
 				adaptador_trafico.coordinador,
-				dt_real if s_i == 0 else 0.0
+				dt_real if s_i == 0 else 0.0,
+				s_i == pasos - 1
 			)
 	else:
 		gestor.paso(0.0, camara, adaptador_trafico.obtener_vehiculos_snapshots(), adaptador_trafico.coordinador, dt_real)
@@ -381,7 +382,7 @@ func _aplicar_actualizacion_diferida() -> void:
 	navegacion.actualizar_region(_region_sucia, datos)
 	_tiene_region_sucia = false
 	if gestor != null:
-		gestor.notificar_cambio_red()
+		gestor.notificar_cambio_red(_region_sucia)
 	if visualizador != null and visualizador.visible:
 		visualizador.actualizar_grafo(navegacion)
 

@@ -13,6 +13,7 @@ class_name GestorMultitudes
 const HumanoEscena := preload("res://rendering/humanos_v1/humano_v1.tscn")
 const PerfilHumano := preload("res://rendering/humanos_v1/perfil_humano.gd")
 const EvitacionLocal := preload("res://simulation/peatones/evitacion_local.gd")
+const DesvioLocal := preload("res://simulation/peatones/desvio_local_03f.gd")
 const ColaRutas := preload("res://simulation/peatones/cola_rutas.gd")
 const SeguridadVial := preload("res://simulation/peatones/seguridad_vial_peatonal.gd")
 const CoordinadorCruces := preload("res://simulation/peatones/coordinador_cruces.gd")
@@ -42,6 +43,7 @@ var escala_tiempo_actual: float = 1.0
 
 ## Ciudadanos activos: Array[Dictionary]
 var ciudadanos: Array[Dictionary] = []
+var _ciudadanos_por_id: Dictionary = {}
 var _nodos_humano: Dictionary = {} # ciudadano_id (int) -> Node3D (HumanoV1)
 var _contenedor_humanos := Node3D.new()
 var _mmi_capsulas := MultiMeshInstance3D.new()
@@ -56,6 +58,11 @@ var _viviendas_disponibles: Array[Dictionary] = []
 var _paraderos_disponibles: Array[Dictionary] = []
 var _acum_lod: float = 0.0
 var _tiempo_sim_local: float = 0.0
+var _consultas_desvio_restantes := 0
+var umbrales_recuperacion := Vector4(2.25, 5.0, 10.0, 20.0)
+var destinos_alcanzados := 0
+var _atascos_resueltos := 0
+var _tiempo_recuperacion_total := 0.0
 var _cola_lod: Array[Dictionary] = [] # [{cid: int, lod: int, prio: float}]
 var _pendientes_lod_map: Dictionary = {} # cid -> int (lod deseado)
 
@@ -116,12 +123,16 @@ func establecer_escala_tiempo(escala: float) -> void:
 
 
 func establecer_poblacion(cantidad: int, inmediato: bool = false) -> void:
-	poblacion_objetivo = clampi(cantidad, 0, 500)
+	poblacion_objetivo = clampi(cantidad, 0, 1000)
 	_recolectar_puntos_mundo(false)
 
-	while ciudadanos.size() > poblacion_objetivo:
-		var ult: Dictionary = ciudadanos.pop_back()
-		_liberar_ciudadano(ult)
+	for i in range(ciudadanos.size() - 1, -1, -1):
+		if ciudadanos.size() <= poblacion_objetivo:
+			break
+		var c := ciudadanos[i]
+		if str(c.estado) != "CONTROL_MANUAL":
+			ciudadanos.remove_at(i)
+			_liberar_ciudadano(c)
 
 	_pendientes_spawn = maxi(0, poblacion_objetivo - ciudadanos.size())
 	if inmediato and _pendientes_spawn > 0:
@@ -144,6 +155,7 @@ func limpiar_todo() -> void:
 	for c: Dictionary in ciudadanos:
 		_liberar_nodo_humano(int(c.id))
 	ciudadanos.clear()
+	_ciudadanos_por_id.clear()
 	_reservas_paradero.clear()
 	_pendientes_spawn = 0
 	if _mmi_capsulas.multimesh != null:
@@ -154,13 +166,16 @@ func alternar_representacion(humanos: bool) -> void:
 	if usar_humanos_v1 == humanos:
 		return
 	usar_humanos_v1 = humanos
-	_contenedor_humanos.visible = usar_humanos_v1
 	_mmi_capsulas.visible = not usar_humanos_v1
-	if usar_humanos_v1:
-		for c: Dictionary in ciudadanos:
-			if not _nodos_humano.has(int(c.id)):
-				_crear_nodo_humano(c)
-	else:
+	for c: Dictionary in ciudadanos:
+		if str(c.estado) == "CONTROL_MANUAL":
+			continue
+		var visual := obtener_visual_ciudadano(int(c.id))
+		if visual != null:
+			visual.visible = usar_humanos_v1
+		elif usar_humanos_v1:
+			_crear_nodo_humano(c)
+	if not usar_humanos_v1:
 		_actualizar_capsulas()
 
 
@@ -169,7 +184,7 @@ func provocar_replanificacion_masiva() -> int:
 		return 0
 	var count := 0
 	for c: Dictionary in ciudadanos:
-		if str(c.estado) == "CRUZANDO":
+		if str(c.estado) in ["CRUZANDO", "CONTROL_MANUAL"]:
 			continue
 		var dest := _elegir_destino_para(c)
 		c.destino = dest.pos
@@ -185,17 +200,20 @@ func provocar_replanificacion_masiva() -> int:
 ## Notifica cambios dinámicos en la red (construcción/demolición de calles, viviendas, cierres).
 ## Resuelve F05: descarta solicitudes obsoletas, detecta nuevos sectores transitables y
 ## actualiza destinos de antiguos extremos conservando objetivos residenciales legítimos.
-func notificar_cambio_red() -> void:
+func notificar_cambio_red(limites: AABB = AABB()) -> void:
 	_recolectar_puntos_mundo(true)
 	if navegacion == null:
 		return
 	var rev: int = int(navegacion.call("obtener_revision"))
 	cola_rutas.invalidar_revision(rev)
+	if limites.has_volume():
+		_invalidar_rutas_en_region(limites, rev)
+		return
 
 	var hay_nuevos := not _puntos_nuevos.is_empty()
 	var idx_nuevo := 0
 	for c: Dictionary in ciudadanos:
-		if str(c.estado) == "CRUZANDO":
+		if str(c.estado) in ["CRUZANDO", "CONTROL_MANUAL"]:
 			continue
 		var es_explicito := bool(c.get("destino_explicito", false))
 		var es_vivienda := str(c.get("destino_tipo", "")) == "vivienda"
@@ -226,10 +244,35 @@ func notificar_cambio_red() -> void:
 			_solicitar_ruta(c, ColaRutas.PRIO_ALTA)
 
 
+func _invalidar_rutas_en_region(limites: AABB, revision: int) -> void:
+	var area := limites.grow(0.5)
+	var percepcion := area.grow(12.0)
+	for c: Dictionary in ciudadanos:
+		if str(c.estado) == "CONTROL_MANUAL":
+			continue
+		var ruta: PackedVector3Array = c.ruta
+		var pendiente := bool(c.ruta_en_cola)
+		c.ruta_en_cola = false
+		c.revision_ruta = revision
+		var afectado := area.has_point(c.destino)
+		for i in range(int(c.indice_tramo), ruta.size() - 1):
+			if area.intersects_segment(ruta[i], ruta[i + 1]) != null:
+				afectado = true
+				break
+		if afectado and (not percepcion.has_point(c.posicion) or str(c.estado) == "CRUZANDO"):
+			var anterior: AABB = c.get("cambio_por_percibir", AABB())
+			c.cambio_por_percibir = percepcion.merge(anterior) if anterior.has_volume() else percepcion
+			continue
+		if afectado or pendiente:
+			c.vence_bloqueo = 0.0
+			replanificaciones_totales += 1
+			_solicitar_ruta(c, ColaRutas.PRIO_ALTA)
+
+
 ## Asigna un destino explícito a un ciudadano concreto (conservado ante ampliaciones de red).
 func asignar_destino_explicito(cid: int, destino: Vector3, tipo: String = "explicito") -> bool:
 	for c: Dictionary in ciudadanos:
-		if int(c.id) == cid:
+		if int(c.id) == cid and str(c.estado) != "CONTROL_MANUAL":
 			_liberar_reserva_paradero(c)
 			c.destino = destino
 			c.destino_tipo = tipo
@@ -251,15 +294,18 @@ func paso(
 	camara: Camera3D = null,
 	vehiculos_activos: Array = [],
 	coordinador_cruces: RefCounted = null,
-	dt_real: float = -1.0
+	dt_real: float = -1.0,
+	actualizar_visual: bool = true
 ) -> void:
 	if navegacion == null:
 		return
 	var dt_r := dt_sim if dt_real < 0.0 else dt_real
+	if dt_r > 0.0:
+		_consultas_desvio_restantes = 2
 	var t0 := Time.get_ticks_usec()
 
 	# 1. Generación escalonada y cola de rutas (presupuestados en tiempo real).
-	if _pendientes_spawn > 0:
+	if _pendientes_spawn > 0 and dt_r > 0.0:
 		var lote := mini(_pendientes_spawn, LOTE_SPAWN_POR_CUADRO)
 		var tc0 := Time.get_ticks_usec()
 		_generar_lote(lote)
@@ -268,7 +314,8 @@ func paso(
 	else:
 		tiempo_construccion_modelos_ms = 0.0
 
-	cola_rutas.procesar(navegacion)
+	if dt_r > 0.0:
+		cola_rutas.procesar(navegacion)
 
 	# 2. Actualizar LOD con cola presupuestada (tiempo real, sin tirones al hacer zoom).
 	cambios_lod_ultimo_cuadro = 0
@@ -283,7 +330,8 @@ func paso(
 
 	if dt_sim <= 0.0 or pausado_peatones:
 		for c: Dictionary in ciudadanos:
-			_sincronizar_visual(c, Vector3.ZERO, dt_r)
+			if str(c.estado) != "CONTROL_MANUAL":
+				_sincronizar_visual(c, Vector3.ZERO, dt_r)
 		tiempo_paso_ms = float(Time.get_ticks_usec() - t0) / 1000.0
 		return
 
@@ -293,22 +341,26 @@ func paso(
 
 	# 3. Calcular velocidad deseada, arbitraje de cruces y rodeo de vehículos detenidos.
 	for c: Dictionary in ciudadanos:
-		_preparar_deseo(c, rev_actual, dt_sim, vehiculos_activos, coordinador_cruces)
+		if str(c.estado) != "CONTROL_MANUAL":
+			_preparar_deseo(c, rev_actual, dt_sim, vehiculos_activos, coordinador_cruces)
 
 	# 4. Evitación local en O(n) sobre corredores con anchura útil + huellas vehiculares.
-	var vels_evit := evitacion.resolver_paso(ciudadanos, grafo, vehiculos_activos, _tiempo_sim_local)
+	var vels_evit := evitacion.resolver_paso(ciudadanos, grafo, vehiculos_activos, _tiempo_sim_local, dt_sim)
 
 	# 5. Integrar movimiento natural + detector de progreso y recuperación escalonada.
 	bloqueados_sin_causa = 0
 	tiempo_max_espera_s = 0.0
 	for i in ciudadanos.size():
 		var c: Dictionary = ciudadanos[i]
-		_integrar_movimiento(c, vels_evit[i], grafo, vehiculos_activos, dt_sim)
-		_sincronizar_visual(c, c.velocidad, dt_sim)
+		if str(c.estado) == "CONTROL_MANUAL":
+			continue
+		_integrar_movimiento(c, vels_evit[i], grafo, evitacion.vehiculos_cercanos(c.posicion), dt_sim)
+		if actualizar_visual:
+			_sincronizar_visual(c, c.velocidad, dt_sim)
 		if float(c.tiempo_espera) > tiempo_max_espera_s:
 			tiempo_max_espera_s = float(c.tiempo_espera)
 
-	if not usar_humanos_v1:
+	if actualizar_visual and not usar_humanos_v1:
 		_actualizar_capsulas()
 
 	tiempo_paso_ms = float(Time.get_ticks_usec() - t0) / 1000.0
@@ -322,6 +374,12 @@ func _preparar_deseo(
 	coordinador_cruces: RefCounted
 ) -> void:
 	var est := str(c.estado)
+	var cambio: AABB = c.get("cambio_por_percibir", AABB())
+	if cambio.has_volume() and est != "CRUZANDO" and cambio.has_point(c.posicion):
+		c.cambio_por_percibir = AABB()
+		c.vence_bloqueo = 0.0
+		replanificaciones_totales += 1
+		_solicitar_ruta(c, ColaRutas.PRIO_ALTA)
 
 	# Comprobar si la revisión de red cambió (sin interrumpir cruce ya iniciado).
 	if int(c.revision_ruta) != rev_actual and not bool(c.ruta_en_cola) and est not in ["CRUZANDO", "ESPERANDO_PARADERO", "SENTADO"]:
@@ -347,13 +405,14 @@ func _preparar_deseo(
 	if est == "BLOQUEADO":
 		c.vel_deseada = Vector3.ZERO
 		c.tiempo_espera = float(c.tiempo_espera) + dt
-		if float(c.tiempo_espera) > 3.0 and not bool(c.ruta_en_cola):
+		var espera := 6.0 + float(int(c.id) % 7)
+		if float(c.tiempo_espera) > espera and not bool(c.ruta_en_cola):
 			c.tiempo_espera = 0.0
-			var dest := _elegir_destino_para(c)
-			c.destino = dest.pos
-			c.destino_tipo = dest.tipo
-			c.destino_explicito = false
-			_solicitar_ruta(c, ColaRutas.PRIO_BAJA)
+			if not bool(c.destino_explicito) and float(c.tiempo_sin_progreso) >= umbrales_recuperacion.w:
+				_reemplazar_destino_bloqueado(c)
+			else:
+				c.tiempo_sin_progreso = float(c.tiempo_sin_progreso) + espera
+				_solicitar_ruta(c, ColaRutas.PRIO_BAJA)
 		return
 
 	var ruta: PackedVector3Array = c.ruta
@@ -368,6 +427,9 @@ func _preparar_deseo(
 			c.paradero_objetivo = dest.get("paradero_id", "")
 			c.slot_objetivo = int(dest.get("slot", -1))
 			_solicitar_ruta(c, ColaRutas.PRIO_NORMAL)
+		return
+
+	if _seguir_desvio(c):
 		return
 
 	# Evaluar seguridad vial y arbitraje antes de ingresar a un tramo de cruce.
@@ -421,6 +483,7 @@ func _preparar_deseo(
 				c.motivo_estado = "vehiculo_ocupa_paso"
 				c.tiempo_espera = float(c.tiempo_espera) + dt
 				c.vel_deseada = Vector3.ZERO
+				_reconsiderar_cruce(c, cid)
 				return
 		elif not bool(ev.get("seguro", true)) or not puede_coord:
 			c.estado = "ESPERANDO_CRUCE"
@@ -428,6 +491,7 @@ func _preparar_deseo(
 			c.motivo_estado = str(ev.get("motivo", "esperando_turno_cruce"))
 			c.tiempo_espera = float(c.tiempo_espera) + dt
 			c.vel_deseada = Vector3.ZERO
+			_reconsiderar_cruce(c, cid)
 			return
 		else:
 			c.estado = "CRUZANDO"
@@ -458,7 +522,12 @@ func _preparar_deseo(
 				c.estado = "CAMINANDO"
 				c.motivo_estado = ""
 		if int(c.indice_tramo) >= ruta.size() - 1:
-			_al_llegar_destino(c)
+			if bool(c.get("salida_03d", false)):
+				c.salida_03d = false
+				c.vel_deseada = Vector3.ZERO
+				_solicitar_ruta(c, ColaRutas.PRIO_ALTA)
+			else:
+				_al_llegar_destino(c)
 			return
 		if cruces.has(int(c.indice_tramo)) and str(c.estado) != "CRUZANDO":
 			c.vel_deseada = Vector3.ZERO
@@ -495,6 +564,7 @@ func _preparar_deseo(
 
 
 func _al_llegar_destino(c: Dictionary) -> void:
+	destinos_alcanzados += 1
 	c.vel_deseada = Vector3.ZERO
 	c.tiempo_espera = 0.0
 	c.tiempo_sin_progreso = 0.0
@@ -545,6 +615,9 @@ func _integrar_movimiento(
 				motivo = "pendiente"
 			else:
 				motivo = grafo.detectar_solido_en_paso(pos, cand, altura_cuerpo, radio_cuerpo)
+				if motivo.is_empty() and int(c.get("indice_desvio", 0)) > 0:
+					if not grafo.transitable_desvio(pos, cand, altura_cuerpo, radio_cuerpo):
+						motivo = "corredor_local_invalido"
 		if motivo.is_empty():
 			var vehiculo := CoordinadorCruces.segmento_cruza_vehiculo(
 				Vector2(pos.x, pos.z), Vector2(cand.x, cand.z),
@@ -564,66 +637,151 @@ func _integrar_movimiento(
 
 	c.velocidad = v_act
 
-	# Detector de progreso individual y recuperación escalonada (sin teletransporte).
-	var est := str(c.estado)
-	if est == "CAMINANDO":
-		var ruta: PackedVector3Array = c.ruta
-		var idx := int(c.indice_tramo)
-		var dist_obj := 0.0
-		if idx + 1 < ruta.size():
-			var d_v := ruta[idx + 1] - (c.posicion as Vector3)
-			dist_obj = Vector2(d_v.x, d_v.z).length()
-		var dist_prev := float(c.get("progreso_dist", INF))
-		if paso_aplicado and dist_obj < dist_prev - 0.04:
-			c.progreso_dist = dist_obj
-			c.tiempo_sin_progreso = 0.0
-			c.tiempo_inmovil = 0.0
-			c.nivel_recuperacion = 0
-		else:
-			if dist_prev == INF:
-				c.progreso_dist = dist_obj
-			c.tiempo_sin_progreso = float(c.get("tiempo_sin_progreso", 0.0)) + dt
-			c.tiempo_inmovil = float(c.tiempo_inmovil) + dt
-			_aplicar_recuperacion_escalonada(c, dt)
-	else:
+	_observar_progreso(c, paso_aplicado, grafo, vehiculos_activos, dt)
+
+
+func _observar_progreso(
+	c: Dictionary, paso_aplicado: bool, grafo: RefCounted, vehiculos: Array, dt: float
+) -> void:
+	if str(c.estado) != "CAMINANDO" or bool(c.get("salida_03d", false)):
+		return
+	var ruta: PackedVector3Array = c.ruta
+	var siguiente := int(c.indice_tramo) + 1
+	var desvio: PackedVector3Array = c.get("desvio_local", PackedVector3Array())
+	var indice_desvio := int(c.get("indice_desvio", 0))
+	if siguiente >= ruta.size() or (c.vel_deseada as Vector3).length_squared() < 0.01:
+		return
+	var objetivo := desvio[indice_desvio] if indice_desvio < desvio.size() else ruta[siguiente]
+	var delta := objetivo - (c.posicion as Vector3)
+	var distancia := Vector2(delta.x, delta.z).length()
+	var anterior := float(c.progreso_dist)
+	if paso_aplicado and distancia < anterior - 0.04:
+		if float(c.tiempo_sin_progreso) >= umbrales_recuperacion.x:
+			_atascos_resueltos += 1
+			_tiempo_recuperacion_total += float(c.tiempo_sin_progreso)
+		c.progreso_dist = distancia
 		c.tiempo_sin_progreso = 0.0
-		c.progreso_dist = INF
+		c.tiempo_inmovil = 0.0
+		c.nivel_recuperacion = 0
+		return
+	if is_inf(anterior):
+		c.progreso_dist = distancia
+	c.tiempo_sin_progreso = float(c.tiempo_sin_progreso) + dt
+	c.tiempo_inmovil = 0.0 if paso_aplicado else float(c.tiempo_inmovil) + dt
+	if float(c.tiempo_sin_progreso) < umbrales_recuperacion.x:
+		return
+	_aplicar_recuperacion_escalonada(c, dt, grafo, vehiculos)
 
 
-func _aplicar_recuperacion_escalonada(c: Dictionary, _dt: float) -> void:
-	var t_at := float(c.get("tiempo_sin_progreso", 0.0))
-	var nivel := int(c.get("nivel_recuperacion", 0))
-
-	if t_at > 2.0 and nivel < 1:
-		# Nivel 1: cambiar carril lateral dentro de la vereda.
-		c.nivel_recuperacion = 1
-		var off := float(c.offset_lateral)
-		c.offset_lateral = -off if absf(off) > 0.15 else (0.48 if int(c.id) % 2 == 0 else -0.48)
-		recuperaciones_atasco_totales += 1
-	elif t_at > 4.0 and nivel < 2:
-		# Nivel 2: ceder brevemente y dar un pequeño paso lateral/atrás si está despejado.
-		c.nivel_recuperacion = 2
-		c.offset_lateral = clampf(float(c.offset_lateral) * 1.4, -0.75, 0.75)
-		recuperaciones_atasco_totales += 1
-	elif t_at > 6.2 and nivel < 3 and not bool(c.ruta_en_cola):
-		# Nivel 3: solicitar ruta alternativa desde la posición actual.
+func _aplicar_recuperacion_escalonada(
+	c: Dictionary, _dt: float, grafo: RefCounted = null, vehiculos: Array = []
+) -> void:
+	var paciencia := lerpf(0.85, 1.2, clampf(float(c.get("paciencia", 0.5)), 0.0, 1.0))
+	var duracion := float(c.tiempo_sin_progreso) / paciencia
+	var nivel := int(c.nivel_recuperacion)
+	if duracion >= umbrales_recuperacion.w:
+		bloqueados_sin_causa += 1
+		if nivel < 4 and not bool(c.ruta_en_cola):
+			c.nivel_recuperacion = 4
+			_reemplazar_destino_bloqueado(c)
+	elif duracion >= umbrales_recuperacion.z and nivel < 3 and not bool(c.ruta_en_cola):
 		c.nivel_recuperacion = 3
-		c.reintentos_atascado = int(c.get("reintentos_atascado", 0)) + 1
+		var ruta: PackedVector3Array = c.ruta
+		var indice := int(c.indice_tramo)
+		if indice + 1 < ruta.size():
+			c.tramo_evitado = PackedVector3Array([ruta[indice], ruta[indice + 1]])
+			c.vence_bloqueo = _tiempo_sim_local + 30.0
+		c.reintentos_atascado = int(c.reintentos_atascado) + 1
 		replanificaciones_totales += 1
 		recuperaciones_atasco_totales += 1
 		_solicitar_ruta(c, ColaRutas.PRIO_ALTA)
-	elif t_at > 9.5:
-		# Nivel 4: registrar bloqueo real y reevaluar objetivo si no es destino explícito.
-		bloqueados_sin_causa += 1
-		if not bool(c.get("destino_explicito", false)) and not bool(c.ruta_en_cola):
-			c.tiempo_sin_progreso = 0.0
-			c.nivel_recuperacion = 0
-			var dest := _elegir_destino_para(c)
-			c.destino = dest.pos
-			c.destino_tipo = dest.tipo
-			c.paradero_objetivo = dest.get("paradero_id", "")
-			c.slot_objetivo = int(dest.get("slot", -1))
-			_solicitar_ruta(c, ColaRutas.PRIO_NORMAL)
+	elif duracion >= umbrales_recuperacion.y and nivel < 2 and _consultas_desvio_restantes > 0:
+		_consultas_desvio_restantes -= 1
+		c.nivel_recuperacion = 2
+		_buscar_desvio(c, grafo, vehiculos)
+	elif duracion >= umbrales_recuperacion.x and nivel < 1:
+		c.nivel_recuperacion = 1
+		var lado := 1.0 if int(c.id) % 2 == 0 else -1.0
+		c.offset_lateral = lado * 0.48
+		recuperaciones_atasco_totales += 1
+
+
+func _buscar_desvio(c: Dictionary, grafo: RefCounted, vehiculos: Array) -> void:
+	if grafo == null:
+		return
+	var ruta: PackedVector3Array = c.ruta
+	var tramo := int(c.indice_tramo)
+	var cruces: Dictionary = c.cruces_por_tramo
+	var final := mini(ruta.size() - 1, tramo + 3)
+	for t in range(tramo, final):
+		if cruces.has(t):
+			final = t
+			break
+	if final <= tramo:
+		return
+	var radio := float(c.get("radio", 0.30))
+	var alto := float(c.get("altura_m", 1.7))
+	var lado := 1.0 if int(c.id) % 2 == 0 else -1.0
+	var desvio := DesvioLocal.buscar(grafo, c.posicion, ruta[final], alto, radio, vehiculos, lado)
+	if desvio.size() >= 2:
+		c.desvio_local = desvio
+		c.indice_desvio = 1
+		c.tramo_retorno = final
+		c.progreso_dist = INF
+		recuperaciones_atasco_totales += 1
+
+
+func _seguir_desvio(c: Dictionary) -> bool:
+	var indice := int(c.get("indice_desvio", 0))
+	if indice <= 0:
+		return false
+	var desvio: PackedVector3Array = c.desvio_local
+	var delta := desvio[indice] - (c.posicion as Vector3)
+	delta.y = 0.0
+	if delta.length_squared() < 0.0144:
+		indice += 1
+		c.progreso_dist = INF
+		if indice >= desvio.size():
+			c.indice_tramo = int(c.tramo_retorno)
+			c.indice_desvio = 0
+			c.vel_deseada = Vector3.ZERO
+			var ruta: PackedVector3Array = c.ruta
+			if int(c.indice_tramo) >= ruta.size() - 1:
+				_al_llegar_destino(c)
+			return true
+		c.indice_desvio = indice
+		delta = desvio[indice] - (c.posicion as Vector3)
+		delta.y = 0.0
+	c.vel_deseada = delta.normalized() * minf(float(c.velocidad_base), maxf(0.32, delta.length() * 3.0))
+	return true
+
+
+func _reconsiderar_cruce(c: Dictionary, cruce_id: String) -> void:
+	if float(c.tiempo_espera) < umbrales_recuperacion.w or bool(c.ruta_en_cola):
+		return
+	if str(c.motivo_estado) == "semaforo_rojo_peatonal":
+		return
+	c.cruce_evitado = cruce_id
+	c.vence_bloqueo = _tiempo_sim_local + 30.0
+	c.tiempo_espera = 0.0
+	replanificaciones_totales += 1
+	_solicitar_ruta(c, ColaRutas.PRIO_NORMAL)
+
+
+func _reemplazar_destino_bloqueado(c: Dictionary) -> void:
+	if not bool(c.destino_explicito):
+		_liberar_reserva_paradero(c)
+		var dest := _elegir_destino_para(c)
+		c.destino = dest.pos
+		c.destino_tipo = dest.tipo
+		c.paradero_objetivo = dest.get("paradero_id", "")
+		c.slot_objetivo = int(dest.get("slot", -1))
+		c.tiempo_sin_progreso = 0.0
+	c.estado = "BLOQUEADO"
+	c.tiempo_espera = 0.0
+	c.vel_deseada = Vector3.ZERO
+	c.indice_desvio = 0
+	c.motivo_estado = "destino_temporalmente_bloqueado"
 
 
 func _sincronizar_visual(c: Dictionary, vel: Vector3, _dt: float) -> void:
@@ -688,6 +846,8 @@ func _encolar_cambios_lod(camara: Camera3D) -> void:
 		var lod_act := int(c.lod_actual)
 		conteo_lods[clampi(lod_act, 0, 2)] += 1
 
+		if str(c.estado) == "CONTROL_MANUAL":
+			continue
 		var metrica := orto_size if es_orto else cam_pos.distance_to(c.posicion)
 		var nuevo_lod := lod_act
 		if lod_act == 0:
@@ -735,10 +895,10 @@ func _procesar_cola_lod() -> void:
 		var nodo: Node3D = _nodos_humano.get(cid)
 		if nodo == null or not is_instance_valid(nodo):
 			continue
-		for c: Dictionary in ciudadanos:
-			if int(c.id) == cid:
-				c.lod_actual = lod_objetivo
-				break
+		var c := obtener_ciudadano(cid)
+		if c.is_empty() or str(c.estado) == "CONTROL_MANUAL":
+			continue
+		c.lod_actual = lod_objetivo
 		nodo.call("establecer_lod", lod_objetivo)
 		procesados += 1
 	cambios_lod_ultimo_cuadro = procesados
@@ -751,7 +911,8 @@ func _actualizar_capsulas() -> void:
 	for i in ciudadanos.size():
 		var c: Dictionary = ciudadanos[i]
 		var pos: Vector3 = c.posicion
-		var t := Transform3D(Basis.IDENTITY, pos + Vector3(0.0, 0.85, 0.0))
+		var escala := Vector3.ZERO if str(c.estado) == "CONTROL_MANUAL" else Vector3.ONE
+		var t := Transform3D(Basis.from_scale(escala), pos + Vector3(0.0, 0.85, 0.0))
 		_mmi_capsulas.multimesh.set_instance_transform(i, t)
 		_mmi_capsulas.multimesh.set_instance_color(i, _color_estado(str(c.estado)))
 
@@ -764,6 +925,7 @@ func _generar_lote(cantidad: int) -> void:
 		_siguiente_id += 1
 		var c := _crear_registro_ciudadano(idx_id)
 		ciudadanos.append(c)
+		_ciudadanos_por_id[idx_id] = c
 		if usar_humanos_v1:
 			_crear_nodo_humano(c)
 		_solicitar_ruta(c, ColaRutas.PRIO_BAJA)
@@ -874,6 +1036,7 @@ func _crear_nodo_humano(c: Dictionary) -> void:
 
 func _liberar_ciudadano(c: Dictionary) -> void:
 	var cid := int(c.id)
+	_ciudadanos_por_id.erase(cid)
 	cola_rutas.cancelar_agente(cid)
 	_pendientes_lod_map.erase(cid)
 	_liberar_reserva_paradero(c)
@@ -889,45 +1052,54 @@ func _liberar_nodo_humano(cid: int) -> void:
 
 
 func _solicitar_ruta(c: Dictionary, prioridad: int) -> void:
+	if navegacion == null or str(c.estado) == "CONTROL_MANUAL" or bool(c.get("salida_03d", false)):
+		return
 	c.ruta_en_cola = true
+	var opciones := {}
+	if _tiempo_sim_local < float(c.get("vence_bloqueo", 0.0)):
+		opciones["evitar_tramo"] = c.get("tramo_evitado", PackedVector3Array())
+		opciones["evitar_cruce"] = c.get("cruce_evitado", "")
 	var cid := int(c.id)
-	var rev_sol := int(navegacion.call("obtener_revision")) if navegacion != null else 0
 	cola_rutas.encolar(cid, c.posicion, c.destino, func(res: Dictionary) -> void:
 		_aplicar_resultado_ruta(cid, res)
-	, prioridad, {"revision_solicitada": rev_sol})
+	, prioridad, opciones)
 
 
 func _aplicar_resultado_ruta(cid: int, res: Dictionary) -> void:
-	var rev_actual := int(navegacion.call("obtener_revision")) if navegacion != null else 0
-	for c: Dictionary in ciudadanos:
-		if int(c.id) != cid:
-			continue
-		c.ruta_en_cola = false
-		var rev_res := int(res.get("revision", 0))
-		# Rechazar rutas obsoletas cuya revisión ya fue superada por una edición urbana.
-		if rev_res < rev_actual and rev_actual > 0:
-			_solicitar_ruta(c, ColaRutas.PRIO_ALTA)
-			return
-		c.revision_ruta = rev_res
-		var cruces_map := {}
-		if bool(res.get("ok", false)):
-			c.ruta = res.get("puntos", PackedVector3Array())
-			c.indice_tramo = 0
-			c.rodeo_insertado = false
-			c.progreso_dist = INF
-			c.tiempo_sin_progreso = 0.0
-			for ci: Dictionary in res.get("cruces_en_ruta", []):
-				cruces_map[int(ci.get("indice_entrada", -1))] = str(ci.get("cruce_id", ""))
-			c.cruces_por_tramo = cruces_map
-			if str(c.estado) != "CRUZANDO":
-				c.estado = "CAMINANDO"
-				c.motivo_estado = ""
-		else:
-			c.ruta = PackedVector3Array()
-			c.cruces_por_tramo = {}
-			c.estado = "BLOQUEADO"
-			c.motivo_estado = str(res.get("motivo", "sin_ruta"))
+	var c := obtener_ciudadano(cid)
+	if c.is_empty() or str(c.estado) == "CONTROL_MANUAL":
 		return
+	c.ruta_en_cola = false
+	var rev_actual := int(navegacion.call("obtener_revision")) if navegacion != null else 0
+	var rev_res := int(res.get("revision", 0))
+	if rev_res < rev_actual and rev_actual > 0:
+		_solicitar_ruta(c, ColaRutas.PRIO_ALTA)
+		return
+	c.revision_ruta = rev_res
+	c.indice_desvio = 0
+	var cruces_map := {}
+	if bool(res.get("ok", false)):
+		var ruta: PackedVector3Array = res.get("puntos", PackedVector3Array())
+		var origen: Vector3 = c.posicion
+		var desplazamiento := 0
+		if not ruta.is_empty() and origen.distance_to(ruta[0]) > 0.4:
+			ruta.insert(0, origen)
+			desplazamiento = 1
+		c.ruta = ruta
+		c.indice_tramo = 0
+		c.rodeo_insertado = false
+		c.progreso_dist = INF
+		for ci: Dictionary in res.get("cruces_en_ruta", []):
+			cruces_map[int(ci.get("indice_entrada", -1)) + desplazamiento] = str(ci.get("cruce_id", ""))
+		c.cruces_por_tramo = cruces_map
+		if str(c.estado) != "CRUZANDO":
+			c.estado = "CAMINANDO"
+			c.motivo_estado = ""
+	else:
+		c.ruta = PackedVector3Array()
+		c.cruces_por_tramo = {}
+		c.estado = "BLOQUEADO"
+		c.motivo_estado = str(res.get("motivo", "sin_ruta"))
 
 
 func _recolectar_puntos_mundo(detectar_nuevos: bool = false) -> void:
@@ -1016,10 +1188,112 @@ func _liberar_reserva_paradero(c: Dictionary) -> void:
 			_reservas_paradero.erase(k)
 
 
-func obtener_ciudadano(indice: int) -> Dictionary:
+## Contrato 03D: las operaciones de control reciben un ID, no un indice de lista.
+func obtener_ciudadano(id: int) -> Dictionary:
+	return _ciudadanos_por_id.get(id, {})
+
+
+func obtener_ciudadano_por_indice(indice: int) -> Dictionary:
 	if indice < 0 or indice >= ciudadanos.size():
 		return {}
 	return ciudadanos[indice]
+
+
+func esta_en_control_manual(id: int) -> bool:
+	return str(obtener_ciudadano(id).get("estado", "")) == "CONTROL_MANUAL"
+
+
+func obtener_visual_ciudadano(id: int) -> Node3D:
+	var nodo: Node3D = _nodos_humano.get(id)
+	return nodo if is_instance_valid(nodo) else null
+
+
+func solicitar_control_manual(id: int) -> bool:
+	var c := obtener_ciudadano(id)
+	if c.is_empty() or esta_en_control_manual(id):
+		return false
+	cola_rutas.cancelar_agente(id)
+	_pendientes_lod_map.erase(id)
+	_liberar_reserva_paradero(c)
+	c.paradero_objetivo = ""
+	c.slot_objetivo = -1
+	c.ruta_en_cola = false
+	c.estado = "CONTROL_MANUAL"
+	c.indice_desvio = 0
+	c.salida_03d = false
+	c.motivo_estado = "control_jugador"
+	c.cruce_actual_id = ""
+	c.velocidad = Vector3.ZERO
+	c.vel_deseada = Vector3.ZERO
+	c.lod_actual = 0
+	var nodo := obtener_visual_ciudadano(id)
+	if nodo == null:
+		_crear_nodo_humano(c)
+		nodo = obtener_visual_ciudadano(id)
+	nodo.visible = true
+	nodo.call("establecer_lod", 0)
+	nodo.call("establecer_accion", &"quieto")
+	nodo.call("establecer_movimiento", Vector3.ZERO, c.direccion)
+	return true
+
+
+func actualizar_control_manual(
+	id: int, posicion: Vector3, velocidad: Vector3, direccion: Vector3, accion: StringName
+) -> void:
+	if not esta_en_control_manual(id):
+		return
+	var c := obtener_ciudadano(id)
+	c.posicion = posicion
+	c.velocidad = velocidad
+	c.vel_deseada = velocidad
+	var dir_xz := Vector3(direccion.x, 0.0, direccion.z)
+	if dir_xz.length_squared() > 0.0001:
+		c.direccion = dir_xz.normalized()
+	var nodo := obtener_visual_ciudadano(id)
+	if nodo != null:
+		nodo.global_position = posicion
+		nodo.call("establecer_accion", accion)
+		nodo.call("establecer_movimiento", velocidad, c.direccion)
+
+
+func liberar_control_manual(id: int, puntos_salida_previos: PackedVector3Array = PackedVector3Array()) -> bool:
+	if not esta_en_control_manual(id):
+		return false
+	var c := obtener_ciudadano(id)
+	c.estado = "CAMINANDO"
+	c.motivo_estado = ""
+	c.velocidad = Vector3.ZERO
+	c.vel_deseada = Vector3.ZERO
+	c.tiempo_espera = 0.0
+	c.progreso_dist = INF
+	c.nivel_recuperacion = 0
+	c.tiempo_sin_progreso = 0.0
+	c.tiempo_inmovil = 0.0
+	c.ruta = PackedVector3Array()
+	c.cruces_por_tramo = {}
+	c.indice_tramo = 0
+	c.revision_ruta = int(navegacion.call("obtener_revision")) if navegacion != null else 0
+	var nodo := obtener_visual_ciudadano(id)
+	if nodo != null:
+		nodo.visible = usar_humanos_v1
+		nodo.call("establecer_accion", &"quieto")
+		nodo.call("establecer_movimiento", Vector3.ZERO, c.direccion)
+	var dest := _elegir_destino_para(c, true)
+	c.destino = dest.pos
+	c.destino_tipo = dest.tipo
+	c.destino_explicito = false
+	c.paradero_objetivo = dest.get("paradero_id", "")
+	c.slot_objetivo = int(dest.get("slot", -1))
+	var posicion: Vector3 = c.posicion
+	if puntos_salida_previos.size() >= 2 and posicion.distance_to(puntos_salida_previos[0]) < 0.75:
+		var salida := puntos_salida_previos.duplicate()
+		salida[0] = posicion
+		c.ruta = salida
+		c.salida_03d = true
+	else:
+		c.salida_03d = false
+		_solicitar_ruta(c, ColaRutas.PRIO_ALTA)
+	return true
 
 
 func obtener_metricas() -> Dictionary:
@@ -1053,6 +1327,8 @@ func obtener_metricas() -> Dictionary:
 		"recuperaciones_atasco": recuperaciones_atasco_totales,
 		"tiempo_max_espera_s": snappedf(tiempo_max_espera_s, 0.01),
 		"replanificaciones": replanificaciones_totales,
+		"destinos_alcanzados": destinos_alcanzados,
+		"tiempo_recuperacion_prom_s": _tiempo_recuperacion_total / float(maxi(1, _atascos_resueltos)),
 		"tiempo_paso_ms": snappedf(tiempo_paso_ms, 0.01),
 		"tiempo_lod_ms": snappedf(tiempo_anim_lod_ms, 0.01),
 		"tiempo_construccion_modelos_ms": snappedf(tiempo_construccion_modelos_ms, 0.01),

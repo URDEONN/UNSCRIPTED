@@ -5,6 +5,7 @@ class_name AdaptadorPeatonal
 ## consumido por NavegacionPeatonal sin duplicar geometría urbana ni modificar sistemas
 ## compartidos.
 
+const ComarcaPeatonal := preload("res://world/generation/comarca.gd")
 const Ciudad = preload("res://simulation/urbanismo/ciudad.gd")
 const CatEdif = preload("res://simulation/urbanismo/catalogo_edificios.gd")
 const ControlTrafico = preload("res://simulation/urbanismo/control_trafico.gd")
@@ -79,6 +80,9 @@ func extraer_desde_ciudad(
 		"revision_mundo": int(ciudad.revision),
 		"tiempo_sim": tiempo_sim,
 		"altura_fn": altura_fn,
+		"limites_terreno": Rect2(
+			Vector2.ONE * (-ComarcaPeatonal.RADIO), Vector2.ONE * (ComarcaPeatonal.RADIO * 2)
+		),
 		"vias": [],
 		"nodos_viales": {},
 		"brazos_por_nodo": {},

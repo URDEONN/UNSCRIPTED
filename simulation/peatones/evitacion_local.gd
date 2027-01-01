@@ -18,6 +18,9 @@ const RADIO_PREDICCION_M := 3.2
 var permitir_terreno_lateral: bool = true
 var margen_terreno_lateral_m: float = 0.85
 
+const CELDA_VEHICULOS := 12.0
+
+var _vehiculos_por_celda: Dictionary = {}
 var _rejilla: Dictionary = {} # Vector2i -> Array[int]
 
 # Métricas verificables del último paso
@@ -30,10 +33,12 @@ func resolver_paso(
 	agentes: Array,
 	grafo: RefCounted = null,
 	vehiculos: Array = [],
-	tiempo_sim: float = 0.0
+	tiempo_sim: float = 0.0,
+	dt: float = 0.0
 ) -> Array[Vector3]:
 	var t0 := Time.get_ticks_usec()
 	_rejilla.clear()
+	_indexar_vehiculos(vehiculos, dt)
 	separacion_minima_m = INF
 	solapamientos_importantes = 0
 
@@ -147,15 +152,7 @@ func resolver_paso(
 		if v_cand.length() > rapidez_des * 1.15:
 			v_cand = v_cand.normalized() * (rapidez_des * 1.15)
 
-		# Filtrar solo vehículos realmente cercanos (< 7 m) para evitar comprobaciones globales.
-		var vehs_cerca: Array = []
-		for v_v: Variant in vehiculos:
-			if v_v is Dictionary:
-				var vp3: Vector3 = (v_v as Dictionary).get("posicion", Vector3.ZERO)
-				var dx_v := vp3.x - pa.x
-				var dz_v := vp3.z - pa.y
-				if dx_v * dx_v + dz_v * dz_v <= 49.0:
-					vehs_cerca.append(v_v)
+		var vehs_cerca := vehiculos_cercanos(a.posicion)
 
 		# Verificar seguridad del paso futuro solo cuando hay desvío lateral/repulsión o vehículo cercano.
 		var hay_desvio := absf(empuje_lat) > 0.14 or repulsa.length_squared() > 0.04 or not vehs_cerca.is_empty()
@@ -167,6 +164,34 @@ func resolver_paso(
 
 	tiempo_calculo_ms = float(Time.get_ticks_usec() - t0) / 1000.0
 	return salidas
+
+
+func _indexar_vehiculos(vehiculos: Array, dt: float) -> void:
+	_vehiculos_por_celda.clear()
+	for valor: Variant in vehiculos:
+		if not (valor is Dictionary):
+			continue
+		var vehiculo: Dictionary = valor
+		var p: Vector3 = vehiculo.get("posicion", Vector3.ZERO)
+		var velocidad: Vector3 = vehiculo.get("velocidad", Vector3.ZERO)
+		var tam := Vector2(float(vehiculo.get("largo", 4.8)), float(vehiculo.get("ancho", 2.05)))
+		var radio := maxf(7.0, tam.length() * 0.5 + 2.0) + velocidad.length() * dt
+		var desde := _celda_vehiculo(p.x - radio, p.z - radio)
+		var hasta := _celda_vehiculo(p.x + radio, p.z + radio)
+		for z in range(desde.y, hasta.y + 1):
+			for x in range(desde.x, hasta.x + 1):
+				var clave := Vector2i(x, z)
+				if not _vehiculos_por_celda.has(clave):
+					_vehiculos_por_celda[clave] = []
+				(_vehiculos_por_celda[clave] as Array).append(vehiculo)
+
+
+func vehiculos_cercanos(posicion: Vector3) -> Array:
+	return _vehiculos_por_celda.get(_celda_vehiculo(posicion.x, posicion.z), [])
+
+
+static func _celda_vehiculo(x: float, z: float) -> Vector2i:
+	return Vector2i(floori(x / CELDA_VEHICULOS), floori(z / CELDA_VEHICULOS))
 
 
 func _asegurar_velocidad(
@@ -205,7 +230,7 @@ func _punto_valido(p2: Vector2, cruzando: bool, grafo: RefCounted, vehiculos: Ar
 	if grafo != null:
 		if not cruzando and grafo._punto_en_alguna_calzada(p2, 0.16):
 			return false
-		if grafo._punto_obstruido(p2, -1):
+		if grafo.punto_obstruido_peaton(p2):
 			return false
 	return true
 
