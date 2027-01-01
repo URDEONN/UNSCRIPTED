@@ -16,7 +16,7 @@ const PERFIL = preload("res://rendering/humanos_v1/perfil_humano.gd")
 const CONSTR = preload("res://rendering/humanos_v1/constructor_humano.gd")
 const ANIM = preload("res://rendering/humanos_v1/animacion_humana.gd")
 
-const ACCIONES := [&"quieto", &"caminar", &"correr", &"sentado", &"conducir", &"esperar", &"panico", &"caido"]
+const ACCIONES := [&"quieto", &"caminar", &"correr", &"sentado", &"conducir", &"esperar", &"observar", &"panico", &"caido"]
 
 var _perfil: Dictionary = {}
 var _accion: StringName = &"quieto"
@@ -24,11 +24,17 @@ var _lod: int = 0
 var _visual: Node3D = null          # hijo que recibe yaw/orientación
 var _esq: Dictionary = {}          # {nodo, huesos, ...} cuando hay esqueleto
 var _skel: Skeleton3D = null
-var _fase: float = 0.0              # ciclo de marcha en radianes
+var _fase: float = 0.0              # ciclo de marcha en vueltas
+var _vel_paso: float = 0.0
+var _carrera: float = 0.0
+var _gradiente_suelo := Vector3.ZERO
+var _posicion_paso := Vector3.ZERO
+var _duracion_transicion: float = 0.0
+var _origen_transicion: Array[Transform3D] = []
 var _tiempo: float = 0.0
 var _acum_anim: float = 0.0         # acumulador: animación a 30 Hz
 var _velocidad: Vector3 = Vector3.ZERO
-var _direccion: Vector3 = Vector3.FORWARD * -1.0
+var _direccion: Vector3 = Vector3.FORWARD
 var _yaw_actual: float = 0.0
 var _giro_inicializado: bool = false
 var _firma_config: String = ""
@@ -52,6 +58,12 @@ func configurar(datos: Dictionary) -> void:
 	_firma_config = firma
 	_accion = &"quieto"
 	_fase = 0.0
+	_vel_paso = 0.0
+	_carrera = 0.0
+	_gradiente_suelo = Vector3.ZERO
+	_posicion_paso = global_position if is_inside_tree() else position
+	_duracion_transicion = 0.0
+	_origen_transicion.clear()
 	if datos.has("lod"):
 		_lod = clampi(int(datos.get("lod", 0)), 0, 2)
 	if reconstruir:
@@ -65,12 +77,17 @@ func establecer_movimiento(velocidad: Vector3, direccion: Vector3) -> void:
 
 
 func establecer_accion(accion: StringName) -> void:
-	if _accion == accion:
+	var nueva := accion if ACCIONES.has(accion) else &"quieto"
+	if _accion == nueva:
 		return
-	_accion = accion if ACCIONES.has(accion) else &"quieto"
-	# Reinicia el ciclo al cambiar a un estado con zancada para evitar saltos.
-	if _accion == &"caminar" or _accion == &"correr" or _accion == &"panico":
-		_fase = 0.0
+	# Caminar, correr y detenerse comparten fase. Una pose especial, como
+	# sentarse, nace de la pose visible actual aunque interrumpa otra transici?n.
+	if _skel != null and _lod < 2 and not (ANIM.tiene_apoyo(_accion) and ANIM.tiene_apoyo(nueva)):
+		_origen_transicion.clear()
+		for idx in _skel.get_bone_count():
+			_origen_transicion.append(_skel.get_bone_pose(idx))
+		_duracion_transicion = 0.22
+	_accion = nueva
 
 
 func establecer_lod(nivel: int) -> void:
@@ -156,33 +173,58 @@ func _contar_tris(m: Mesh) -> int:
 func _process(delta: float) -> void:
 	var dt_sim := delta * _escala_tiempo
 	_tiempo += dt_sim
-	# LOD2 es malla estática fusionada (esqueleto oculto): no animar huesos.
-	# El resto se actualiza a ~30 Hz escalado al tiempo de simulación.
-	if _skel != null and is_instance_valid(_skel) and _lod < 2 and dt_sim > 0.0:
+	if dt_sim <= 0.0:
+		return
+	_actualizar_orientacion(dt_sim)
+	# Mantener el coste por distancia. LOD intermedio reutiliza la misma
+	# soluci?n sin actualizar tantas veces y LOD est?tico no escribe huesos.
+	if _skel != null and _lod < 2 and is_visible_in_tree():
 		_acum_anim = minf(_acum_anim + dt_sim, 0.25)
-		if _acum_anim >= 1.0 / 30.0:
+		var intervalo := (1.0 / 30.0) if _lod == 0 else (1.0 / 18.0)
+		if _acum_anim >= intervalo:
 			_actualizar_animacion(_acum_anim)
 			_acum_anim = 0.0
-	if dt_sim > 0.0:
-		_actualizar_orientacion(dt_sim)
 
 
 func _actualizar_animacion(delta: float) -> void:
 	var vel := Vector2(_velocidad.x, _velocidad.z).length()
-	# Avance de fase sincronizado con la velocidad real (m/s -> rad/s).
-	var zancada: float = ANIM.ZANCADA.get(_accion, 0.72)
-	match _accion:
-		&"caminar":
-			_fase += vel * delta / zancada * PI
-		&"correr":
-			_fase += vel * delta / zancada * PI
-		&"panico":
-			_fase += delta * 7.0
-	if _fase > TAU * 4.0:
-		_fase = fmod(_fase, TAU)
-	# En "sentado"/"conducir"/"caido" el cuerpo raíz se reposa; las acciones
-	# especiales de suelo se asumen manejadas por la pose de huesos.
-	ANIM.aplicar(_skel, _esq.get("huesos", {}), _perfil, _accion, _fase, _tiempo, vel)
+	var apoyado := ANIM.tiene_apoyo(_accion)
+	var vel_objetivo := vel if apoyado else 0.0
+	_vel_paso = move_toward(_vel_paso, vel_objetivo, delta * (9.0 if vel_objetivo > _vel_paso else 6.0))
+	var carrera_objetivo := smoothstep(2.0, 2.9, _vel_paso)
+	if _accion == &"correr":
+		carrera_objetivo = smoothstep(1.55, 2.50, _vel_paso)
+	_carrera = move_toward(_carrera, carrera_objetivo, delta * 4.0)
+	var rig: Dictionary = _esq.esq
+	var paso := ANIM.longitud_paso(_vel_paso, _carrera, float(rig.H))
+	if apoyado:
+		# Una orden brusca no adelanta varios pasos mientras a?n est?
+		# entrando la pose de carrera. En r?gimen, ambas velocidades coinciden.
+		var avance := minf(vel_objetivo, _vel_paso)
+		_fase = fposmod(_fase + avance * delta / maxf(0.18, 2.0 * paso), 1.0)
+	var pendiente := _estimar_pendiente(delta)
+	_duracion_transicion = maxf(0.0, _duracion_transicion - delta)
+	var mezcla := smoothstep(0.0, 0.22, 0.22 - _duracion_transicion)
+	ANIM.aplicar(_skel, rig, _perfil, _accion, _fase, _tiempo, _vel_paso, _carrera,
+		pendiente, _origen_transicion, mezcla)
+
+
+## Aproxima un plano tangente a partir del desplazamiento visual real. La
+## autoridad externa conserva la cota del cuerpo. No se a?aden rayos por NPC.
+func _estimar_pendiente(delta: float) -> float:
+	var posicion := global_position if is_inside_tree() else position
+	var desplazamiento := posicion - _posicion_paso
+	_posicion_paso = posicion
+	var horizontal := Vector3(desplazamiento.x, 0.0, desplazamiento.z)
+	if horizontal.length_squared() > 0.000009:
+		var gradiente := Vector3.ZERO
+		if horizontal.length() <= maxf(0.65, delta * 6.0) and absf(desplazamiento.y) < 0.35:
+			gradiente = horizontal.normalized() * clampf(desplazamiento.y / horizontal.length(), -0.55, 0.55)
+		_gradiente_suelo = _gradiente_suelo.lerp(gradiente, minf(1.0, delta * 12.0))
+	elif absf(desplazamiento.y) >= 0.35:
+		_gradiente_suelo = Vector3.ZERO
+	var base_visual := _visual.global_basis if is_inside_tree() else _visual.basis
+	return base_visual.z.normalized().dot(_gradiente_suelo)
 
 
 func _actualizar_orientacion(delta: float) -> void:
@@ -200,7 +242,7 @@ func _actualizar_orientacion(delta: float) -> void:
 			else:
 				# Interpolación angular más corta.
 				var dif := wrapf(deseado - _yaw_actual, -PI, PI)
-				_yaw_actual += dif * minf(1.0, delta * 10.0)
+				_yaw_actual += clampf(dif * minf(1.0, delta * 10.0), -5.6 * delta, 5.6 * delta)
 	if _visual != null and is_instance_valid(_visual):
 		_visual.rotation.y = _yaw_actual
 
