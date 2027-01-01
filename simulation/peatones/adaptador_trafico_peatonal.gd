@@ -86,9 +86,16 @@ func actualizar(
 			else:
 				fwd = Vector3.FORWARD
 
-			var rapidez := float(v.velocidad)
+			var velocidad := fwd * float(v.velocidad)
 			if es_jugador and "conductor" in trafico and trafico.conductor != null and "velocidad" in trafico.conductor:
-				rapidez = absf(float(trafico.conductor.velocidad))
+				var valor: Variant = trafico.conductor.velocidad
+				if valor is Vector2:
+					velocidad = Vector3(valor.x, 0.0, valor.y)
+				elif valor is Vector3:
+					velocidad = Vector3(valor.x, 0.0, valor.z)
+				elif valor is float or valor is int:
+					velocidad = fwd * float(valor)
+			var rapidez := velocidad.length()
 
 			var tipo_v := int(v.tipo)
 			var largo := float(largos[tipo_v]) if (tipo_v >= 0 and tipo_v < largos.size()) else 4.8
@@ -98,7 +105,7 @@ func actualizar(
 				"id": vid,
 				"posicion": pos,
 				"direccion": fwd,
-				"velocidad": fwd * rapidez,
+				"velocidad": velocidad,
 				"rapidez": rapidez,
 				"largo": largo,
 				"ancho": ancho,

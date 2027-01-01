@@ -391,7 +391,10 @@ func _preparar_deseo(
 			var rodeo := CoordinadorCruces.evaluar_rodeo_vehiculo(
 				cruce_info, veh_bloqueando, c.posicion, ruta[idx + 1], vehiculos_activos
 			)
-			if bool(rodeo.get("ok", false)) and not bool(c.get("rodeo_insertado", false)):
+			if (
+				bool(ev.get("semaforo_ok", true)) and puede_coord
+				and bool(rodeo.get("ok", false)) and not bool(c.get("rodeo_insertado", false))
+			):
 				var p_rodeo: Vector3 = rodeo.punto_rodeo
 				var nueva_ruta := PackedVector3Array()
 				for k in range(idx + 1):
@@ -399,6 +402,13 @@ func _preparar_deseo(
 				nueva_ruta.append(p_rodeo)
 				for k in range(idx + 1, ruta.size()):
 					nueva_ruta.append(ruta[k])
+				var indices_reubicados := {}
+				for anterior: int in cruces:
+					var reubicado := anterior + 1 if anterior > idx else anterior
+					indices_reubicados[reubicado] = cruces[anterior]
+				indices_reubicados[idx + 1] = cid
+				cruces = indices_reubicados
+				c.cruces_por_tramo = cruces
 				c.ruta = nueva_ruta
 				c.rodeo_insertado = true
 				c.estado = "CRUZANDO"
@@ -442,13 +452,17 @@ func _preparar_deseo(
 		c.tiempo_sin_progreso = 0.0
 		c.nivel_recuperacion = 0
 		if str(c.estado) == "CRUZANDO":
-			if not cruces.has(int(c.indice_tramo)):
+			if str(cruces.get(int(c.indice_tramo), "")) != str(c.cruce_actual_id):
 				c.cruce_actual_id = ""
 				c.rodeo_insertado = false
 				c.estado = "CAMINANDO"
 				c.motivo_estado = ""
 		if int(c.indice_tramo) >= ruta.size() - 1:
 			_al_llegar_destino(c)
+			return
+		if cruces.has(int(c.indice_tramo)) and str(c.estado) != "CRUZANDO":
+			c.vel_deseada = Vector3.ZERO
+			c.velocidad = Vector3.ZERO
 			return
 		objetivo = ruta[int(c.indice_tramo) + 1]
 		delta = objetivo - p_actual
@@ -510,26 +524,38 @@ func _integrar_movimiento(
 	dt: float
 ) -> void:
 	var v_act: Vector3 = c.velocidad
+	if str(c.estado) == "ESPERANDO_CRUCE":
+		v_act = Vector3.ZERO
 	var tasa := ACEL_M_S2 if vel_objetivo.length_squared() > v_act.length_squared() else DECEL_M_S2
 	v_act = v_act.move_toward(vel_objetivo, tasa * dt)
 
 	var pos: Vector3 = c.posicion
 	var rapidez := Vector2(v_act.x, v_act.z).length()
 	var paso_aplicado := false
+	c.obstaculo_detectado = ""
 	if rapidez > 0.03:
 		var cand := pos + Vector3(v_act.x, 0.0, v_act.z) * dt
-		# Barrera física estricta: nunca entrar a la carrocería de un vehículo (F07).
-		var invade_veh := false
-		var cand2 := Vector2(cand.x, cand.z)
-		for vv: Variant in vehiculos_activos:
-			if vv is Dictionary and CoordinadorCruces.punto_en_vehiculo(cand2, vv as Dictionary, 0.25):
-				invade_veh = true
-				break
-		if invade_veh:
+		var altura_cuerpo := float(c.get("altura_m", 1.7))
+		var radio_cuerpo := float(c.get("radio", 0.30))
+		var motivo := ""
+		if grafo != null:
+			cand.y = grafo._altura(cand.x, cand.z)
+			var cota_origen: float = grafo._altura(pos.x, pos.z)
+			if absf(cand.y - cota_origen) > maxf(0.025, rapidez * dt * 0.47):
+				motivo = "pendiente"
+			else:
+				motivo = grafo.detectar_solido_en_paso(pos, cand, altura_cuerpo, radio_cuerpo)
+		if motivo.is_empty():
+			var vehiculo := CoordinadorCruces.segmento_cruza_vehiculo(
+				Vector2(pos.x, pos.z), Vector2(cand.x, cand.z),
+				vehiculos_activos, radio_cuerpo, dt
+			)
+			if not vehiculo.is_empty():
+				motivo = "vehiculo_%s" % str(vehiculo.get("id", "?"))
+		if not motivo.is_empty():
+			c.obstaculo_detectado = motivo
 			v_act = Vector3.ZERO
 		else:
-			if grafo != null:
-				cand.y = grafo._altura(cand.x, cand.z)
 			c.posicion = cand
 			c.distancia_recorrida = float(c.distancia_recorrida) + rapidez * dt
 			var dir_n := Vector3(v_act.x, 0.0, v_act.z).normalized()

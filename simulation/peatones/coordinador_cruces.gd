@@ -14,6 +14,8 @@ class_name CoordinadorCruces
 ## - Gestión de turnos para evitar inanición vehicular ante flujo continuo peatonal.
 ## - Nunca frena ni controla el vehículo conducido manualmente por el jugador.
 
+const BarridoPeatonal := preload("res://simulation/peatones/barrido_peatonal.gd")
+
 const EST_LIBRE := "LIBRE"
 const EST_VEH_APROX := "VEHICULO_APROXIMANDO"
 const EST_VEH_DESPEJANDO := "VEHICULO_DESPEJANDO"
@@ -92,17 +94,32 @@ static func punto_en_vehiculo(p2: Vector2, snap: Dictionary, margen: float = MAR
 
 
 ## Comprueba si un segmento 2D atraviesa la huella física de algún vehículo.
-static func segmento_cruza_vehiculo(a: Vector2, b: Vector2, vehiculos: Array, margen: float = MARGEN_CARROCERIA_M) -> Dictionary:
-	var dist := a.distance_to(b)
-	var pasos := maxi(2, ceili(dist / 0.6))
-	for v_v: Variant in vehiculos:
-		if not (v_v is Dictionary):
+static func segmento_cruza_vehiculo(
+	a: Vector2,
+	b: Vector2,
+	vehiculos: Array,
+	margen: float = MARGEN_CARROCERIA_M,
+	dt: float = 0.0
+) -> Dictionary:
+	for dato: Variant in vehiculos:
+		if not (dato is Dictionary):
 			continue
-		var v: Dictionary = v_v
-		for i in range(pasos + 1):
-			var p := a.lerp(b, float(i) / float(pasos))
-			if punto_en_vehiculo(p, v, margen):
-				return v
+		var v: Dictionary = dato
+		var pos: Vector3 = v.get("posicion", Vector3.ZERO)
+		var dir: Vector3 = v.get("direccion", Vector3.FORWARD)
+		var eje := Vector2(dir.x, dir.z).normalized()
+		if eje.is_zero_approx():
+			eje = Vector2.RIGHT
+		var centro := Vector2(pos.x, pos.z)
+		var vel: Vector3 = v.get("velocidad", Vector3.ZERO)
+		var avance := Vector2(vel.x, vel.z) * dt
+		var mitad := Vector2(float(v.get("largo", 4.8)), float(v.get("ancho", 2.05))) * 0.5
+		var radio := mitad.length() + margen
+		var b_relativo := b - avance
+		if Geometry2D.get_closest_point_to_segment(centro, a, b_relativo).distance_squared_to(centro) > radio * radio:
+			continue
+		if BarridoPeatonal.intersecta(a, b_relativo, centro, eje, mitad, margen):
+			return v
 	return {}
 
 

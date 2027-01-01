@@ -6,6 +6,7 @@ class_name GrafoPeatonal
 ## - Rejilla espacial para proyección O(1), bloqueos dinámicos AABB y actualizaciones regionales.
 ## - A* con montículo binario (PackedInt32Array / PackedFloat32Array).
 
+const BarridoPeatonal := preload("res://simulation/peatones/barrido_peatonal.gd")
 const Trazado = preload("res://world/urbanismo/vial_02e/trazado.gd")
 
 const CELDA_ESPACIAL := 12.0
@@ -31,6 +32,7 @@ var accesos_por_edificio: Dictionary = {}
 var paraderos: Array[Dictionary] = []
 var portones_por_id: Dictionary = {}
 var obstaculos: Array[Dictionary] = []
+var _solidos_por_celda: Dictionary = {}
 var bloqueos_dinamicos: Dictionary = {} # StringName -> AABB
 var altura_fn: Callable = func(_x: float, _z: float) -> float: return 0.0
 
@@ -48,6 +50,7 @@ func limpiar() -> void:
 	paraderos.clear()
 	portones_por_id.clear()
 	obstaculos.clear()
+	_solidos_por_celda.clear()
 	total_aristas = 0
 
 
@@ -79,6 +82,8 @@ func construir(datos_mundo: Dictionary) -> void:
 	for pa_v: Variant in datos_mundo.get("paraderos", []):
 		if pa_v is Dictionary:
 			paraderos.append(pa_v)
+
+	_indexar_solidos()
 
 	# 1. Construir cadenas de veredas a ambos lados de cada vía compatible.
 	var cadenas_via := {} # "via_id|lado_int" -> Array[Dictionary] {s, nodo_id, pos}
@@ -996,6 +1001,77 @@ func _segmento_cruza_calzada(a: Vector2, b: Vector2, ignorar_via: int) -> bool:
 		if _punto_en_calzada_ajena(p, ignorar_via, -MARGEN_CALZADA_PROHIBIDA):
 			return true
 	return false
+
+
+func _indexar_solidos() -> void:
+	for obs: Dictionary in obstaculos:
+		# Las poses vehiculares vienen del adaptador cada cuadro.
+		if str(obs.get("tipo", "")) in ["vehiculo_estacionado", "porton_cerrado"]:
+			continue
+		_indexar_solido(obs)
+	for id: StringName in portones_por_id:
+		var porton: Dictionary = portones_por_id[id]
+		var a: Vector3 = porton.get("a", Vector3.ZERO)
+		var b: Vector3 = porton.get("b", Vector3.ZERO)
+		var eje := Vector2(b.x - a.x, b.z - a.z)
+		if eje.length_squared() < 0.0001:
+			continue
+		_indexar_solido({
+			"id": id,
+			"tipo": "porton_cerrado",
+			"centro": Vector2(a.x + b.x, a.z + b.z) * 0.5,
+			"eje": eje.normalized(),
+			"mitad": Vector2(float(porton.get("ancho", eje.length())) * 0.5, 0.14),
+			"base": minf(a.y, b.y),
+			"alto": float(porton.get("alto", 1.8)),
+		})
+
+
+func _indexar_solido(obs: Dictionary) -> void:
+	var centro: Vector2 = obs.get("centro", Vector2.ZERO)
+	var mitad: Vector2 = obs.get("mitad", Vector2.ONE)
+	var eje: Vector2 = obs.get("eje", Vector2.RIGHT)
+	var extension := eje.abs() * mitad.x + Vector2(eje.y, eje.x).abs() * mitad.y
+	var desde := _celda(centro - extension)
+	var hasta := _celda(centro + extension)
+	for z in range(desde.y, hasta.y + 1):
+		for x in range(desde.x, hasta.x + 1):
+			var clave := Vector2i(x, z)
+			if not _solidos_por_celda.has(clave):
+				_solidos_por_celda[clave] = []
+			(_solidos_por_celda[clave] as Array).append(obs)
+
+
+## Comprueba la huella barrida contra la geometr?a registrada en el mundo.
+func detectar_solido_en_paso(origen: Vector3, destino: Vector3, alto: float, radio: float) -> String:
+	var a := Vector2(origen.x, origen.z)
+	var b := Vector2(destino.x, destino.z)
+	var extension := Vector2.ONE * radio
+	var desde := _celda(a.min(b) - extension)
+	var hasta := _celda(a.max(b) + extension)
+	var pies := minf(origen.y, destino.y)
+	var cabeza := maxf(origen.y, destino.y) + alto
+	for z in range(desde.y, hasta.y + 1):
+		for x in range(desde.x, hasta.x + 1):
+			for obs: Dictionary in _solidos_por_celda.get(Vector2i(x, z), []):
+				var base := float(obs.get("base", 0.0))
+				if base >= cabeza or base + float(obs.get("alto", 2.0)) <= pies:
+					continue
+				if str(obs.get("tipo", "")) == "porton_cerrado":
+					var porton: Dictionary = portones_por_id.get(StringName(obs.id), {})
+					if bool(porton.get("abierta", false)):
+						continue
+				if BarridoPeatonal.intersecta(a, b, obs.centro, obs.eje, obs.mitad, radio, true):
+					return str(obs.get("id", obs.get("tipo", "solido")))
+	for id: StringName in bloqueos_dinamicos:
+		var box: AABB = bloqueos_dinamicos[id]
+		if box.position.y >= cabeza or box.end.y <= pies:
+			continue
+		var centro := box.get_center()
+		var mitad := Vector2(box.size.x, box.size.z) * 0.5
+		if BarridoPeatonal.intersecta(a, b, Vector2(centro.x, centro.z), Vector2.RIGHT, mitad, radio, true):
+			return str(id)
+	return ""
 
 
 func _punto_obstruido(p: Vector2, ignorar_eid: int) -> bool:
