@@ -23,3 +23,7 @@ Se generan localmente las formas de edificios, cierres, vehículos de calibraci�
 - Encuadre de PreviewLab adaptado de ProtoForge Kit Browser, revisión f72ec64. Licencia MIT junto a la escena en scenes/laboratories.
 - Comparador de capturas de Godot Visual Regression, revisión cd5098e. Licencia MIT en tests/Godot-Visual-Regression-LICENSE.txt.
 - Miniaturas producidas con los generadores de UNSCRIPTED. Las referencias privadas no se distribuyen.
+
+## Sprint 03F
+
+[LimboAI v1.9.0](https://github.com/limbonaut/limboai/releases/tag/v1.9.0), de Serhii Snitsaruk y colaboradores, se incorpora en `addons/limboai` con licencia MIT e iconos de editor. Se conservan `LICENSE.md` y `LOGO_LICENSE.md`. El logotipo de Aleksandra Snitsaruk tiene licencia CC BY 4.0. El manifiesto se limita a Windows x64 y usa los binarios editor y plantilla release del paquete oficial para Godot 4.8. Los ejemplos y sus recursos permanecen en la biblioteca de referencia. [Utility AI 0.2.0](https://github.com/Pennycook/godot-utility-ai), MIT, se consultó como referencia conceptual.

@@ -41,6 +41,11 @@ var _firma_config: String = ""
 var _escala_tiempo: float = 1.0
 var _stats := {"generado_ms": 0.0, "mallas": 0, "triangulos": 0}
 
+# El benchmark habilita este acumulador para todas las instancias.
+static var _medir_poses := false
+static var _tiempo_poses_usec := 0
+static var _cantidad_poses := 0
+
 
 func _ready() -> void:
 	# Permite instanciar sin configurar (p. ej. placeholder) sin romper.
@@ -120,6 +125,17 @@ func estadisticas() -> Dictionary:
 	return _stats.duplicate()
 
 
+func iniciar_perfil_poses() -> void:
+	_tiempo_poses_usec = 0
+	_cantidad_poses = 0
+	_medir_poses = true
+
+
+func terminar_perfil_poses() -> Dictionary:
+	_medir_poses = false
+	return {"tiempo_usec": _tiempo_poses_usec, "poses": _cantidad_poses}
+
+
 func _construir() -> void:
 	var t0 := Time.get_ticks_msec()
 	if _visual != null and is_instance_valid(_visual):
@@ -187,6 +203,7 @@ func _process(delta: float) -> void:
 
 
 func _actualizar_animacion(delta: float) -> void:
+	var inicio := Time.get_ticks_usec() if _medir_poses else 0
 	var vel := Vector2(_velocidad.x, _velocidad.z).length()
 	var apoyado := ANIM.tiene_apoyo(_accion)
 	var vel_objetivo := vel if apoyado else 0.0
@@ -207,6 +224,9 @@ func _actualizar_animacion(delta: float) -> void:
 	var mezcla := smoothstep(0.0, 0.22, 0.22 - _duracion_transicion)
 	ANIM.aplicar(_skel, rig, _perfil, _accion, _fase, _tiempo, _vel_paso, _carrera,
 		pendiente, _origen_transicion, mezcla)
+	if _medir_poses:
+		_tiempo_poses_usec += Time.get_ticks_usec() - inicio
+		_cantidad_poses += 1
 
 
 ## Aproxima un plano tangente a partir del desplazamiento visual real. La

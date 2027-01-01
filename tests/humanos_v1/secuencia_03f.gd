@@ -22,6 +22,7 @@ var _camara: Camera3D
 var _salida := ".local/03f/animaciones"
 var _ciudadanos: Array[Node3D] = []
 var _fallos := 0
+var _grabar_secuencias := false
 
 
 func _initialize() -> void:
@@ -30,6 +31,7 @@ func _initialize() -> void:
 		quit(2)
 		return
 	var args := OS.get_cmdline_user_args()
+	_grabar_secuencias = "--secuencias" in args
 	var indice := args.find("--salida")
 	if indice >= 0 and indice + 1 < args.size():
 		_salida = args[indice + 1]
@@ -81,8 +83,40 @@ func _ejecutar() -> void:
 				push_error("No se pudo guardar captura: " + archivo_cerca)
 				_fallos += 1
 
+	if _grabar_secuencias:
+		await _grabar_marcha(ruta)
 	print("03F_SECUENCIA_RESUMEN etapas=4 vistas=5 modelos=5 fallos=", _fallos)
 	quit(1 if _fallos else 0)
+
+
+func _grabar_marcha(ruta: String) -> void:
+	var camaras := VISTAS.duplicate()
+	camaras.append({"nombre": "cerca", "offset": Vector3(-2.5, 0.15, -2.2), "fov": 38.0})
+	for humano: Node3D in _ciudadanos:
+		humano.establecer_accion(&"caminar")
+		humano.establecer_movimiento(Vector3(0, 0, -1.25), Vector3(0, 0, -1))
+	for vista: Dictionary in camaras:
+		_configurar_vista(vista)
+		_distribuir_frente_a_camara()
+		if vista.nombre == "cerca":
+			for i in _ciudadanos.size():
+				_ciudadanos[i].position = Vector3.ZERO if i == 2 else Vector3(100 + i * 5, 0, 0)
+		var carpeta := ruta.path_join("secuencias").path_join(vista.nombre)
+		DirAccess.make_dir_recursive_absolute(carpeta)
+		await _esperar(24)
+		for cuadro in 20:
+			for tick in 4:
+				var avance := Vector3(0.0, 0.0, -1.25 / 60.0)
+				for humano: Node3D in _ciudadanos:
+					humano.position += avance
+				_camara.position += avance
+				await process_frame
+			await RenderingServer.frame_post_draw
+			var imagen := root.get_texture().get_image()
+			if imagen.is_empty() or imagen.save_png(carpeta.path_join("%03d.png" % cuadro)) != OK:
+				_fallos += 1
+				push_error("No se pudo guardar cuadro %s/%d" % [vista.nombre, cuadro])
+		print("03F_SECUENCIA_OK %s cuadros=20 fps=15" % vista.nombre)
 
 
 func _preparar_escena() -> void:
