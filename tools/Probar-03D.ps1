@@ -13,7 +13,8 @@ param(
         'Validar',
         'Benchmark',
         'Capturas',
-        'Galeria'
+        'Galeria',
+        'Laboratorio3D'
     )]
     [string]$Modo,
     [ValidateSet(0,10,25,50,100,250,500)]
@@ -89,6 +90,10 @@ try {
                 throw "No existe $galeria. Ejecuta primero: .\tools\Probar-03D.ps1 -Modo Capturas"
             }
             Start-Process $galeria
+        }
+        'Laboratorio3D' {
+            Write-Host 'Abriendo Laboratorio 3D de Mobiliario e Interiores (91 objetos procedurales 03E)...'
+            Ejecutar-Godot -Opciones ($opcionesGraficas + @('res://scenes/laboratories/mobiliario_v1/MobiliarioLab.tscn')) -Interactivo -SinPuente
         }
     }
 } finally {

@@ -91,8 +91,8 @@ func _construir_ui() -> void:
 	_pildora_estado = PanelContainer.new()
 	_pildora_estado.add_theme_stylebox_override("panel", _estilo_panel(Color(0.11, 0.12, 0.15, 0.88), Color(0.32, 0.72, 0.86, 0.55)))
 	_pildora_estado.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	_pildora_estado.position = Vector2(-190.0, 14.0)
-	_pildora_estado.custom_minimum_size = Vector2(380.0, 32.0)
+	_pildora_estado.position = Vector2(-215.0, 58.0)
+	_pildora_estado.custom_minimum_size = Vector2(430.0, 32.0)
 	_pildora_estado.visible = false
 	raiz.add_child(_pildora_estado)
 
@@ -331,19 +331,42 @@ func _alternar_corte_isometrico_cercano() -> void:
 		return
 
 	var rural: Node = gestor_control.get("rural")
-	if rural != null and "editor" in rural and rural.editor != null and "ciudad" in rural.editor and "objetos" in rural.editor.ciudad:
+	if rural != null:
 		var cam_a: Variant = rural.get("camara") if "camara" in rural else null
 		var foco: Vector3 = cam_a.foco if (cam_a != null and "foco" in cam_a) else Vector3.ZERO
 		var p2 := Vector2(foco.x, foco.z)
 		var mejor_id := -1
 		var mejor_d := 45.0
-		for o_v: Variant in (rural.editor.ciudad.objetos as Dictionary).values():
-			if o_v is Dictionary and str((o_v as Dictionary).get("clase", "")) == "obra":
-				var o: Dictionary = o_v
-				var d := (o.get("p", Vector2.ZERO) as Vector2).distance_to(p2)
-				if d < mejor_d:
-					mejor_d = d
-					mejor_id = int(o.get("id", -1))
+
+		if "editor" in rural and rural.editor != null and "ciudad" in rural.editor and "objetos" in rural.editor.ciudad:
+			for o_v: Variant in (rural.editor.ciudad.objetos as Dictionary).values():
+				if o_v is Dictionary and str((o_v as Dictionary).get("clase", "")) == "obra":
+					var o: Dictionary = o_v
+					var d := (o.get("p", Vector2.ZERO) as Vector2).distance_to(p2)
+					if d < mejor_d:
+						mejor_d = d
+						mejor_id = int(o.get("id", -1))
+
+		# Comprobar también si hay una vivienda personalizada del builder 02E más cercana al foco
+		var adapt_c: Variant = gestor_interiores.get("adaptador_personalizadas")
+		var mejor_doc_c := ""
+		var mejor_dc := mejor_d
+		if adapt_c != null and "registros" in adapt_c:
+			for did: String in adapt_c.registros:
+				var reg_c: Dictionary = adapt_c.registros[did]
+				var nr_c: Node3D = reg_c.get("nodo_raiz")
+				if nr_c != null and is_instance_valid(nr_c):
+					var dc := Vector2(nr_c.global_position.x, nr_c.global_position.z).distance_to(p2)
+					if dc < mejor_dc:
+						mejor_dc = dc
+						mejor_doc_c = did
+
+		if not mejor_doc_c.is_empty():
+			var reg_sel: Dictionary = adapt_c.registros[mejor_doc_c]
+			var nuevo_corte := not bool(reg_sel.get("corte_activo", false))
+			adapt_c.call("aplicar_corte_isometrico", mejor_doc_c, nuevo_corte, 0)
+			return
+
 		if mejor_id > 0:
 			gestor_interiores.call("inspeccionar_edificio", mejor_id)
 			_refrescar_barra_visibilidad()

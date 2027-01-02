@@ -183,3 +183,8 @@ static func _spec_de(id: StringName, variante := 0, lod := 0) -> Dictionary:
 	# ArrayMesh es un recurso compartible, no se duplica por instancia).
 	_cache_meta[key] = spec
 	return spec
+
+
+static func limpiar_cache() -> void:
+	_cache_meta.clear()
+	MATERIALES.limpiar_cache()

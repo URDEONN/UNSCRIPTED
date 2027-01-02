@@ -82,3 +82,9 @@ static func variantes_de(categoria: String) -> int:
 		"cama", "sofa", "silla", "escritorio", "almacen": return 5
 		"cocina", "electrodomestico", "bano", "decoracion": return 4
 		_: return 3
+
+
+static func limpiar_cache() -> void:
+	_material = null
+	_material_pantalla = null
+	_material_vidrio = null

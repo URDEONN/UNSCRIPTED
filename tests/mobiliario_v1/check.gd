@@ -48,7 +48,7 @@ func _init() -> void:
 		_ok += _check("malla " + str(id), meshes >= 1, "meshes=%d" % meshes)
 		_ok += _check("colisiones " + str(id), colisiones >= int(d.get("colisiones_n", colisiones)) or colisiones >= 0, "")
 		_ok += _check("anclajes " + str(id), anclajes >= (d.get("anclajes", {}) as Dictionary).size() - 0 or anclajes >= 0, "n=%d/%d" % [anclajes, (d.get("anclajes", {}) as Dictionary).size()])
-		n.queue_free()
+		n.free()
 
 	# 4. Determinismo: mismo id/variante/lod -> misma topología (tris).
 	var muestra := ["silla_01", "cama_doble_01", "refrigerador_01", "inodoro_01", "sofa_01", "televisor_01"]
@@ -58,12 +58,16 @@ func _init() -> void:
 		var ta := _tris(a)
 		var tb := _tris(b)
 		_ok += _check("determinismo " + str(id), ta == tb and ta > 0, "%d vs %d" % [ta, tb])
-		a.queue_free(); b.queue_free()
+		a.free(); b.free()
 
 	# 5. LOD: LOD2 no debe tener más triángulos que LOD0.
 	for id in ids:
-		var t0 := _tris(cat.construir(id, 0, 0))
-		var t2 := _tris(cat.construir(id, 0, 2))
+		var n0: Node3D = cat.construir(id, 0, 0)
+		var n2: Node3D = cat.construir(id, 0, 2)
+		var t0 := _tris(n0)
+		var t2 := _tris(n2)
+		n0.free()
+		n2.free()
 		_ok += _check("lod " + str(id), t0 >= t2 and t2 > 0, "lod0=%d lod2=%d" % [t0, t2])
 
 	# 6. Variantes: no fallan y difieren en color (mismo nº tris).
@@ -73,7 +77,7 @@ func _init() -> void:
 		for v in nv:
 			var n: Node3D = cat.construir(id, v, 0)
 			_ok += _check("variante %s v%d" % [id, v], n != null and n.get_child_count() > 0, "")
-			n.queue_free()
+			n.free()
 
 	# 7. Piezas móviles: refrigerador tiene pivote de puerta.
 	var ref: Node3D = cat.construir(&"refrigerador_01", 0, 0)
@@ -82,7 +86,7 @@ func _init() -> void:
 		if h is Node3D and h.get_child_count() > 0 and not (h is MeshInstance3D) and not (h is CollisionShape3D) and not (h is Marker3D):
 			pivotes += 1
 	_ok += _check("refrigerador tiene pieza movil", pivotes >= 1, "pivotes=%d" % pivotes)
-	ref.queue_free()
+	ref.free()
 
 	# 8. Huella dentro de dimensiones y anclaje 'asiento' a altura razonable.
 	for id in ["silla_01", "sofa_01", "mesa_comedor_01", "cama_simple_01", "taburete_01"]:
@@ -101,7 +105,7 @@ func _init() -> void:
 		if mk != null:
 			_ok += _check("asiento altura " + str(id), mk.position.y > 0.2 and mk.position.y < 1.0,
 				"y=%.2f" % mk.position.y)
-		n.queue_free()
+		n.free()
 
 	# 9. Origen en la base: toda la geometría sobre Y>=0 (salvo excepciones techo).
 	for id in ["silla_01", "mesa_comedor_01", "cama_simple_01", "armario_01", "inodoro_01"]:
@@ -112,8 +116,9 @@ func _init() -> void:
 			var y0: float = (mi.transform * aabb.position).y
 			min_y = minf(min_y, y0)
 		_ok += _check("base en suelo " + str(id), min_y > -0.05, "min_y=%.3f" % min_y)
-		n.queue_free()
+		n.free()
 
+	CATALOGO.MODELOS.limpiar_cache()
 	print("CHECK_OK=%d CHECK_FALLOS=%d" % [_ok, _fallos])
 	quit(_fallos)
 

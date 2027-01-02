@@ -83,6 +83,10 @@ func _ejecutar() -> void:
 				if float(o.get("tiempo", dur_b)) >= dur_b - 0.01:
 					ids_compatibles.append(int(o["id"]))
 
+	var plantilla_obra: Dictionary = {}
+	if not ids_compatibles.is_empty() and (ciudad.objetos as Dictionary).has(ids_compatibles[0]):
+		plantilla_obra = ((ciudad.objetos as Dictionary)[ids_compatibles[0]] as Dictionary).duplicate(true)
+
 	var tipos_ciclo := ["R06", "R02", "R08", "R04", "R01", "R11"]
 	var extra_idx := 0
 	while ids_compatibles.size() < 50:
@@ -93,17 +97,18 @@ func _ejecutar() -> void:
 		var def_e := CatalogoEdificios.obtener(t_extra)
 		var nuevo_id := 8000 + extra_idx
 		var cota_e := float(rural.mapa.altura(p_extra.x, p_extra.y))
-		(ciudad.objetos as Dictionary)[nuevo_id] = {
-			"id": nuevo_id,
-			"clase": "obra",
-			"tipo": t_extra,
-			"p": p_extra,
-			"tam": def_e.get("tam", Vector2(10.0, 8.0)),
-			"giro": 0.0,
-			"cota": cota_e,
-			"tiempo": dur_b,
-			"variante": extra_idx % 6,
-		}
+		var nueva_obra := plantilla_obra.duplicate(true)
+		nueva_obra["id"] = nuevo_id
+		nueva_obra["clase"] = "obra"
+		nueva_obra["tipo"] = t_extra
+		nueva_obra["p"] = p_extra
+		nueva_obra["tam"] = def_e.get("tam", Vector2(10.0, 8.0))
+		nueva_obra["giro"] = 0.0
+		nueva_obra["cota"] = cota_e
+		nueva_obra["tiempo"] = dur_b
+		nueva_obra["etapa"] = 3
+		nueva_obra["variante"] = extra_idx % 6
+		(ciudad.objetos as Dictionary)[nuevo_id] = nueva_obra
 		ids_compatibles.append(nuevo_id)
 		extra_idx += 1
 

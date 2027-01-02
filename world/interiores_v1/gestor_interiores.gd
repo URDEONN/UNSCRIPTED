@@ -18,9 +18,9 @@ const AdaptadorCustomScript := preload("res://world/interiores_v1/adaptador_vivi
 const VisibilidadScript := preload("res://rendering/interiores/visibilidad_interior.gd")
 const PersistenciaScript := preload("res://world/interiores_v1/persistencia_interiores.gd")
 
-@export var radio_activacion_m: float = 25.0
-@export var radio_descarga_m: float = 38.0
-@export var max_activos_simultaneos: int = 6
+@export var radio_activacion_m: float = 28.0
+@export var radio_descarga_m: float = 42.0
+@export var max_activos_simultaneos: int = 8
 @export var presupuesto_activacion_ms: float = 4.0
 @export var descarga_automatica: bool = true
 
@@ -86,10 +86,19 @@ func limpiar_todo() -> void:
 	cache_distribuciones.clear()
 
 
+func _exit_tree() -> void:
+	if adaptador_mobiliario != null and adaptador_mobiliario.has_method("limpiar_caches"):
+		adaptador_mobiliario.call("limpiar_caches")
+
+
 func actualizar_contexto_camara(punto_foco: Vector3, es_isometrica: bool, personaje_activo: bool) -> void:
+	var recien_activado := (personaje_activo and not _personaje_activo)
 	_punto_foco = punto_foco
 	_es_camara_isometrica = es_isometrica
 	_personaje_activo = personaje_activo
+	if recien_activado:
+		_evaluar_streaming_cercania()
+		_procesar_cola_activacion()
 
 
 func esta_interior_activo(edificio_id: int) -> bool:
@@ -322,6 +331,8 @@ func recolectar_interactuables_cercanos(punto_mundo: Vector3, radio: float = 2.6
 	for mb_c: Dictionary in custom_int.get("muebles", []):
 		muebles.append(mb_c)
 
+	var puertas_cierres := _recolectar_puertas_cierres_02e(punto_mundo, radio)
+
 	return {
 		"puertas": puertas,
 		"ventanas": ventanas,
@@ -329,7 +340,69 @@ func recolectar_interactuables_cercanos(punto_mundo: Vector3, radio: float = 2.6
 		"muebles": muebles,
 		"puertas_personalizadas": custom_int.get("puertas_personalizadas", []),
 		"luces_personalizadas": custom_int.get("luces_personalizadas", []),
+		"puertas_cierres": puertas_cierres,
 	}
+
+
+func alternar_puerta_cierre_02e(puerta_nodo: Node3D) -> Dictionary:
+	if puerta_nodo == null or not is_instance_valid(puerta_nodo) or not puerta_nodo.has_method("alternar"):
+		return {"ok": false}
+	puerta_nodo.call("alternar")
+	var ab := bool(puerta_nodo.get("abierta"))
+	_sincronizar_colision_puerta_cierre_02e(puerta_nodo)
+	return {"ok": true, "abierta": ab}
+
+
+func _recolectar_puertas_cierres_02e(punto_mundo: Vector3, radio: float) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	if rural == null or not ("constructor_cierres" in rural) or rural.constructor_cierres == null:
+		return out
+	var cc: Variant = rural.constructor_cierres
+	var lista_p: Variant = cc.get("_puertas") if "_puertas" in cc else null
+	if not (lista_p is Array):
+		return out
+	for p_v: Variant in (lista_p as Array):
+		if not (p_v is Node3D) or not is_instance_valid(p_v):
+			continue
+		var pn := p_v as Node3D
+		_sincronizar_colision_puerta_cierre_02e(pn)
+		var cp := pn.global_position + Vector3(0.0, 0.95, 0.0)
+		var ancho_p := float(pn.get("ancho")) if "ancho" in pn else 1.2
+		if cp.distance_to(punto_mundo) <= radio + ancho_p * 0.5:
+			var ab := bool(pn.get("abierta"))
+			var tp := str(pn.get("tipo"))
+			var es_porton := not tp.begins_with("peatonal")
+			out.append({
+				"nodo": pn,
+				"posicion": cp,
+				"abierta": ab,
+				"etiqueta": ("Cerrar portón" if ab else "Abrir portón") if es_porton else ("Cerrar puerta" if ab else "Abrir puerta"),
+			})
+	return out
+
+
+static func _sincronizar_colision_puerta_cierre_02e(pn: Node3D) -> void:
+	var sb := pn.get_node_or_null("ColisionPuertaCierre03D") as StaticBody3D
+	var ancho_p := maxf(0.7, float(pn.get("ancho")) if "ancho" in pn else 1.0)
+	var alto_p := maxf(1.2, float(pn.get("alto")) if "alto" in pn else 1.8)
+	if sb == null:
+		sb = StaticBody3D.new()
+		sb.name = "ColisionPuertaCierre03D"
+		sb.collision_layer = 1
+		sb.collision_mask = 0
+		var cs := CollisionShape3D.new()
+		cs.name = "Forma"
+		var box := BoxShape3D.new()
+		box.size = Vector3(ancho_p * 0.94, alto_p, 0.16)
+		cs.shape = box
+		cs.position = Vector3(0.0, alto_p * 0.5, 0.0)
+		sb.add_child(cs)
+		pn.add_child(sb)
+	var abierta := bool(pn.get("abierta"))
+	sb.collision_layer = 0 if abierta else 1
+	var cs_f := sb.get_node_or_null("Forma") as CollisionShape3D
+	if cs_f != null:
+		cs_f.disabled = abierta
 
 
 func guardar_persistencia(interaccion_activa: Dictionary = {}, ruta: String = "") -> bool:
@@ -386,6 +459,7 @@ func obtener_metricas() -> Dictionary:
 		"total_descargas": total_descargas,
 		"memoria_estimada_kb": snappedf(mem_est_kb, 0.1),
 		"usando_mobiliario_devin": adaptador_mobiliario.usando_catalogo_devin,
+		"objetos_catalogo_03e": adaptador_mobiliario.cantidad_catalogo_principal(),
 	}
 
 
@@ -403,6 +477,8 @@ func _process(dt: float) -> void:
 	if _acum_streaming >= 0.22:
 		_acum_streaming = 0.0
 		_evaluar_streaming_cercania()
+		adaptador_personalizadas.verificar_cambios_rapido()
+		_recolectar_puertas_cierres_02e(_punto_foco, 12.0)
 
 	_procesar_cola_activacion()
 	_actualizar_ocupacion_y_visibilidad()
@@ -438,7 +514,7 @@ func _evaluar_streaming_cercania() -> void:
 	var zoom_cercano := true
 	if _es_camara_isometrica and not _personaje_activo:
 		var cam_a: Variant = rural.get("camara") if "camara" in rural else null
-		if cam_a != null and "size" in cam_a and float(cam_a.size) > 46.0:
+		if cam_a != null and "size" in cam_a and float(cam_a.size) > 54.0:
 			zoom_cercano = false
 
 	if not zoom_cercano and edificio_inspeccionado_id <= 0:

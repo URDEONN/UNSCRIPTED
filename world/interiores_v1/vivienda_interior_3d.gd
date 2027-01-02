@@ -249,7 +249,8 @@ func construir(p_distribucion: Dictionary, adaptador_mobiliario: RefCounted, est
 					continue
 				m_nodo.name = "Mueble_" + str(mb_cfg["instancia_id"])
 				var m_pos: Vector2 = mb_cfg["pos"]
-				m_nodo.position = Vector3(m_pos.x, y_piso, m_pos.y)
+				var y_off := float(mb_cfg.get("y_offset", 0.0))
+				m_nodo.position = Vector3(m_pos.x, y_piso + y_off, m_pos.y)
 				m_nodo.rotation.y = float(mb_cfg.get("rot_y", 0.0))
 				m_nodo.set_meta("instancia_id", inst_id)
 				m_nodo.set_meta("catalogo_id", String(cat_id))
@@ -258,8 +259,8 @@ func construir(p_distribucion: Dictionary, adaptador_mobiliario: RefCounted, est
 				capa_vis.add_child(m_nodo)
 				if estados_muebles.has(inst_id):
 					var act_sec := bool(estados_muebles[inst_id])
-					var prov_scr := preload("res://world/interiores_v1/proveedor_mobiliario_provisional.gd")
-					prov_scr.aplicar_estado_secundario(m_nodo, act_sec)
+					var adapt_scr := preload("res://world/interiores_v1/adaptador_mobiliario.gd")
+					adapt_scr.aplicar_estado_secundario(m_nodo, act_sec)
 				muebles_instanciados.append({
 					"instancia_id": inst_id,
 					"catalogo_id": cat_id,

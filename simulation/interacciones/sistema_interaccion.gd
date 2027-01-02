@@ -1,22 +1,42 @@
 extends Node
 class_name SistemaInteraccion
-## Sistema contextual reutilizable de interacciones interiores y exteriores (Sprint 03D — Sección 16).
+## Sistema contextual reutilizable de interacciones interiores y exteriores (Sprint 03D + 03E).
 ## Prioridades obligatorias:
-##   1. Puertas y portones.
-##   2. Sentarse en silla.
-##   3. Sentarse en sofá.
+##   1. Puertas y portones (viviendas prehechas, viviendas del builder 02E, cercos de patio y cierres modulares).
+##   2. Sentarse en silla / taburete / silla de oficina.
+##   3. Sentarse en sofá / sillón / futón / butaca.
 ##   4. Levantarse (máxima prioridad cuando el personaje ya ocupa asiento o cama).
-##   5. Acostarse en cama.
+##   5. Acostarse en cama (simple, doble, madera, nido, camarote).
 ##   6. Encender y apagar iluminación interior local.
-##   7. Interacciones secundarias (refrigerador, televisor, ventanas, sanitarios).
+##   7. Interacciones secundarias (refrigeradores, televisores, lámparas, armarios, ventanas, sanitarios).
 ## Gestiona reservas individuales de anclajes para impedir que dos ciudadanos ocupen el mismo asiento.
 
 signal foco_interaccion_cambiado(prompt_texto: String, candidato: Dictionary)
 signal interaccion_ejecutada(ciudadano_id: int, tipo: String, resultado: Dictionary)
 
-const ProveedorProvisional := preload("res://world/interiores_v1/proveedor_mobiliario_provisional.gd")
+const AdaptadorMobScript := preload("res://world/interiores_v1/adaptador_mobiliario.gd")
 
-const RADIO_BUSQUEDA_M := 2.35
+const RADIO_BUSQUEDA_M := 2.40
+
+const ANCLAJES_ASIENTO := [
+	"asiento",
+	"asiento_1",
+	"asiento_2",
+	"asiento_3",
+	"asiento_4",
+	"asiento_izq",
+	"asiento_der",
+]
+
+const ANCLAJES_CAMA := [
+	"acostarse",
+	"acostarse_izq",
+	"acostarse_der",
+	"acostarse_inf",
+	"acostarse_sup",
+	"acostarse_1",
+	"acostarse_2",
+]
 
 var gestor_interiores: Node = null
 var adaptador_poblacion: RefCounted = null
@@ -94,7 +114,7 @@ func buscar_mejor_candidato(pos_actor: Vector3, dir_mirada: Vector3) -> Dictiona
 	var ojos := pos_actor + Vector3(0.0, 1.15, 0.0)
 	var candidatos: Array[Dictionary] = []
 
-	# 1. Puertas y portones procedurales (Prioridad 1)
+	# 1. Puertas y portones de casas prehechas (Prioridad 1)
 	for pn_v: Variant in cercanos.get("puertas", []):
 		var pn := pn_v as Node3D
 		if pn == null or not is_instance_valid(pn):
@@ -102,7 +122,7 @@ func buscar_mejor_candidato(pos_actor: Vector3, dir_mirada: Vector3) -> Dictiona
 		var cp: Vector3 = pn.call("centro_interaccion_mundo")
 		var d := Vector2(cp.x - pos_actor.x, cp.z - pos_actor.z).length()
 		var dy := absf(cp.y - ojos.y)
-		if d <= 2.15 and dy <= 1.65:
+		if d <= 2.25 and dy <= 1.70:
 			candidatos.append(_evaluar_candidato({
 				"categoria": "puerta",
 				"prioridad": 1,
@@ -111,11 +131,11 @@ func buscar_mejor_candidato(pos_actor: Vector3, dir_mirada: Vector3) -> Dictiona
 				"etiqueta": str(pn.call("obtener_etiqueta_accion")),
 			}, pos_actor, dir_xz))
 
-	# 1b. Puertas de viviendas personalizadas 02E (Prioridad 1)
+	# 1b. Puertas y portones de viviendas personalizadas del builder 02E (Prioridad 1)
 	for pp: Dictionary in cercanos.get("puertas_personalizadas", []):
 		var cp2: Vector3 = pp["posicion"]
 		var d2 := Vector2(cp2.x - pos_actor.x, cp2.z - pos_actor.z).length()
-		if d2 <= 2.20 and absf(cp2.y - ojos.y) <= 1.75:
+		if d2 <= 2.30 and absf(cp2.y - ojos.y) <= 1.80:
 			candidatos.append(_evaluar_candidato({
 				"categoria": "puerta_personalizada",
 				"prioridad": 1,
@@ -125,34 +145,60 @@ func buscar_mejor_candidato(pos_actor: Vector3, dir_mirada: Vector3) -> Dictiona
 				"etiqueta": str(pp["etiqueta"]),
 			}, pos_actor, dir_xz))
 
-	# 2, 3, 5, 7. Mobiliario (sillas, sofás, camas, refrigerador, TV)
+	# 1c. Puertas y portones del constructor modular de cierres 02E (Prioridad 1)
+	for pc: Dictionary in cercanos.get("puertas_cierres", []):
+		var pn_c: Node3D = pc.get("nodo")
+		if pn_c == null or not is_instance_valid(pn_c):
+			continue
+		var cp3: Vector3 = pc["posicion"]
+		var d3 := Vector2(cp3.x - pos_actor.x, cp3.z - pos_actor.z).length()
+		if d3 <= 2.40 and absf(cp3.y - ojos.y) <= 1.85:
+			candidatos.append(_evaluar_candidato({
+				"categoria": "puerta_cierre_02e",
+				"prioridad": 1,
+				"nodo": pn_c,
+				"posicion": cp3,
+				"etiqueta": str(pc["etiqueta"]),
+			}, pos_actor, dir_xz))
+
+	# 2, 3, 5, 7. Mobiliario 03E (91 objetos: sillas, sofás, camas, refrigeradores, TV, lámparas, piezas móviles)
 	var adapt_mob: RefCounted = gestor_interiores.get("adaptador_mobiliario")
 	for mb: Dictionary in cercanos.get("muebles", []):
 		var mn: Node3D = mb.get("nodo")
 		if mn == null or not is_instance_valid(mn) or adapt_mob == null:
 			continue
 		var cat_id: StringName = mb["catalogo_id"]
+		var cat_str := String(cat_id)
 		var inst_id := str(mb["instancia_id"])
 		var desc: Dictionary = adapt_mob.call("descriptor", cat_id)
 		if desc.is_empty():
 			continue
 		var interacciones: Array = desc.get("interacciones", [])
-		if interacciones.is_empty():
-			continue
+		var anclajes_d: Dictionary = desc.get("anclajes", {})
+		var cat_familia := str(desc.get("categoria", ""))
 		var cm := mn.global_position + Vector3(0.0, 0.55, 0.0)
 		var dm := Vector2(cm.x - pos_actor.x, cm.z - pos_actor.z).length()
-		if absf(mn.global_position.y - pos_actor.y) > 1.25:
+		if absf(mn.global_position.y - pos_actor.y) > 1.35:
 			continue
 
+		var ya_sentarse := false
+		var ya_acostarse := false
+		var ya_secundario := false
+
 		for acc_v: Variant in interacciones:
-			var acc := str(acc_v)
-			if acc == "sentarse":
-				var anclaje_libre := _buscar_anclaje_libre(inst_id, desc.get("anclajes", {}), ["asiento", "asiento_izq", "asiento_der"])
+			var acc := str(acc_v).strip_edges()
+			if acc == "sentarse" and not ya_sentarse:
+				ya_sentarse = true
+				var anclaje_libre := _buscar_anclaje_libre_mas_cercano(inst_id, mn, anclajes_d, ANCLAJES_ASIENTO, pos_actor)
 				if anclaje_libre.is_empty():
 					continue
-				var prio_s := 2 if String(cat_id).begins_with("silla") else (3 if String(cat_id).begins_with("sofa") else 7)
-				var lim_d := 1.85 if prio_s == 2 else 2.10
-				if dm <= lim_d:
+				var es_silla := (cat_familia in ["silla", "asiento"]) or cat_str.begins_with("silla") or cat_str.begins_with("taburete") or cat_str.begins_with("piso_bar")
+				var es_sofa := (cat_familia == "sofa") or cat_str.begins_with("sofa") or cat_str.begins_with("sillon") or cat_str.begins_with("futon") or cat_str.begins_with("butaca")
+				var prio_s := 2 if es_silla else (3 if es_sofa else 7)
+				var lim_d := 1.90 if prio_s == 2 else 2.25
+				var p_anclaje: Vector3 = (mn.global_transform * (anclaje_libre["xf"] as Transform3D)).origin
+				var d_anc := Vector2(p_anclaje.x - pos_actor.x, p_anclaje.z - pos_actor.z).length()
+				if minf(dm, d_anc) <= lim_d:
 					candidatos.append(_evaluar_candidato({
 						"categoria": "sentarse",
 						"prioridad": prio_s,
@@ -161,14 +207,18 @@ func buscar_mejor_candidato(pos_actor: Vector3, dir_mirada: Vector3) -> Dictiona
 						"catalogo_id": cat_id,
 						"anclaje_nombre": str(anclaje_libre["nombre"]),
 						"anclaje_local": anclaje_libre["xf"],
-						"posicion": (mn.global_transform * (anclaje_libre["xf"] as Transform3D)).origin,
+						"posicion": p_anclaje,
 						"etiqueta": "Sentarse",
 					}, pos_actor, dir_xz))
-			elif acc == "acostarse":
-				var anclaje_cama := _buscar_anclaje_libre(inst_id, desc.get("anclajes", {}), ["acostarse", "acostarse_der"])
+
+			elif (acc == "acostarse" or acc == "dormir") and not ya_acostarse:
+				ya_acostarse = true
+				var anclaje_cama := _buscar_anclaje_libre_mas_cercano(inst_id, mn, anclajes_d, ANCLAJES_CAMA, pos_actor)
 				if anclaje_cama.is_empty():
 					continue
-				if dm <= 2.25:
+				var p_cama: Vector3 = (mn.global_transform * (anclaje_cama["xf"] as Transform3D)).origin
+				var d_cama := Vector2(p_cama.x - pos_actor.x, p_cama.z - pos_actor.z).length()
+				if minf(dm, d_cama) <= 2.35:
 					candidatos.append(_evaluar_candidato({
 						"categoria": "acostarse",
 						"prioridad": 5,
@@ -177,21 +227,39 @@ func buscar_mejor_candidato(pos_actor: Vector3, dir_mirada: Vector3) -> Dictiona
 						"catalogo_id": cat_id,
 						"anclaje_nombre": str(anclaje_cama["nombre"]),
 						"anclaje_local": anclaje_cama["xf"],
-						"posicion": (mn.global_transform * (anclaje_cama["xf"] as Transform3D)).origin,
+						"posicion": p_cama,
 						"etiqueta": "Acostarse",
 					}, pos_actor, dir_xz))
-			elif acc == "abrir_refrigerador" and dm <= 1.90:
-				var ab_r := bool(mn.get_meta("estado_secundario", false))
-				candidatos.append(_evaluar_candidato({
-					"categoria": "mueble_secundario",
-					"subaccion": "refrigerador",
-					"prioridad": 7,
-					"nodo": mn,
-					"instancia_id": inst_id,
-					"posicion": cm,
-					"etiqueta": "Cerrar refrigerador" if ab_r else "Abrir refrigerador",
-				}, pos_actor, dir_xz))
-			elif acc == "encender_televisor" and dm <= 2.10:
+
+			elif not ya_secundario and (acc in ["abrir_refrigerador", "abrir_puerta", "abrir"] or _tiene_pieza_movil(mn)) and dm <= 1.95:
+				if cat_str.begins_with("refrigerador_"):
+					ya_secundario = true
+					var ab_r := bool(mn.get_meta("estado_secundario", false))
+					candidatos.append(_evaluar_candidato({
+						"categoria": "mueble_secundario",
+						"subaccion": "refrigerador",
+						"prioridad": 7,
+						"nodo": mn,
+						"instancia_id": inst_id,
+						"posicion": cm,
+						"etiqueta": "Cerrar refrigerador" if ab_r else "Abrir refrigerador",
+					}, pos_actor, dir_xz))
+				elif _tiene_pieza_movil(mn):
+					ya_secundario = true
+					var ab_p := bool(mn.get_meta("estado_secundario", false))
+					var nom_obj := str(desc.get("nombre", "mueble")).to_lower()
+					candidatos.append(_evaluar_candidato({
+						"categoria": "mueble_secundario",
+						"subaccion": "pieza_movil",
+						"prioridad": 7,
+						"nodo": mn,
+						"instancia_id": inst_id,
+						"posicion": cm,
+						"etiqueta": ("Cerrar " if ab_p else "Abrir ") + nom_obj,
+					}, pos_actor, dir_xz))
+
+			elif not ya_secundario and (acc in ["encender_televisor", "encender", "ver"]) and cat_str.begins_with("televisor_") and dm <= 2.15:
+				ya_secundario = true
 				var enc_tv := bool(mn.get_meta("estado_secundario", false))
 				candidatos.append(_evaluar_candidato({
 					"categoria": "mueble_secundario",
@@ -201,6 +269,19 @@ func buscar_mejor_candidato(pos_actor: Vector3, dir_mirada: Vector3) -> Dictiona
 					"instancia_id": inst_id,
 					"posicion": cm,
 					"etiqueta": "Apagar televisor" if enc_tv else "Encender televisor",
+				}, pos_actor, dir_xz))
+
+			elif not ya_secundario and (acc in ["iluminar", "encender"]) and (cat_str.begins_with("lampara_pie_") or cat_str.begins_with("lampara_mesa_")) and dm <= 1.90:
+				ya_secundario = true
+				var enc_lp := bool(mn.get_meta("estado_secundario", false))
+				candidatos.append(_evaluar_candidato({
+					"categoria": "mueble_secundario",
+					"subaccion": "lampara",
+					"prioridad": 7,
+					"nodo": mn,
+					"instancia_id": inst_id,
+					"posicion": cm,
+					"etiqueta": "Apagar lámpara" if enc_lp else "Encender lámpara",
 				}, pos_actor, dir_xz))
 
 	# 6. Iluminación interior local (Prioridad 6)
@@ -297,6 +378,13 @@ func ejecutar_candidato(
 			interaccion_ejecutada.emit(ciudadano_id, "puerta_personalizada", res_cp)
 			return res_cp
 
+		"puerta_cierre_02e":
+			var pn_c: Node3D = cand["nodo"]
+			var r_pc: Dictionary = gestor_interiores.call("alternar_puerta_cierre_02e", pn_c)
+			var res_pc := {"ok": bool(r_pc.get("ok", false)), "accion": "puerta_cierre_02e", "abierta": bool(r_pc.get("abierta", false)), "ocupa_postura": false}
+			interaccion_ejecutada.emit(ciudadano_id, "puerta_cierre_02e", res_pc)
+			return res_pc
+
 		"sentarse", "acostarse":
 			return _ocupar_mueble(ciudadano_id, controlador, cand, cat == "acostarse")
 
@@ -328,7 +416,7 @@ func ejecutar_candidato(
 		"mueble_secundario":
 			var mn: Node3D = cand["nodo"]
 			var nuevo_s := not bool(mn.get_meta("estado_secundario", false))
-			ProveedorProvisional.aplicar_estado_secundario(mn, nuevo_s)
+			AdaptadorMobScript.aplicar_estado_secundario(mn, nuevo_s)
 			var eid_m := int(mn.get_meta("edificio_id", -1))
 			if eid_m > 0 and gestor_interiores != null:
 				var viv_m: Node3D = gestor_interiores.call("obtener_interior_activo", eid_m)
@@ -368,11 +456,16 @@ func _ocupar_mueble(
 		dir_frente = Vector3(0.0, 0.0, -1.0)
 	dir_frente = dir_frente.normalized()
 
-	var pos_postura := Vector3(xf_mundo.origin.x, mn.global_position.y, xf_mundo.origin.z) + dir_frente * 0.06
+	var elev_asiento := maxf(0.0, xf_loc.origin.y - 0.50)
+	var pos_postura := Vector3(xf_mundo.origin.x, mn.global_position.y + elev_asiento, xf_mundo.origin.z) + dir_frente * 0.05
 	var accion_vis := &"sentado"
 	if es_cama:
-		# En `caido` (postura horizontal disponible en HumanoV1), la cadera baja -0.72 m; elevar raíz +0.36 m apoya sobre el colchón.
-		pos_postura = Vector3(xf_mundo.origin.x, mn.global_position.y + 0.36, xf_mundo.origin.z)
+		# En `caido` de HumanoV1 la cabeza se inclina hacia `dir_frente` y las piernas hacia `-dir_frente`.
+		# En las camas 03E la cabecera/almohadas están en +Z local (`-dir_frente`), por lo que invertimos
+		# `dir_frente` para apoyar la cabeza sobre la almohada y los pies hacia el pie de cama.
+		dir_frente = -dir_frente
+		var y_colchon := maxf(0.35, xf_loc.origin.y - 0.12)
+		pos_postura = Vector3(xf_mundo.origin.x, mn.global_position.y + y_colchon, xf_mundo.origin.z) - dir_frente * 0.14
 		accion_vis = &"caido"
 
 	_sesiones_postura[ciudadano_id] = {
@@ -381,7 +474,7 @@ func _ocupar_mueble(
 		"anclaje": nom_anclaje,
 		"nodo_mueble": mn,
 		"pos_previa": controlador.global_position,
-		"dir_previa": dir_frente,
+		"dir_previa": -dir_frente if es_cama else dir_frente,
 		"tipo_postura": "acostado" if es_cama else "sentado",
 	}
 
@@ -454,10 +547,10 @@ func _buscar_salida_mueble(pos_previa: Vector3, nodo_mueble: Node3D, mundo_3d: W
 		var f := (-nodo_mueble.global_transform.basis.z).normalized()
 		var r := nodo_mueble.global_transform.basis.x.normalized()
 		var c := Vector3(nodo_mueble.global_position.x, base_y, nodo_mueble.global_position.z)
-		candidatos.append(c + Vector3(f.x, 0.0, f.z) * 0.72)
-		candidatos.append(c + Vector3(r.x, 0.0, r.z) * 0.88)
-		candidatos.append(c - Vector3(r.x, 0.0, r.z) * 0.88)
-		candidatos.append(c + Vector3(f.x, 0.0, f.z) * 1.05)
+		candidatos.append(c + Vector3(f.x, 0.0, f.z) * 0.78)
+		candidatos.append(c + Vector3(r.x, 0.0, r.z) * 0.92)
+		candidatos.append(c - Vector3(r.x, 0.0, r.z) * 0.92)
+		candidatos.append(c + Vector3(f.x, 0.0, f.z) * 1.15)
 
 	if mundo_3d == null:
 		return pos_previa
@@ -475,15 +568,36 @@ func _buscar_salida_mueble(pos_previa: Vector3, nodo_mueble: Node3D, mundo_3d: W
 	return pos_previa
 
 
-func _buscar_anclaje_libre(inst_id: String, anclajes: Dictionary, orden: Array) -> Dictionary:
+func _buscar_anclaje_libre_mas_cercano(
+	inst_id: String,
+	nodo_mueble: Node3D,
+	anclajes: Dictionary,
+	orden: Array,
+	pos_actor: Vector3
+) -> Dictionary:
+	var mejor := {}
+	var mejor_d := INF
 	for k_v: Variant in orden:
 		var k := str(k_v)
 		if not anclajes.has(k):
 			continue
 		var clave := "%s|%s" % [inst_id, k]
-		if not _reservas_anclajes.has(clave):
-			return {"nombre": k, "xf": anclajes[k]}
-	return {}
+		if _reservas_anclajes.has(clave):
+			continue
+		var xf: Transform3D = anclajes[k]
+		var pm := (nodo_mueble.global_transform * xf).origin
+		var d := pm.distance_squared_to(pos_actor)
+		if d < mejor_d:
+			mejor_d = d
+			mejor = {"nombre": k, "xf": xf}
+	return mejor
+
+
+static func _tiene_pieza_movil(nodo_mueble: Node3D) -> bool:
+	for ch: Node in nodo_mueble.get_children():
+		if ch is Node3D and ch.has_meta("pieza"):
+			return true
+	return false
 
 
 static func _evaluar_candidato(cand: Dictionary, pos_actor: Vector3, dir_mirada_xz: Vector3) -> Dictionary:
@@ -494,7 +608,7 @@ static func _evaluar_candidato(cand: Dictionary, pos_actor: Vector3, dir_mirada_
 	if dist > 0.15:
 		dot = (delta_xz / dist).dot(dir_mirada_xz)
 	# Exigir alineación frontal razonable cuando el objeto está a distancia media, permitiendo objetos muy próximos.
-	var en_cono := (dist <= 0.72 and dot >= -0.25) or (dot >= 0.20)
+	var en_cono := (dist <= 0.78 and dot >= -0.25) or (dot >= 0.18)
 	var prio := float(cand.get("prioridad", 7))
 	var puntaje := prio * 1.15 + dist * 1.45 - maxf(0.0, dot) * 1.75
 	cand["distancia_m"] = dist

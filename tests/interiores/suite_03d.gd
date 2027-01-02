@@ -368,11 +368,15 @@ func _ejecutar() -> void:
 
 	var dist_fam: Dictionary = viv_fam.get("distribucion")
 	var habs_fam: Array = ((dist_fam.get("plantas", []) as Array)[0] as Dictionary).get("habitaciones", [])
+	var adapt_mob_chk: RefCounted = gestor_int.get("adaptador_mobiliario")
+	var usa_03e := bool(adapt_mob_chk.get("usando_catalogo_devin"))
+	var cant_03e := int(adapt_mob_chk.call("cantidad_catalogo_principal"))
+	var desbordes_muros := _contar_desbordes_mobiliario([viv_peq, viv_fam, viv_2p], adapt_mob_chk)
 	_registrar(
 		"I02",
 		"Vivienda familiar",
-		viv_fam != null and str(dist_fam.get("tipologia", "")) == "familiar_1p" and habs_fam.size() >= 6,
-		"id=%d tipo=%s habitaciones=%d muebles=%d" % [eid_fam, str(dist_fam.get("tipo", "")), habs_fam.size(), (viv_fam.get("muebles_instanciados") as Array).size()]
+		viv_fam != null and str(dist_fam.get("tipologia", "")) == "familiar_1p" and habs_fam.size() >= 6 and usa_03e and cant_03e >= 91 and desbordes_muros == 0,
+		"id=%d tipo=%s habs=%d muebles=%d catalogo_03e=%d encaje_sin_desborde=%s" % [eid_fam, str(dist_fam.get("tipo", "")), habs_fam.size(), (viv_fam.get("muebles_instanciados") as Array).size(), cant_03e, str(desbordes_muros == 0)]
 	)
 
 	var dist_2p: Dictionary = viv_2p.get("distribucion")
@@ -419,11 +423,21 @@ func _ejecutar() -> void:
 	var r_abrir_cust: Dictionary = gestor_ctrl.call("intentar_interaccion")
 	await _avanzar_cuadros(4)
 	var rem_cust := await _caminar_hacia(ctrl_pers, p_adentro_cust, false, 135, 0.35)
+	# Comprobar también apertura de puerta interior en casa del builder 02E + muebles 03E encajados
+	var reg_cust_ok: Dictionary = (adapt_custom.get("registros") as Dictionary).get("viv_03d_test_ok", {})
+	var muebles_cust_n := (reg_cust_ok.get("muebles", []) as Array).size()
+	var p_puerta_int_cust := nodo_cust.global_transform * Vector3(0.0, 0.16, 0.65)
+	await _caminar_hacia(ctrl_pers, p_puerta_int_cust, false, 95, 0.35)
+	cam_pers.set("yaw", 0.0) # mirar hacia -Z (puerta interior en z=-0.2)
+	await _avanzar_cuadros(2)
+	var r_abrir_int_cust: Dictionary = gestor_ctrl.call("intentar_interaccion")
+	await _avanzar_cuadros(3)
+	var rem_dorm_cust := await _caminar_hacia(ctrl_pers, nodo_cust.global_transform * Vector3(0.0, 0.16, -1.45), false, 95, 0.40)
 	_registrar(
 		"I05",
 		"Vivienda personalizada",
-		bool(diag_ok.get("completa", false)) and int(diag_ok.get("habitaciones_cerradas", 0)) >= 2 and not bool(diag_inc.get("completa", true)) and bool(r_abrir_cust.get("ok", false)) and rem_cust < 0.45,
-		"habs_cerradas=%d incompleta_detectada=%s entro_fisicamente=%s (rem=%.2f m)" % [int(diag_ok.get("habitaciones_cerradas", 0)), str(not bool(diag_inc.get("completa", true))), str(rem_cust < 0.45), rem_cust]
+		bool(diag_ok.get("completa", false)) and int(diag_ok.get("habitaciones_cerradas", 0)) >= 2 and not bool(diag_inc.get("completa", true)) and bool(r_abrir_cust.get("ok", false)) and rem_cust < 0.45 and bool(r_abrir_int_cust.get("ok", false)) and rem_dorm_cust < 0.55 and muebles_cust_n >= 6,
+		"habs_cerradas=%d puertas_builder_ok=%s muebles_03e=%d incompleta_detectada=%s" % [int(diag_ok.get("habitaciones_cerradas", 0)), str(bool(r_abrir_cust.get("ok", false)) and bool(r_abrir_int_cust.get("ok", false)) and rem_dorm_cust < 0.55), muebles_cust_n, str(not bool(diag_inc.get("completa", true)))]
 	)
 
 	# ==================== I06 y I07: Apertura y cierre físico de puerta con bisagra ====================
@@ -557,7 +571,7 @@ func _ejecutar() -> void:
 	for mb_d: Dictionary in (viv_fam.get("muebles_instanciados") as Array):
 		var cid_m := String(mb_d.get("catalogo_id", ""))
 		var inst_m := String(mb_d.get("instancia_id", ""))
-		if cid_m == "silla_01" and (silla_info.is_empty() or inst_m.ends_with("silla_living")):
+		if (cid_m.begins_with("silla_") or cid_m.begins_with("sillon_") or cid_m == "butaca_01") and (silla_info.is_empty() or inst_m.ends_with("silla_living")):
 			silla_info = mb_d
 		elif cid_m.begins_with("cama_") and cama_info.is_empty():
 			cama_info = mb_d
@@ -787,3 +801,35 @@ func _ejecutar() -> void:
 	print("RESUMEN SUITE SPRINT 03D: %d/%d PASS (%d FAIL)" % [_resultados.size() - _fallos, _resultados.size(), _fallos])
 	print("=========================================================")
 	quit(1 if _fallos > 0 else 0)
+
+
+static func _contar_desbordes_mobiliario(viviendas: Array, adapt_mob: RefCounted) -> int:
+	var desbordes := 0
+	for viv_v: Variant in viviendas:
+		if not (viv_v is Node3D) or viv_v == null:
+			continue
+		var viv := viv_v as Node3D
+		var dist: Dictionary = viv.get("distribucion")
+		for pl: Dictionary in dist.get("plantas", []):
+			var rect_total := Rect2()
+			var primero := true
+			for h: Dictionary in pl.get("habitaciones", []):
+				var rh: Rect2 = h["rect"]
+				if primero:
+					rect_total = rh
+					primero = false
+				else:
+					rect_total = rect_total.merge(rh)
+			var limite := rect_total.grow(0.02)
+			for mb: Dictionary in pl.get("muebles", []):
+				var cid: StringName = mb["id"]
+				var huella: Vector2 = adapt_mob.call("huella_de", cid)
+				var rot := float(mb.get("rot_y", 0.0))
+				var c := absf(cos(rot))
+				var s := absf(sin(rot))
+				var ext := Vector2(c * huella.x + s * huella.y, s * huella.x + c * huella.y) * 0.5
+				var pos: Vector2 = mb["pos"]
+				var caja := Rect2(pos - ext, ext * 2.0)
+				if not limite.encloses(caja):
+					desbordes += 1
+	return desbordes

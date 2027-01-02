@@ -308,12 +308,18 @@ static func tina_001(lod: int, v: int) -> Dictionary:
 	var d := 0.75
 	var h := 0.58
 	# Cuerpo de la tina (perfil lathe no sirve: es rectangular → cajas + borde).
-	# Base.
+	# Base + faldones laterales cerrados del vaso de la tina.
 	C.caja(g, Vector3(0, 0.04, 0), Vector3(w - 0.06, 0.08, d - 0.06), C.osc(p.blanco, 0.9), lod, 0.02)
-	# Borde perimetral (marco).
 	var bw := w - 0.04
 	var bd := d - 0.04
 	var rim_h := 0.10
+	var pared_h := maxf(0.20, h - rim_h - 0.06)
+	var pared_y := 0.07 + pared_h * 0.5
+	C.caja(g, Vector3(0, pared_y, -bd * 0.5 + 0.025), Vector3(bw - 0.02, pared_h, 0.055), p.blanco, lod, 0.015)
+	C.caja(g, Vector3(0, pared_y, bd * 0.5 - 0.025), Vector3(bw - 0.02, pared_h, 0.055), p.blanco, lod, 0.015)
+	C.caja(g, Vector3(-bw * 0.5 + 0.025, pared_y, 0), Vector3(0.055, pared_h, bd - 0.06), p.blanco, lod, 0.015)
+	C.caja(g, Vector3(bw * 0.5 - 0.025, pared_y, 0), Vector3(0.055, pared_h, bd - 0.06), p.blanco, lod, 0.015)
+	# Borde perimetral superior (marco).
 	var rim_y := h - rim_h * 0.5
 	C.caja(g, Vector3(0, rim_y, -bd * 0.5), Vector3(bw, rim_h, 0.05), p.blanco, lod, 0.02)
 	C.caja(g, Vector3(0, rim_y, bd * 0.5), Vector3(bw, rim_h, 0.05), p.blanco, lod, 0.02)

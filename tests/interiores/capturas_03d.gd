@@ -149,15 +149,15 @@ func _ejecutar() -> void:
 	for h_f: Dictionary in (((dist_fam["plantas"] as Array)[0] as Dictionary)["habitaciones"] as Array):
 		habs_fam_map[str(h_f["id"])] = h_f
 
-	# 04. Living
+	# 04. Living (encuadre desde la esquina interior trasera para que la hoja de la puerta principal no tape el sofá)
 	var r_liv: Rect2 = (habs_fam_map["p0_living"] as Dictionary)["rect"]
 	var c_liv := r_liv.get_center()
-	var p_npc_liv := viv_fam.global_transform * Vector3(c_liv.x + 0.35, 0.09, c_liv.y - 0.35)
-	_posicionar_personaje_y_camara(gestor_ctrl, cid, p_npc_liv, viv_fam.global_transform.basis.x, -0.12, 2.2)
+	var p_npc_liv := viv_fam.global_transform * Vector3(c_liv.x + 0.55, 0.09, c_liv.y + 0.25)
+	_posicionar_personaje_y_camara(gestor_ctrl, cid, p_npc_liv, -viv_fam.global_transform.basis.x, -0.12, 2.2)
 	_apuntar_camara_libre_en_habitacion(
 		cam_pers,
-		viv_fam.global_transform * Vector3(r_liv.end.x - 0.35, 1.85, r_liv.end.y - 0.35),
-		viv_fam.global_transform * Vector3(r_liv.position.x + 0.9, 0.75, c_liv.y),
+		viv_fam.global_transform * Vector3(r_liv.end.x - 0.36, 1.82, r_liv.position.y + 0.42),
+		viv_fam.global_transform * Vector3(r_liv.position.x + 0.85, 0.72, c_liv.y + 0.35),
 		68.0
 	)
 	await _esperar_render(10)
@@ -212,9 +212,12 @@ func _ejecutar() -> void:
 	cam_pers.set("modo", 2) # Modo.TERCERA_PERSONA
 	var silla_nodo: Node3D = null
 	for mb_f: Dictionary in (viv_fam.get("muebles_instanciados") as Array):
-		if String(mb_f["catalogo_id"]) == "silla_01":
+		var cid_cap := String(mb_f["catalogo_id"])
+		var inst_cap := String(mb_f.get("instancia_id", ""))
+		if cid_cap.begins_with("silla_") or cid_cap.begins_with("sillon_") or cid_cap == "butaca_01":
 			silla_nodo = mb_f["nodo"]
-			break
+			if inst_cap.ends_with("silla_living"):
+				break
 	var dir_silla := (-silla_nodo.global_transform.basis.z).normalized()
 	var pos_frente_s := silla_nodo.global_position + dir_silla * 0.58
 	_posicionar_personaje_y_camara(gestor_ctrl, cid, pos_frente_s, -dir_silla, -0.15, 2.2)
@@ -254,18 +257,18 @@ func _ejecutar() -> void:
 	await _esperar_render(10)
 	await _guardar_png("09_escalera.png")
 
-	# 08. Segundo piso
+	# 08. Segundo piso (cámara estrictamente dentro del dormitorio superior)
 	var dist_2p: Dictionary = viv_2p.get("distribucion")
 	var pl1_2p: Dictionary = (dist_2p["plantas"] as Array)[1]
 	var r_dorm_pa: Rect2 = ((pl1_2p["habitaciones"] as Array)[1] as Dictionary)["rect"]
 	var c_dpa := r_dorm_pa.get_center()
 	var y_pa := GeneradorInteriorScript.ALTURA_PISO_1
-	var p_npc_pa := viv_2p.global_transform * Vector3(c_dpa.x + 0.5, y_pa + 0.02, c_dpa.y + 0.4)
+	var p_npc_pa := viv_2p.global_transform * Vector3(c_dpa.x + 0.45, y_pa + 0.02, c_dpa.y + 0.30)
 	_posicionar_personaje_y_camara(gestor_ctrl, cid, p_npc_pa, -viv_2p.global_transform.basis.z, -0.14, 2.3)
 	_apuntar_camara_libre_en_habitacion(
 		cam_pers,
-		viv_2p.global_transform * Vector3(r_dorm_pa.end.x + 0.85, y_pa + 1.85, r_dorm_pa.end.y - 0.4),
-		viv_2p.global_transform * Vector3(c_dpa.x, y_pa + 0.75, c_dpa.y - 0.3),
+		viv_2p.global_transform * Vector3(r_dorm_pa.end.x - 0.34, y_pa + 1.85, r_dorm_pa.end.y - 0.34),
+		viv_2p.global_transform * Vector3(r_dorm_pa.position.x + 0.90, y_pa + 0.68, r_dorm_pa.position.y + 0.95),
 		68.0
 	)
 	await _esperar_render(10)
@@ -303,10 +306,15 @@ func _ejecutar() -> void:
 	await _esperar_render(14)
 	await _guardar_png("10_vista_isometrica_interior.png")
 
-	# 13. Interiores de noche (hora nocturna + iluminación interior local cálida)
+	# 13. Interiores de noche (hora nocturna 22:00 + iluminación interior local cálida)
+	rural.set("hora_temporal", 22.0)
+	rural.set("hora", 4)
 	if rural.has_method("iluminar"):
-		rural.set("hora", 4)
 		rural.call("iluminar")
+	if rural.has_method("_solar"):
+		rural.call("_solar")
+	if rural.has_method("actualizar_faros"):
+		rural.call("actualizar_faros")
 	for lid_n: String in (viv_fam.get("luces_por_id") as Dictionary):
 		viv_fam.call("establecer_luz", lid_n, true)
 	gestor_int.call("inspeccionar_edificio", eid_fam)
